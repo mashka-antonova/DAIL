@@ -13,6 +13,7 @@ from .audit_plan import Plan
 from .catalog import new_id, timestamp
 from .evidence import by_id
 from .import_csv import Problem
+from .recheck import compare, source_run
 
 
 def dump(obj):
@@ -80,6 +81,29 @@ class Audits:
             CREATE INDEX IF NOT EXISTS quality_run_reviews ON quality_decisions(runId,findingId);
             UPDATE quality_runs SET state='error',error='interrupted' WHERE state IN ('running','queued');
             """)
+            # Iteration II stored only V1. Preserve all existing run IDs,
+            # decisions and on-disk indexes when opening a previous project.
+            db.execute("BEGIN IMMEDIATE")
+            for table in ("quality_plans", "quality_runs"):
+                names = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+                if "versionId" not in names:
+                    db.execute(
+                        f"ALTER TABLE {table} ADD COLUMN versionId INTEGER NOT NULL DEFAULT 1"
+                    )
+                if table == "quality_runs" and "sourceRunId" not in names:
+                    db.execute(
+                        "ALTER TABLE quality_runs ADD COLUMN sourceRunId TEXT REFERENCES quality_runs(id)"
+                    )
+            db.execute("""CREATE INDEX IF NOT EXISTS quality_version
+                        ON quality_runs(dataset,versionId,time)""")
+            db.execute("""CREATE INDEX IF NOT EXISTS quality_plan_version
+                        ON quality_plans(dataset,versionId,revision)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS quality_resolutions (
+                         id INTEGER PRIMARY KEY, runId TEXT NOT NULL REFERENCES quality_runs(id),
+                         findingId TEXT NOT NULL, status TEXT NOT NULL, comment TEXT,
+                         reason TEXT, time TEXT NOT NULL)""")
+            db.execute("""CREATE INDEX IF NOT EXISTS quality_resolution_log
+                        ON quality_resolutions(runId,id)""")
 
     def shutdown(self):
         with self.lock:
@@ -87,24 +111,31 @@ class Audits:
                 self.stop(task)
         self.pool.shutdown(wait=True)
 
-    def _plan(self, db, dataset):
+    def _plan(self, db, data, source):
         row = db.execute(
-            "select revision,settings from quality_plans where dataset=? order by revision desc limit 1",
-            (dataset,),
+            """select revision,settings from quality_plans where dataset=? and versionId=?
+               order by revision desc limit 1""",
+            (data["id"], data["versionId"]),
         ).fetchone()
         if row:
             return row["revision"], json.loads(row["settings"])
-        return 0, Plan().validated(0)
+        return 0, source["settings"] if source else Plan().validated(0)
 
     def history(self, data):
         with self.catalog.connection() as db:
-            revision, settings = self._plan(db, data["id"])
+            source = source_run(db, data)
+            revision, settings = self._plan(db, data, source)
             items = db.execute(
-                """select id,revision,time,state,progress,phase,durationMs,algorithm,error
-                 from quality_runs where dataset=? order by time desc""",
-                (data["id"],),
+                """select id,revision,time,state,progress,phase,durationMs,algorithm,error,versionId,sourceRunId
+                 from quality_runs where dataset=? and versionId=? order by time desc""",
+                (data["id"], data["versionId"]),
             )
-            return {"settings": settings, "revision": revision, "runs": [dict(r) for r in items]}
+            return {
+                "settings": settings,
+                "revision": revision,
+                "runs": [dict(r) for r in items],
+                "sourceRun": source,
+            }
 
     def submit(self, data, submission, launch):
         settings = submission.settings.validated(len(data["columns"]))
@@ -114,7 +145,15 @@ class Audits:
                 raise Problem("audit_busy", 409)
             with self.catalog.connection() as db:
                 db.execute("begin immediate")
-                revision, current = self._plan(db, dataset)
+                source = source_run(db, data)
+                revision, current = self._plan(db, data, source)
+                if submission.sourceRunId is not None:
+                    if not launch or not source or source["id"] != submission.sourceRunId:
+                        raise Problem("not_found", 404)
+                    if source["settings"] != settings:
+                        raise Problem("audit_changed", 409)
+                if source and source["settings"] != settings:
+                    source = None
                 if (
                     submission.revision is not None
                     and revision != submission.revision
@@ -122,28 +161,42 @@ class Audits:
                 ):
                     raise Problem("audit_changed", 409)
                 if revision == 0 or current != settings:
-                    revision += 1
+                    # The historic PK is (dataset,revision). Allocate globally,
+                    # but only ever read the latest plan of the requested version.
+                    revision = db.execute(
+                        "select coalesce(max(revision),0)+1 from quality_plans where dataset=?",
+                        (dataset,),
+                    ).fetchone()[0]
                     db.execute(
-                        "insert into quality_plans values(?,?,?,?)",
-                        (dataset, revision, timestamp(), dump(settings)),
+                        """insert into quality_plans(dataset,revision,stamp,settings,versionId)
+                           values(?,?,?,?,?)""",
+                        (dataset, revision, timestamp(), dump(settings), data["versionId"]),
                     )
                 if not launch:
                     return {"revision": revision, "settings": json.loads(dump(settings))}
                 key = new_id()
                 db.execute(
-                    """insert into quality_runs(id,dataset,revision,time,state,phase,algorithm)
-                        values(?,?,?,?,'queued','profile',?)""",
-                    (key, dataset, revision, timestamp(), ALGORITHM),
+                    """insert into quality_runs(id,dataset,revision,time,state,phase,algorithm,versionId,sourceRunId)
+                        values(?,?,?,?,'queued','profile',?,?,?)""",
+                    (
+                        key,
+                        dataset,
+                        revision,
+                        timestamp(),
+                        ALGORITHM,
+                        data["versionId"],
+                        source["id"] if source else None,
+                    ),
                 )
             task = {"cancel": threading.Event(), "db": None}
             self.tasks[key] = task
-            self.pool.submit(self._work, key, data, settings, task)
+            self.pool.submit(self._work, key, data, settings, task, source)
             return {"id": key, "revision": revision, "settings": json.loads(dump(settings))}
 
-    def paths(self, data, key):
-        return self.folder / (key + ".duckdb"), self.catalog.tables / data["id"] / "v1.parquet"
+    def path(self, key):
+        return self.folder / (key + ".duckdb")
 
-    def _work(self, key, data, settings, task):
+    def _work(self, key, data, settings, task, parent):
         start = time.monotonic()
         last = -1
         cancel = task["cancel"]
@@ -160,15 +213,19 @@ class Audits:
                     )
                 last = pct
 
-        path, source = self.paths(data, key)
+        path = self.path(key)
         result = error = None
         try:
             progress("profile", 0)
-            with database(path, source) as con:
+            with database(path, self.catalog.snapshot(data)) as con:
                 with self.lock:
                     task["db"] = con
                 try:
-                    result = dump(calculate(con, data, settings, progress))
+                    calculated = calculate(con, data, settings, progress)
+                    if parent:
+                        with self.catalog.connection() as db:
+                            calculated["recheck"] = compare(db, data, parent, calculated)
+                    result = dump(calculated)
                 finally:
                     with self.lock:
                         task["db"] = None
@@ -178,7 +235,11 @@ class Audits:
         # This is the outer worker boundary. Every failure must finish the run.
         except Exception as exc:  # noqa: BLE001
             state = "error"
-            error = "storage" if isinstance(exc, (OSError, duckdb.IOException)) else "calculation"
+            error = (
+                "storage"
+                if isinstance(exc, (OSError, duckdb.IOException, Problem))
+                else "calculation"
+            )
             if not cancel.is_set():
                 # No values, paths or query strings in the application log.
                 logging.getLogger("dail").warning("Quality run stopped (%s)", type(exc).__name__)
@@ -216,7 +277,8 @@ class Audits:
     def cancel(self, data, key):
         with self.lock, self.catalog.connection() as db:
             if not db.execute(
-                "select 1 from quality_runs where id=? and dataset=?", (key, data["id"])
+                "select 1 from quality_runs where id=? and dataset=? and versionId=?",
+                (key, data["id"], data["versionId"]),
             ).fetchone():
                 raise Problem("not_found", 404)
             if task := self.tasks.get(key):
@@ -226,9 +288,9 @@ class Audits:
     def get(self, data, key):
         with self.catalog.connection() as db:
             item = db.execute(
-                """select r.*,p.settings from quality_runs r join quality_plans p using(dataset,revision)
-                               where r.dataset=? and r.id=?""",
-                (data["id"], key),
+                """select r.*,p.settings from quality_runs r join quality_plans p using(dataset,revision,versionId)
+                               where r.dataset=? and r.versionId=? and r.id=?""",
+                (data["id"], data["versionId"], key),
             ).fetchone()
             if not item:
                 raise Problem("not_found", 404)
@@ -248,9 +310,9 @@ class Audits:
             ]
             previous = db.execute(
                 """select r.id,json_extract(r.result,'$.findings') as findings,p.settings
-                from quality_runs r join quality_plans p using(dataset,revision)
-                where r.dataset=? and r.state='done' and r.algorithm=? and r.time<? order by r.time desc limit 1""",
-                (data["id"], row["algorithm"], row["time"]),
+                from quality_runs r join quality_plans p using(dataset,revision,versionId)
+                where r.dataset=? and r.versionId=? and r.state='done' and r.algorithm=? and r.time<? order by r.time desc limit 1""",
+                (data["id"], data["versionId"], row["algorithm"], row["time"]),
             ).fetchone()
             old = {f["id"] for f in json.loads(previous["findings"])} if previous else set()
             old_settings = json.loads(previous["settings"]) if previous else {}
@@ -274,6 +336,19 @@ class Audits:
                 if f["repeated"] and f["id"] in prior:
                     f["previous"] = prior[f["id"]]
                 f["status"] = statuses.get(f["id"], "review")
+            if recheck := result.get("recheck"):
+                entries = [
+                    dict(d)
+                    for d in db.execute(
+                        """select runId,findingId,status,comment,reason,time from quality_resolutions
+                       where runId=? order by id""",
+                        (key,),
+                    )
+                ]
+                recheck["decisions"] = entries
+                states = {d["findingId"]: d["status"] for d in entries}
+                for f in recheck["cleared"]:
+                    f["status"] = states.get(f["id"], "review")
             return {**row, **result, "settings": settings, "decisions": decisions, "data": data}
 
     def decide(self, data, key, fid, verdict):
@@ -289,8 +364,20 @@ class Audits:
             )
         return self.get(data, key)
 
+    def resolve(self, data, key, fid, verdict):
+        run = self.get(data, key)
+        if not any(f["id"] == fid for f in run.get("recheck", {}).get("cleared", [])):
+            raise Problem("not_found", 404)
+        with self.catalog.connection() as db:
+            db.execute(
+                """insert into quality_resolutions(runId,findingId,status,comment,reason,time)
+                   values(?,?,?,?,?,?)""",
+                (key, fid, verdict.status, verdict.comment, verdict.reason, timestamp()),
+            )
+        return self.get(data, key)
+
     def open(self, data, key):
         run = self.get(data, key)
         if run["state"] != "done":
             raise Problem("invalid")
-        return run, database(*self.paths(data, key), reading=True)
+        return run, database(self.path(key), self.catalog.snapshot(data), reading=True)

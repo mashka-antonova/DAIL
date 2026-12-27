@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
+from . import distributions, version_api
 from .audit_api import router
 from .audit_store import Audits
 from .catalog import Catalog, clean_preview, new_id
@@ -27,11 +28,17 @@ from .import_csv import (
     make_snapshot,
     read_page,
 )
+from .versions import Versions
 
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 API = "/api/v1"
 
 MESSAGES = {
+    "version_changed": "The selected table version changed.",
+    "preview_stale": "Preview no longer valid.",
+    "preview_expired": "Preview expired.",
+    "no_changes": "Nothing to apply.",
+    "export_encoding": "Choose UTF-8.",
     "audit_key": "Choose key columns.",
     "audit_constant": "Choose fields expected to be constant.",
     "audit_normalize": "Select comparison rules.",
@@ -94,6 +101,7 @@ class Confirmation(BaseModel):
 def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     catalog = Catalog(root)
     audits = Audits(catalog)
+    versions = Versions(catalog)
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
     import_slot = asyncio.Semaphore(1)
@@ -101,7 +109,8 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     async def cleanup():
         while True:
             await asyncio.sleep(60)
-            catalog.expire()
+            await run_in_threadpool(catalog.expire)
+            await run_in_threadpool(versions.cleanup)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -118,6 +127,8 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.include_router(router(audits))
+    app.include_router(version_api.router(versions))
+    app.include_router(distributions.router(catalog))
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
@@ -134,7 +145,7 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             return failure("origin", 403)
         if changing and headers.get("content-type", "").startswith("application/json"):
             size = headers.get("content-length", "")
-            maximum = 2_097_152 if "/versions/1/audits" in request.url.path else 32768
+            maximum = 2_097_152 if "/versions/" in request.url.path else 32768
             if not size.isdecimal() or int(size) > maximum:
                 return failure("invalid", 413)
         response = await call_next(request)
@@ -274,15 +285,16 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             body.oneColumn,
         )
 
-    @app.get(API + "/projects/{project_id}/datasets/{dataset_id}/versions/1/rows")
+    @app.get(API + "/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/rows")
     def records(
         project_id: str,
         dataset_id: str,
+        version_id: int,
         offset: int = Query(0, ge=0),
         limit: int = Query(PAGE_SIZE, ge=1, le=PAGE_SIZE),
     ):
-        data = catalog.dataset(project_id, dataset_id)
-        path = catalog.tables / data["id"] / "v1.parquet"
+        data = catalog.dataset(project_id, dataset_id, version_id)
+        path = catalog.snapshot(data)
         page = read_page(path, offset, limit)
         return {
             "columns": data["columns"],

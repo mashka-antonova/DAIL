@@ -4,17 +4,17 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 
-from .audit_plan import Mode, Submission, Verdict, View
+from .audit_plan import Mode, Resolution, Submission, Verdict, View
 from .evidence import frequency, groups, view_rows
 
 
 def router(audits):
     routes = APIRouter(
-        prefix="/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/1/audits"
+        prefix="/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/audits"
     )
 
-    def dataset(project_id: str, dataset_id: str):
-        return audits.catalog.dataset(project_id, dataset_id)
+    def dataset(project_id: str, dataset_id: str, version_id: int):
+        return audits.catalog.dataset(project_id, dataset_id, version_id)
 
     source = Depends(dataset)
 
@@ -41,6 +41,10 @@ def router(audits):
     @routes.post("/{key}/findings/{fid}/decisions")
     def review(key: str, fid: str, body: Verdict, data=source):
         return audits.decide(data, key, fid, body)
+
+    @routes.post("/{key}/recheck/{fid}/decisions")
+    def resolve(key: str, fid: str, body: Resolution, data=source):
+        return audits.resolve(data, key, fid, body)
 
     @routes.post("/{key}/rows")
     def rows(key: str, body: View, data=source):

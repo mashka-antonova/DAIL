@@ -156,10 +156,17 @@ class Plan(Model):
 class Submission(Model):
     settings: Plan
     revision: int | None = None
+    sourceRunId: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
 
 
 class Verdict(Model):
     status: Literal["review", "confirmed", "accepted", "deferred"]
+    comment: str = Field("", max_length=2000)
+    reason: str = Field("", max_length=2000)
+
+
+class Resolution(Model):
+    status: Literal["review", "resolved"]
     comment: str = Field("", max_length=2000)
     reason: str = Field("", max_length=2000)
 

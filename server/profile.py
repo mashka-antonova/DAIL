@@ -423,6 +423,27 @@ def _evidence(db, index, p, thresholds, best, matched_sql, rules, mixed_units, m
             f"SELECT bin,sum(n) FROM p{index} WHERE bin IS NOT NULL GROUP BY bin"
         ).fetchall():
             stats["bins"][j]["count"] = count
+    # Keep the denominator even for zero failures. Some flags only run for
+    # suitable columns (e.g. outliers). Absence of such a flag is not a pass.
+    # The following aggregate conditions are evaluated above even when false.
+    p["coverage"] = dict.fromkeys(
+        (
+            "header",
+            "empty",
+            "space",
+            "token",
+            "service",
+            "missing",
+            "highMissing",
+            "emptyColumn",
+            "constant",
+            "candidateKey",
+            "identifier",
+        ),
+        total,
+    )
+    p["coverage"].update(dict.fromkeys(("units", "timezone", "mixed", "mixedFormat"), filled))
+    p["coverage"].update((f["code"], f["total"]) for f in findings.values() if f["code"] != "rule")
     return [f for f in findings.values() if f["count"] or f["code"] == "header"], checks
 
 

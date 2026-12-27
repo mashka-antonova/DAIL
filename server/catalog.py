@@ -3,7 +3,7 @@
 import json
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +11,7 @@ from threading import RLock
 from uuid import uuid4
 
 from .import_csv import Problem
+from .reports import private
 
 
 def timestamp() -> str:
@@ -47,8 +48,15 @@ class Catalog:
         for folder in (self.staging, self.tables):
             folder.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
-            if db.execute("PRAGMA user_version").fetchone()[0] > 1:
+            previous = db.execute("PRAGMA user_version").fetchone()[0]
+            if previous > 2:
                 raise RuntimeError("Newer DAIL catalog. Start the newer application.")
+            if previous == 1:
+                # Keep the old catalog and its run IDs intact in a separate
+                # local SQLite file before any schema changes.
+                copy = root / ("before-III-" + new_id() + ".sqlite3")
+                with closing(sqlite3.connect(copy)) as backup:
+                    db.backup(backup)
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS projects (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
@@ -65,8 +73,31 @@ class Catalog:
                     time TEXT NOT NULL, durationMs INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS events_by_project ON events(projectId, id);
-                PRAGMA user_version = 1;
             """)
+            # V1 stays in datasets. Every later version has a separate immutable
+            # snapshot. An epoch changes on every switch, even on a return to V1.
+            if previous < 2:
+                db.executescript("""
+                    BEGIN IMMEDIATE;
+                    ALTER TABLE datasets ADD COLUMN activeVersionId INTEGER NOT NULL DEFAULT 1;
+                    ALTER TABLE datasets ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE events ADD COLUMN inputVersion INTEGER;
+                    ALTER TABLE events ADD COLUMN outputVersion INTEGER;
+                    ALTER TABLE events ADD COLUMN outcome TEXT NOT NULL DEFAULT 'ok';
+                    ALTER TABLE events ADD COLUMN detail TEXT;
+                    CREATE TABLE table_versions (
+                      dataset TEXT NOT NULL REFERENCES datasets(id), versionId INTEGER NOT NULL,
+                      parentId INTEGER NOT NULL, createdAt TEXT NOT NULL, info TEXT NOT NULL,
+                      PRIMARY KEY(dataset,versionId));
+                    CREATE TABLE version_previews (
+                      id TEXT PRIMARY KEY, dataset TEXT NOT NULL REFERENCES datasets(id),
+                      versionId INTEGER NOT NULL, epoch INTEGER NOT NULL, state TEXT NOT NULL,
+                      expiresAt TEXT NOT NULL, info TEXT NOT NULL, receipt TEXT, outputVersion INTEGER);
+                    CREATE INDEX preview_owner ON version_previews(dataset,epoch,state);
+                    CREATE INDEX preview_expiry ON version_previews(state,expiresAt);
+                    PRAGMA user_version = 2;
+                    COMMIT;
+                """)
 
     @contextmanager
     def connection(self):
@@ -155,12 +186,11 @@ class Catalog:
             records = db.execute(
                 "SELECT * FROM datasets WHERE projectId=? ORDER BY createdAt DESC", (project_id,)
             )
-            return {**project, "datasets": [dataset_info(dict(r)) for r in records]}
+            return {**project, "datasets": [dataset_info(db, dict(r)) for r in records]}
 
     def events(
         self, project_id: str, dataset_id: str | None, actor: str | None, offset: int, limit: int
     ):
-        # All events in iteration I are successful, local user actions.
         with self.connection() as db:
             self._project(db, project_id)
             if (
@@ -181,22 +211,32 @@ class Catalog:
                 {
                     **dict(row),
                     "actor": "user",
-                    "status": "ok",
-                    "tool": "import_csv" if row["datasetId"] else "create_project",
-                    "version": "V1" if row["datasetId"] else None,
+                    "status": row["outcome"],
+                    "tool": {"import": "import_csv", "create": "create_project"}.get(
+                        row["kind"], row["kind"]
+                    ),
+                    "version": "V" + str(row["outputVersion"] or row["inputVersion"] or 1)
+                    if row["datasetId"]
+                    else None,
                 }
                 for row in events
             ]
             return {"items": items, "total": count, "offset": offset}
 
-    def dataset(self, project_id: str, dataset_id: str):
+    def dataset(self, project_id: str, dataset_id: str, version_id: int | None = None):
         with self.connection() as db:
             row = db.execute(
                 "SELECT * FROM datasets WHERE id=? AND projectId=?", (dataset_id, project_id)
             ).fetchone()
             if not row:
                 raise Problem("table_missing", 404)
-            return dataset_info(dict(row))
+            return dataset_info(db, dict(row), version_id)
+
+    def snapshot(self, data):
+        path = self.tables / data["id"] / f"v{data['versionId']}.parquet"
+        if not path.is_file():
+            raise Problem("storage", 503)
+        return path
 
     def confirm(
         self,
@@ -244,7 +284,7 @@ class Catalog:
                     filename = meta.pop("name")
                     duration = meta.pop("durationMs")
                     db.execute(
-                        "INSERT INTO datasets VALUES (?, ?, ?, ?, ?)",
+                        "INSERT INTO datasets(id,projectId,name,createdAt,metadata) VALUES (?, ?, ?, ?, ?)",
                         (token, project_id, filename, now, json.dumps(meta, ensure_ascii=False)),
                     )
                     db.execute("UPDATE projects SET updatedAt=? WHERE id=?", (now, project_id))
@@ -263,15 +303,38 @@ class Catalog:
             return {"projectId": project_id, "datasetId": token}
 
 
-def dataset_info(result: dict):
+def dataset_info(db, result: dict, version_id: int | None = None):
     meta = json.loads(result.pop("metadata"))
-    # Version 1 is scoped to its dataset. Column IDs match the physical snapshot.
+    version_id = result["activeVersionId"] if version_id is None else version_id
+    if not 1 <= version_id <= 2**31 - 1:
+        raise Problem("not_found", 404)
+    if version_id > 1:
+        v = db.execute(
+            "select * from table_versions where dataset=? and versionId=?",
+            (result["id"], version_id),
+        ).fetchone()
+        if v is None:
+            raise Problem("not_found", 404)
+        info = json.loads(v["info"])
+        meta.update(
+            columns=info["columns"],
+            snapshotSha256=info["snapshotSha256"],
+            sensitiveColumns=info["sensitiveColumns"],
+            version=f"V{version_id}",
+            parentId=v["parentId"],
+            sourceRunId=info["sourceRunId"],
+            operation="prepare",
+            versionCreatedAt=v["createdAt"],
+        )
     return {
         **result,
-        **meta,
-        "activeVersionId": 1,
+        "versionId": version_id,
+        "versionCreatedAt": result["createdAt"],
+        "sourceRunId": None,
         "parentId": None,
         "operation": "import",
+        "sensitiveColumns": [i for i, name in enumerate(meta["columns"]) if private(name)],
+        **meta,
         "schema": [
             {"columnId": f"c{i}", "name": name, "type": "string"}
             for i, name in enumerate(meta["columns"])

@@ -1,0 +1,404 @@
+"""Local, immutable table versions. No transformations ever write the source snapshot."""
+
+import hashlib
+import json
+import re
+import sqlite3
+import time
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime, timedelta
+
+import duckdb
+import pyarrow as pa
+
+from .catalog import new_id, timestamp
+from .import_csv import Problem, digest
+from .reports import private
+from .transforms import ALGORITHM, difference, merges, plan, transform
+
+
+def event(db, data, kind, start, output=None, detail=None, outcome="ok"):
+    db.execute(
+        """insert into events(projectId,datasetId,kind,time,durationMs,
+               inputVersion,outputVersion,outcome,detail) values(?,?,?,?,?,?,?,?,?)""",
+        (
+            data["projectId"],
+            data["id"],
+            kind,
+            timestamp(),
+            round(1000 * (time.monotonic() - start)),
+            data["versionId"],
+            output,
+            outcome,
+            detail,
+        ),
+    )
+
+
+def require_current(db, data, epoch, code="version_changed"):
+    row = db.execute(
+        "select activeVersionId,epoch from datasets where id=?", (data["id"],)
+    ).fetchone()
+    if (
+        not row
+        or row[0] != data["versionId"]
+        or row[1] != data["epoch"]
+        or (epoch is not None and row[1] != epoch)
+    ):
+        raise Problem(code, 409)
+
+
+def input_run(db, data, requested):
+    row = db.execute(
+        """select id from quality_runs where dataset=? and versionId=? and state='done'
+        and (? is null or id=?) order by time desc limit 1""",
+        (data["id"], data["versionId"], requested, requested),
+    ).fetchone()
+    if requested is not None and not row:
+        raise Problem("not_found", 404)
+    return row[0] if row else None
+
+
+def summary(data):
+    return {k: data[k] for k in ("versionId", "version", "parentId", "sourceRunId")}
+
+
+class Versions:
+    def __init__(self, catalog):
+        self.catalog = catalog
+        self.cache = catalog.path.parent / "previews"
+        self.cache.mkdir(exist_ok=True)
+        self.cleanup(startup=True)
+
+    def file(self, key):
+        return self.cache / (key + ".parquet")
+
+    def cleanup(self, startup=False):
+        # Recover files left between the final rename and a failed SQLite commit.
+        # Only application-generated version names in registered folders are eligible.
+        with self.catalog.lock, self.catalog.connection() as db:
+            db.execute("begin immediate")
+            if startup:
+                for (dataset,) in db.execute("select id from datasets"):
+                    if not re.fullmatch("[a-f0-9]{32}", dataset):
+                        continue
+                    folder = self.catalog.tables / dataset
+                    if folder.is_symlink() or folder.is_junction() or not folder.is_dir():
+                        continue
+                    last = db.execute(
+                        "select coalesce(max(versionId),1) from table_versions where dataset=?",
+                        (dataset,),
+                    ).fetchone()[0]
+                    orphan = folder / f"v{last + 1}.parquet"
+                    if orphan.is_file() and not orphan.is_symlink():
+                        # Require a matching prepared snapshot before removing any file.
+                        sha = digest(orphan)
+                        pending = db.execute(
+                            """select id from version_previews where dataset=? and
+                            state='ready' and json_extract(info,'$.snapshotSha256')=?""",
+                            (dataset, sha),
+                        )
+                        for (key,) in pending:
+                            if not self.file(key).exists():
+                                orphan.rename(self.file(key))
+                                break
+            db.execute(
+                "update version_previews set state='expired' where state='ready' and expiresAt<=?",
+                (timestamp(),),
+            )
+            for (key,) in db.execute(
+                "select id from version_previews where state in ('expired','cancelled','stale')"
+            ):
+                with suppress(OSError):
+                    self.file(key).unlink(missing_ok=True)
+            db.execute(
+                "delete from version_previews where state!='applied' and expiresAt<?",
+                ((datetime.now(UTC) - timedelta(days=1)).isoformat(),),
+            )
+            if startup:
+                for path in self.cache.glob("*.parquet"):
+                    if (
+                        re.fullmatch("[a-f0-9]{32}", path.stem)
+                        and not path.is_symlink()
+                        and not db.execute(
+                            "select 1 from version_previews where id=?", (path.stem,)
+                        ).fetchone()
+                    ):
+                        with suppress(OSError):
+                            path.unlink()
+
+    @contextmanager
+    def track(self, data, operation):
+        # Log safe event types only. Do not copy cells, labels or keys into the journal.
+        start = time.monotonic()
+        try:
+            yield start
+        except (Problem, OSError, sqlite3.Error, pa.ArrowException, duckdb.Error) as exc:
+            code = exc.code if isinstance(exc, Problem) else "storage"
+            with suppress(sqlite3.Error), self.catalog.connection() as db:
+                event(db, data, "error", start, detail=operation, outcome=code)
+            if isinstance(exc, Problem):
+                raise
+            raise Problem(code, 503) from exc
+
+    def list(self, project, dataset):
+        original = self.catalog.dataset(project, dataset, 1)
+        with self.catalog.connection() as db:
+            db.execute("begin")
+            current, epoch = db.execute(
+                "select activeVersionId,epoch from datasets where id=?", (dataset,)
+            ).fetchone()
+            entries = []
+            for row in db.execute(
+                "select * from table_versions where dataset=? order by versionId desc", (dataset,)
+            ):
+                info = json.loads(row["info"])
+                entries.append(
+                    {
+                        "versionId": row["versionId"],
+                        "version": f"V{row['versionId']}",
+                        "parentId": row["parentId"],
+                        "createdAt": row["createdAt"],
+                        "rows": original["rows"],
+                        **{
+                            k: info[k]
+                            for k in (
+                                "columns",
+                                "actions",
+                                "algorithm",
+                                "changedHeaders",
+                                "changedCells",
+                                "changedRows",
+                                "sourceRunId",
+                                "snapshotSha256",
+                            )
+                        },
+                    }
+                )
+        entries.append(
+            {
+                **summary(original),
+                "rows": original["rows"],
+                "createdAt": original["createdAt"],
+                "columns": original["columns"],
+                "actions": [],
+                "algorithm": "import_csv",
+                "snapshotSha256": original["snapshotSha256"],
+            }
+        )
+        return {"activeVersionId": current, "epoch": epoch, "versions": entries}
+
+    def preview(self, data, request):
+        with self.track(data, "preview") as start:
+            with self.catalog.connection() as db:
+                require_current(db, data, request.epoch)
+                run = input_run(db, data, request.sourceRunId)
+                event(
+                    db,
+                    data,
+                    "propose",
+                    start,
+                    detail=",".join(sorted({a.kind for a in request.actions})),
+                )
+            original = data["columns"]
+            names, fields = plan(original, request.actions)
+            source = self.catalog.snapshot(data)
+            if digest(source) != data["snapshotSha256"]:
+                raise Problem("storage", 503)
+            key = new_id()
+            target = self.file(key)
+            keep = False
+            try:
+                transform(source, target, fields)
+                diff = difference(source, target, original, names, fields=fields)
+                merges(source, diff["columns"])
+                for k in ("mergedGroups", "mergedValues"):
+                    diff[k] = sum(column[k] for column in diff["columns"])
+                expires = (datetime.now(UTC) + timedelta(minutes=30)).isoformat(
+                    timespec="microseconds"
+                )
+                diff.update(id=key, expiresAt=expires)
+                info = {
+                    "summary": {k: v for k, v in diff.items() if k != "changes"},
+                    "snapshotSha256": digest(target),
+                    "columns": names,
+                    "sourceRunId": run,
+                    "actions": [step.model_dump() for step in request.actions],
+                    "algorithm": ALGORITHM,
+                    "sensitiveColumns": sorted(
+                        set(data["sensitiveColumns"])
+                        | {i for i, name in enumerate(names) if private(name)}
+                    ),
+                }
+                effect = bool(diff["changedCells"] or diff["changedHeaders"])
+                with self.catalog.connection() as db:
+                    db.execute("begin immediate")
+                    require_current(db, data, request.epoch)
+                    db.execute(
+                        """insert into version_previews(id,dataset,versionId,epoch,state,expiresAt,info)
+                               values(?,?,?,?,?,?,?)""",
+                        (
+                            key,
+                            data["id"],
+                            data["versionId"],
+                            data["epoch"],
+                            "ready" if effect else "empty",
+                            expires,
+                            json.dumps(info, ensure_ascii=False),
+                        ),
+                    )
+                    event(
+                        db,
+                        data,
+                        "preview",
+                        start,
+                        detail=",".join(sorted({a.kind for a in request.actions})),
+                        outcome="ok" if effect else "no_changes",
+                    )
+                keep = effect
+                return diff
+            finally:
+                if not keep:
+                    target.unlink(missing_ok=True)
+
+    @staticmethod
+    def lookup(db, data, key):
+        p = db.execute(
+            "select * from version_previews where dataset=? and versionId=? and id=?",
+            (data["id"], data["versionId"], key),
+        ).fetchone()
+        if p is None:
+            raise Problem("not_found", 404)
+        return p
+
+    @staticmethod
+    def ready(db, data, p):
+        if p["state"] == "empty":
+            raise Problem("no_changes", 409)
+        if p["state"] == "expired" or p["expiresAt"] <= timestamp():
+            raise Problem("preview_expired", 409)
+        if p["state"] != "ready":
+            raise Problem("preview_stale", 409)
+        require_current(db, data, p["epoch"], "preview_stale")
+
+    def page(self, data, key, offset, limit):
+        with self.catalog.lock, self.catalog.connection() as db:
+            p = self.lookup(db, data, key)
+            self.ready(db, data, p)
+            info = json.loads(p["info"])
+            result = info["summary"]
+            indexes = [int(c["columnId"][1:]) for c in result["columns"]]
+            changes = difference(
+                self.catalog.snapshot(data),
+                self.file(key),
+                data["columns"],
+                info["columns"],
+                offset,
+                limit,
+                indexes,
+            )["changes"]
+            return {**result, "offset": offset, "changes": changes}
+
+    def cancel(self, data, key, reject=False):
+        start = time.monotonic()
+        with self.catalog.lock:
+            with self.catalog.connection() as db:
+                db.execute("begin immediate")
+                p = self.lookup(db, data, key)
+                if p["state"] == "applied":
+                    raise Problem("preview_stale", 409)
+                if p["state"] in ("ready", "empty"):
+                    db.execute("update version_previews set state='cancelled' where id=?", (key,))
+                    event(db, data, "reject" if reject else "cancel", start)
+            with suppress(OSError):
+                self.file(key).unlink(missing_ok=True)
+        return {"cancelled": True}
+
+    @staticmethod
+    def switch(db, data, target):
+        db.execute(
+            "update datasets set activeVersionId=?,epoch=epoch+1 where id=?", (target, data["id"])
+        )
+        db.execute("update projects set updatedAt=? where id=?", (timestamp(), data["projectId"]))
+        db.execute(
+            "update version_previews set state='stale' where dataset=? and state='ready'",
+            (data["id"],),
+        )
+
+    def activate(self, target, epoch):
+        data = self.catalog.dataset(target["projectId"], target["id"])
+        with (
+            self.track(data, "activate") as start,
+            self.catalog.lock,
+            self.catalog.connection() as db,
+        ):
+            db.execute("begin immediate")
+            require_current(db, data, epoch)
+            if target["versionId"] != data["versionId"]:
+                if digest(self.catalog.snapshot(target)) != target["snapshotSha256"]:
+                    raise Problem("storage", 503)
+                self.switch(db, data, target["versionId"])
+                event(
+                    db,
+                    data,
+                    "rollback" if target["versionId"] < data["versionId"] else "activate",
+                    start,
+                    output=target["versionId"],
+                )
+            return summary(target)
+
+    def apply(self, data, key, receipt):
+        hashed = hashlib.sha256(receipt.encode()).hexdigest()
+        with self.track(data, "apply") as start, self.catalog.lock:
+            target = self.file(key)
+            moved = False
+            try:
+                with self.catalog.connection() as db:
+                    db.execute("begin immediate")
+                    p = self.lookup(db, data, key)
+                    if p["state"] == "applied":
+                        if hashed != p["receipt"]:
+                            raise Problem("preview_stale", 409)
+                        version = p["outputVersion"]
+                    else:
+                        self.ready(db, data, p)
+                        info = json.loads(p["info"])
+                        if (
+                            digest(target) != info["snapshotSha256"]
+                            or digest(self.catalog.snapshot(data)) != data["snapshotSha256"]
+                        ):
+                            raise Problem("storage", 503)
+                        version = db.execute(
+                            "select coalesce(max(versionId),1)+1 from table_versions where dataset=?",
+                            (data["id"],),
+                        ).fetchone()[0]
+                        dest = self.catalog.tables / data["id"] / f"v{version}.parquet"
+                        if dest.exists():
+                            raise Problem("storage", 503)
+                        result = info.pop("summary")
+                        for k in ("changedRows", "changedCells", "changedHeaders"):
+                            info[k] = result[k]
+                        target.rename(dest)
+                        moved = True
+                        db.execute(
+                            "insert into table_versions values(?,?,?,?,?)",
+                            (
+                                data["id"],
+                                version,
+                                data["versionId"],
+                                timestamp(),
+                                json.dumps(info, ensure_ascii=False),
+                            ),
+                        )
+                        db.execute(
+                            """update version_previews set state='applied', receipt=?,outputVersion=?,info='{}'
+                                     where id=?""",
+                            (hashed, version, key),
+                        )
+                        self.switch(db, data, version)
+                        event(db, data, "apply", start, output=version)
+            except Exception:
+                if moved:
+                    dest.rename(target)
+                raise
+            return summary(self.catalog.dataset(data["projectId"], data["id"], version))

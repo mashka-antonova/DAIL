@@ -333,6 +333,7 @@ class AuditDocument(Document):
         self.findings = run["findings"]
         self.ids = {f["id"]: i for i, f in enumerate(self.findings, 1)}
         self.sensitive = {i for i, col in enumerate(self.cols) if private(col)}
+        self.sensitive.update(self.data.get("sensitiveColumns", []))
         self.names = [
             self.t("Поле ", "Field ") + str(i + 1).zfill(2)
             if self.public or i in self.sensitive
@@ -490,7 +491,8 @@ class AuditDocument(Document):
         )
         if not self.public:
             self.text(
-                f"{self.data['bytes']} {t('байт', 'bytes')} · {self.data['encoding']} · "
+                (t("Исходный CSV · ", "Source CSV · ") if self.data.get("parentId") else "")
+                + f"{self.data['bytes']} {t('байт', 'bytes')} · {self.data['encoding']} · "
                 + t("разделитель ", "delimiter ")
                 + repr(self.data["delimiter"])
             )
@@ -1051,6 +1053,81 @@ class AuditDocument(Document):
                 "Review status records the analyst’s decision. Original data and finding counts stay unchanged.",
             )
         )
+        if comparison := self.run.get("recheck"):
+            self.recheck(comparison)
+
+    def recheck(self, comparison):
+        t = self.t
+        previous = f"V{comparison['versionId']}"
+        self.text(
+            t("Повторная проверка", "Recheck") + f" · {previous} → {self.data['version']}",
+            True,
+        )
+        gone = comparison["cleared"]
+        confirmed = sum(f["status"] == "resolved" for f in gone)
+        self.table(
+            [
+                t("Больше не обнаружено", "No longer detected"),
+                self.label("resolved"),
+                t("Не удалось проверить", "Unverified"),
+            ],
+            [
+                [
+                    self.count(len(gone)),
+                    self.count(confirmed, len(gone)),
+                    self.count(len(comparison["unverified"])),
+                ]
+            ],
+        )
+        self.text(
+            t(
+                "«Исправлено» подтверждает аналитик после проверки по прежним правилам. Сокращение числа проверенных записей или пропуск проверки не подтверждает исправление.",
+                "Resolved requires analyst confirmation after a recheck with the same rules. Skipping a check or checking fewer records cannot confirm a fix.",
+            )
+        )
+        if self.public:
+            return
+        self.text(
+            t("Исходный запуск", "Source run") + f" · {comparison['time']} · {comparison['id'][:8]}"
+        )
+
+        def display(f):
+            name = self.label(f["code"])
+            if f.get("ruleId") in self.rule_id:
+                name += " " + self.rule_id[f["ruleId"]]
+            return name + " · " + self.names_for(f["columns"])
+
+        headers = [t("Проверка", "Check"), previous, t("Статус", "Status")]
+        rows = []
+        for f in gone + comparison["unverified"]:
+            value = (
+                t("Заголовок", "Header")
+                if f["code"] == "header"
+                else f"{f['count']} / {f['total']}"
+            )
+            status = (
+                self.label(f["status"])
+                if "status" in f
+                else t("Не удалось проверить", "Unverified")
+            )
+            rows.append([display(f), value, status])
+        if rows:
+            self.table(headers, rows)
+        if comparison["decisions"]:
+            names = {f["id"]: display(f) for f in gone}
+            headers = [t("Проверка", "Check"), t("Время UTC", "UTC time"), t("Решение", "Decision")]
+            comments = self.personal and self.options.comments
+            if comments:
+                headers.extend([t("Обоснование", "Reason"), t("Комментарий", "Comment")])
+            rows = []
+            for event in comparison["decisions"]:
+                row = [names[event["findingId"]], event["time"], self.label(event["status"])]
+                if comments:
+                    row.extend(
+                        [safe(event[k]) if event.get(k) else "—" for k in ("reason", "comment")]
+                    )
+                rows.append(row)
+            self.table(headers, rows)
 
     def guidance(self):
         t = self.t
@@ -1120,10 +1197,11 @@ class AuditDocument(Document):
         t = self.t
         s = self.settings
         h = s["thresholds"]
+        version = self.data["version"]
         self.text(
             t(
-                "Локальный расчёт по версии V1. Фильтры просмотра не применялись. Обращений к модели не было.",
-                "Local computation on V1. View filters were ignored. No model was contacted.",
+                f"Локальный расчёт по версии {version}. Фильтры просмотра не применялись. Обращений к модели не было.",
+                f"Local computation on {version}. View filters were ignored. No model was contacted.",
             )
         )
         self.text(
@@ -1143,6 +1221,8 @@ class AuditDocument(Document):
             for name in (required, step):
                 if name and f"match({name})" not in calls:
                     calls.append(f"match({name})")
+        if self.run.get("recheck"):
+            calls.append("recheck.compare")
         self.text(t("Выполненные функции · ", "Executed functions · ") + " → ".join(calls))
         if "rules" in s["steps"]:
             n = sum(r["enabled"] for r in self.run["rules"])
