@@ -1,4 +1,4 @@
 interface:
   display_name: "DAIL · Разработка и проверка"
-  short_description: "Проверить расчёты и интерфейс, сохранить версию DAIL"
+  short_description: "Проверка кода и объяснение настройки DAIL простым языком"
   default_prompt: "Используй $dail-development, чтобы разобраться, как DAIL получает результат из CSV, и объясни его на одном примере."
