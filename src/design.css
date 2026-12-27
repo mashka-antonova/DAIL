@@ -1,157 +1,788 @@
 /* Approved home layout from work/dail-start.html */
 
-#dail-solstice{container-type:inline-size}
-#dail-solstice .shell{
- --bg:#f8f2e8;--cardx:#fffcf6;--ink:#322320;--mut:#77675e;--hair:#dfd5c9;--soft:#efe7dc;--rail:#34251f;--railText:#fff4e8;--railDim:#d4c2b9;--rsel:#504040;
- --thumb-ink:#532a8d;--mesh:#7144b3;--violet:#744ac0;--lilac:#c4a4ff;--haze:#efe5ff;--pop:#ff9454;--cta:#7343bd;--ctaText:#fff;
- --p:clamp(23px,4.1cqw,52px);--font:'Segoe UI',Arial,sans-serif;--roman:Georgia,'Times New Roman',serif;--mono:'SFMono-Regular',Consolas,monospace;
- display:grid;grid-template-columns:clamp(174px,20cqw,221px) minmax(0,1fr);background:var(--bg);color:var(--ink);font:14px/1.45 var(--font);letter-spacing:0;min-height:100dvh;box-shadow:inset 0 0 0 1px #724d3226;overflow:clip;isolation:isolate;text-align:left;color-scheme:light
+#dail-solstice {
+  container-type: inline-size;
 }
-#dail-solstice .shell[data-dark=true]{
- --bg:#271f1c;--cardx:#342a26;--ink:#fff2df;--mut:#c6b6aa;--hair:#50433b;--soft:#403431;--rail:#1b1615;--railText:#fcf1e4;--railDim:#c4b4ac;--rsel:#41333d;
- --mesh:#cbadff;--violet:#c3a2ff;--haze:#45354c;--cta:var(--lilac);--ctaText:#281535;box-shadow:inset 0 0 0 1px #fff3e215;color-scheme:dark
+#dail-solstice .shell {
+  --bg: #f8f2e8;
+  --cardx: #fffcf6;
+  --ink: #322320;
+  --mut: #77675e;
+  --hair: #dfd5c9;
+  --soft: #efe7dc;
+  --rail: #34251f;
+  --railText: #fff4e8;
+  --railDim: #d4c2b9;
+  --rsel: #504040;
+  --thumb-ink: #532a8d;
+  --mesh: #7144b3;
+  --violet: #744ac0;
+  --lilac: #c4a4ff;
+  --haze: #efe5ff;
+  --pop: #ff9454;
+  --cta: #7343bd;
+  --ctaText: #fff;
+  --p: clamp(23px, 4.1cqw, 52px);
+  --font: 'Segoe UI', Arial, sans-serif;
+  --roman: Georgia, 'Times New Roman', serif;
+  --mono: 'SFMono-Regular', Consolas, monospace;
+  display: grid;
+  grid-template-columns: clamp(174px, 20cqw, 221px) minmax(0, 1fr);
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 var(--font);
+  letter-spacing: 0;
+  min-height: 100dvh;
+  box-shadow: inset 0 0 0 1px #724d3226;
+  overflow: clip;
+  isolation: isolate;
+  text-align: left;
+  color-scheme: light;
 }
-#dail-solstice .shell *{box-sizing:border-box}
-#dail-solstice [hidden]{display:none!important}
-#dail-solstice :is(h1,h2,h3,p){margin:0;padding:0;letter-spacing:normal;color:inherit}
-#dail-solstice button{cursor:pointer;font:500 13px/1.3 var(--font);text-align:left;color:inherit;display:inline-flex;align-items:center;justify-content:center;letter-spacing:0;gap:8px;min-width:0;min-height:32px;padding:7px 10px;background:transparent;border:none;border-radius:8px;appearance:none;margin:0;transition:background .16s ease,color .16s ease}
-#dail-solstice button:hover{background:var(--soft)}
-#dail-solstice button:focus-visible,#dail-solstice textarea:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
-#dail-solstice .rail button:focus-visible{outline-color:var(--lilac)}
-#dail-solstice .glyph{width:17px;flex:none;font:17px/1 'Segoe UI Symbol','Arial',sans-serif;text-align:center;display:inline-flex;align-items:center;justify-content:center}
-#dail-solstice .rail{display:flex;flex-direction:column;background:var(--rail);color:var(--railText);padding:24px 14px 18px;gap:28px;min-width:0}
-#dail-solstice .signature{font:600 32px/.95 var(--roman);letter-spacing:-.062em;align-self:start;padding:0 10px;gap:12px}
-#dail-solstice button.signature:hover{background:none;color:var(--lilac)}
-#dail-solstice .monogram{width:31px;height:30px;position:relative;display:inline-flex;flex:none}
-#dail-solstice .monogram i{position:absolute;height:100%;width:67%;border-radius:1px 22px 22px 1px;border:1.6px solid var(--lilac);top:0;left:0}
-#dail-solstice .monogram i:nth-child(2){left:16%}
-#dail-solstice .monogram i:nth-child(3){left:32%}
-#dail-solstice .monogram b{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--pop);right:0;top:0}
-#dail-solstice :is(.places,.pins,.railend){display:flex;flex-direction:column;gap:4px}
-#dail-solstice .rail button:not(.signature){justify-content:start;padding:11px 12px;gap:11px;font-size:13px;font-weight:450;color:var(--railDim);line-height:1.35}
-#dail-solstice .rail button:not(.signature):hover{background:#ffffff0b}
-#dail-solstice .rail button:not(.signature)[aria-current=page]{background:var(--rsel);color:var(--railText);font-weight:600}
-#dail-solstice .rail button[aria-current=page] .glyph{color:var(--lilac)}
-#dail-solstice .rail button[aria-current=page]::after{content:'';margin-left:auto;background:var(--lilac);width:5px;height:5px;border-radius:50%;flex:none}
-#dail-solstice .pins{border-top:1px solid #fff3e41c;padding-top:22px;gap:0}
-#dail-solstice .rail .pins button{font-size:12px;padding:10px 11px;gap:9px}
-#dail-solstice .pin{display:block;width:8px;height:8px;background:var(--lilac);border-radius:2px;transform:rotate(45deg);margin:0 4px;flex:none}
-#dail-solstice .minor{font:500 11px/1.4 var(--mono);letter-spacing:.11em;text-transform:uppercase}
-#dail-solstice .pins .minor{color:var(--railDim);padding:0 12px 9px}
-#dail-solstice .railgap{flex:1}
-#dail-solstice .railend{border-top:1px solid #fff3e41c;padding-top:10px}
-#dail-solstice .surface{min-width:0;display:flex;flex-direction:column}
-#dail-solstice .toolbar{display:flex;align-items:center;gap:14px;padding:18px var(--p) 0;flex-wrap:wrap;z-index:2}
-#dail-solstice .spacer{flex:1}
-#dail-solstice .date{font-size:12px;color:var(--mut);letter-spacing:.01em;display:inline-flex;align-items:center;gap:8px}
-#dail-solstice .date .day{font-weight:600;color:var(--ink)}
-#dail-solstice .theme,#dail-solstice .language{display:inline-flex;align-items:center;gap:2px}
-#dail-solstice .theme{background:var(--soft);border-radius:24px;padding:3px}
-#dail-solstice .theme button,#dail-solstice .language button{font-size:12px;min-height:28px;padding:5px 9px;border-radius:23px;color:var(--mut);font-weight:500;gap:6px;white-space:nowrap}
-#dail-solstice .theme .glyph{width:14px;height:14px;font-size:14px}
-#dail-solstice .language button{font:12px/1.35 var(--mono);padding-inline:5px;border-radius:5px}
-#dail-solstice .language button[aria-pressed=true]{color:var(--ink);font-weight:700}
-#dail-solstice .language span{color:var(--hair);font-size:12px}
-#dail-solstice .theme button[aria-pressed=true]{background:var(--cardx);color:var(--ink);box-shadow:0 1px 4px #210c0718}
-#dail-solstice .theme button:hover{color:var(--violet)}
-#dail-solstice .theme button[aria-pressed=true] .glyph{color:var(--violet)}
-#dail-solstice .landing{padding:0 var(--p) 25px;min-width:0}
-#dail-solstice .hero{position:relative;isolation:isolate;display:flex;align-items:center;min-height:clamp(168px,20cqw,215px);padding:8px 0 17px}
-#dail-solstice .hero h1{font:400 clamp(36px,5.25cqw,60px)/.99 var(--roman);letter-spacing:-.054em;position:relative;pointer-events:none}
-#dail-solstice .hero h1 em{font-family:var(--roman);color:var(--violet);font-weight:400;letter-spacing:-.055em;font-style:italic}
-#dail-solstice[lang=en] .hero h1{font-size:clamp(34px,4.7cqw,54px)}
-#dail-solstice .mountains{position:absolute;inset:auto calc(var(--p) * -1 + 1px) -35px auto;width:calc(67% + var(--p));height:calc(100% + 33px);display:block;z-index:-1;pointer-events:none}
-#dail-solstice .composer{position:relative;background:var(--cardx);border:1px solid var(--hair);border-radius:16px;box-shadow:0 9px 24px #421e0909,0 1px 3px #331a0b09;padding:0 20px 16px}
-#dail-solstice .composer:focus-within{border-color:color-mix(in srgb,var(--violet) 45%,var(--hair))}
-#dail-solstice .modes{display:flex;gap:23px;align-items:center;border-bottom:1px solid var(--hair)}
-#dail-solstice .modes button{min-height:48px;color:var(--mut);padding:0 1px;position:relative;background:none;border-radius:0}
-#dail-solstice .modes button[aria-pressed=true]{color:var(--violet);font-weight:600}
-#dail-solstice .modes button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;height:2px;border-radius:10px;width:100%;left:0;background:var(--violet)}
-#dail-solstice .modes button:hover{color:var(--violet)}
-#dail-solstice textarea{resize:none;display:block;width:100%;background:transparent;color:var(--ink);font:400 16px/1.4 var(--font);padding:0 1px;margin:17px 0 16px;border:0;border-radius:4px;outline-offset:4px}
-#dail-solstice textarea::placeholder{color:var(--mut);opacity:1}
-#dail-solstice .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#dail-solstice .controls button,#dail-solstice .more button{min-height:38px;padding:8px 13px;border-radius:10px}
-#dail-solstice .controls button.secondary{border:1px solid var(--hair)}
-#dail-solstice .controls .sample{font-size:12px;color:var(--mut);padding:6px}
-#dail-solstice .controls .loaded{font:12px var(--mono);color:var(--violet);background:var(--haze);overflow-wrap:anywhere}
-#dail-solstice .shell button.primary{background:var(--cta);color:var(--ctaText);font-weight:600;gap:13px;padding:10px 16px}
-#dail-solstice .shell button.primary:hover{filter:brightness(1.09)}
-#dail-solstice .recent{margin-top:27px}
-#dail-solstice .listtitle{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:10px;flex-wrap:wrap}
-#dail-solstice .listtitle h2{font:400 24px/1.3 var(--roman);letter-spacing:-.032em}
-#dail-solstice .listtitle button{font-size:12px;color:var(--mut);padding:5px 4px;gap:6px}
-#dail-solstice .shell .entry{justify-content:start;text-align:left;width:100%;padding:12px 1px;gap:14px;border:0;border-top:1px solid var(--hair);border-radius:0;font:500 14px/1.4 var(--font)}
-#dail-solstice .entry .bold{font-weight:600}
-#dail-solstice .thumb{width:50px;height:39px;border-radius:7px;flex:none;display:block}
-#dail-solstice .sub{color:var(--mut);font:400 12px/1.45 var(--font);display:block}
-#dail-solstice .entry .sub{margin-top:3px}
-#dail-solstice .entry time{color:var(--mut);font-size:12px;font-weight:400;white-space:nowrap;margin-left:auto}
-#dail-solstice .entry .glyph{color:var(--mut);margin:0 3px}
-#dail-solstice .more{padding:50px var(--p) 28px;min-height:560px}
-#dail-solstice .more h2{font:400 36px/1.2 var(--roman);letter-spacing:-.035em;margin:19px 0}
-#dail-solstice .more .copy{margin:18px 0;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
-#dail-solstice .more .bar{display:flex;align-items:center;gap:9px;margin:12px 0 22px;flex-wrap:wrap}
-#dail-solstice .more button.back{padding-inline:3px;font-size:13px;color:var(--mut)}
-#dail-solstice .more .source{font:13px var(--mono);padding:12px 0;border-top:1px solid var(--hair);border-radius:0;width:100%;justify-content:space-between;overflow-wrap:anywhere;text-align:left}
-#dail-solstice .mobile{display:none}
-@container(max-width:850px){
- #dail-solstice .shell{--p:25px}
- #dail-solstice .rail{padding-inline:9px}
- #dail-solstice .composer{padding-inline:16px}
- #dail-solstice .toolbar{gap:9px}
- #dail-solstice .date .day{display:none}
- #dail-solstice .controls{gap:6px}
- #dail-solstice .controls button{font-size:12px;padding:7px 10px}
- #dail-solstice .shell .primary{padding:9px 11px}
- #dail-solstice .more{min-height:530px}
+#dail-solstice .shell[data-dark='true'] {
+  --bg: #271f1c;
+  --cardx: #342a26;
+  --ink: #fff2df;
+  --mut: #c6b6aa;
+  --hair: #50433b;
+  --soft: #403431;
+  --rail: #1b1615;
+  --railText: #fcf1e4;
+  --railDim: #c4b4ac;
+  --rsel: #41333d;
+  --mesh: #cbadff;
+  --violet: #c3a2ff;
+  --haze: #45354c;
+  --cta: var(--lilac);
+  --ctaText: #281535;
+  box-shadow: inset 0 0 0 1px #fff3e215;
+  color-scheme: dark;
 }
-@container(max-width:706px){
- #dail-solstice .shell{display:block;--p:21px}
- #dail-solstice .rail{padding:11px var(--p);flex-direction:row;align-items:center;gap:6px;flex-wrap:wrap}
- #dail-solstice .signature{padding:0;font-size:24px;gap:9px;align-self:center}
- #dail-solstice .monogram{width:24px;height:23px}
- #dail-solstice .monogram b{width:6px;height:6px}
- #dail-solstice .places,#dail-solstice .pins,#dail-solstice .railend{display:none}
- #dail-solstice .mobile{display:inline-flex}
- #dail-solstice .rail .mobile{margin-left:auto}
- #dail-solstice .railgap{display:none}
- #dail-solstice .rail.open :is(.places,.railend){display:flex;flex:0 0 100%;padding:0}
- #dail-solstice .hero h1{font-size:clamp(34px,6.6cqw,46px)}
- #dail-solstice .toolbar{padding-top:12px}
- #dail-solstice .hero{min-height:150px}
+#dail-solstice .shell * {
+  box-sizing: border-box;
 }
-@container(max-width:520px){
- #dail-solstice .shell{--p:16px}
- #dail-solstice .date{display:none}
- #dail-solstice .toolbar{gap:4px;justify-content:space-between}
- #dail-solstice .toolbar .spacer{display:none}
- #dail-solstice .toolbar .language{order:-1}
- #dail-solstice .hero{min-height:152px;align-items:start;padding-top:23px}
- #dail-solstice .hero h1,#dail-solstice[lang=en] .hero h1{font-size:clamp(30px,7.8cqw,38px)}
- #dail-solstice .mountains{height:147px;bottom:-19px;width:75%}
- #dail-solstice .composer{padding:0 13px 13px;border-radius:13px}
- #dail-solstice .modes{gap:15px}
- #dail-solstice .modes button{font-size:12px;gap:5px}
- #dail-solstice .controls .primary{width:100%;margin-top:6px}
- #dail-solstice .controls .spacer{display:none}
- #dail-solstice .controls{gap:8px;justify-content:space-between}
- #dail-solstice .listtitle h2{font-size:21px}
- #dail-solstice .listtitle button{font-size:12px;gap:4px}
- #dail-solstice .recent{margin-top:21px}
- #dail-solstice .shell .entry{gap:10px;font-size:13px}
- #dail-solstice .entry time{display:none}
- #dail-solstice .entry .glyph{margin-left:auto}
- #dail-solstice .entry .sub{font-size:11px}
- #dail-solstice .thumb{width:42px;height:37px}
- #dail-solstice .more{padding-top:25px}
- #dail-solstice textarea{min-height:66px}
+#dail-solstice [hidden] {
+  display: none !important;
 }
-@container(max-width:374px){
- #dail-solstice .modes button .glyph{display:none}
- #dail-solstice .listtitle button .glyph{display:none}
- #dail-solstice .theme button{padding-inline:6px}
- #dail-solstice .mountains{height:126px}
+#dail-solstice :is(h1, h2, h3, p) {
+  margin: 0;
+  padding: 0;
+  letter-spacing: normal;
+  color: inherit;
 }
-@media(pointer:coarse){#dail-solstice .shell .surface button,#dail-solstice .shell .rail button{min-height:44px}}
-@media(prefers-reduced-motion:reduce){#dail-solstice button{transition:none}}
+#dail-solstice button {
+  cursor: pointer;
+  font: 500 13px/1.3 var(--font);
+  text-align: left;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 7px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  appearance: none;
+  margin: 0;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+#dail-solstice button:hover {
+  background: var(--soft);
+}
+#dail-solstice button:focus-visible,
+#dail-solstice textarea:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+#dail-solstice .rail button:focus-visible {
+  outline-color: var(--lilac);
+}
+#dail-solstice .glyph {
+  width: 17px;
+  flex: none;
+  font:
+    17px/1 'Segoe UI Symbol',
+    'Arial',
+    sans-serif;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#dail-solstice .rail {
+  display: flex;
+  flex-direction: column;
+  background: var(--rail);
+  color: var(--railText);
+  padding: 24px 14px 18px;
+  gap: 28px;
+  min-width: 0;
+}
+#dail-solstice .signature {
+  font: 600 32px/0.95 var(--roman);
+  letter-spacing: -0.062em;
+  align-self: start;
+  padding: 0 10px;
+  gap: 12px;
+}
+#dail-solstice button.signature:hover {
+  background: none;
+  color: var(--lilac);
+}
+#dail-solstice .monogram {
+  width: 31px;
+  height: 30px;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+#dail-solstice .monogram i {
+  position: absolute;
+  height: 100%;
+  width: 67%;
+  border-radius: 1px 22px 22px 1px;
+  border: 1.6px solid var(--lilac);
+  top: 0;
+  left: 0;
+}
+#dail-solstice .monogram i:nth-child(2) {
+  left: 16%;
+}
+#dail-solstice .monogram i:nth-child(3) {
+  left: 32%;
+}
+#dail-solstice .monogram b {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pop);
+  right: 0;
+  top: 0;
+}
+#dail-solstice :is(.places, .pins, .railend) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#dail-solstice .rail button:not(.signature) {
+  justify-content: start;
+  padding: 11px 12px;
+  gap: 11px;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--railDim);
+  line-height: 1.35;
+}
+#dail-solstice .rail button:not(.signature):hover {
+  background: #ffffff0b;
+}
+#dail-solstice .rail button:not(.signature)[aria-current='page'] {
+  background: var(--rsel);
+  color: var(--railText);
+  font-weight: 600;
+}
+#dail-solstice .rail button[aria-current='page'] .glyph {
+  color: var(--lilac);
+}
+#dail-solstice .rail button[aria-current='page']::after {
+  content: '';
+  margin-left: auto;
+  background: var(--lilac);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+}
+#dail-solstice .pins {
+  border-top: 1px solid #fff3e41c;
+  padding-top: 22px;
+  gap: 0;
+}
+#dail-solstice .rail .pins button {
+  font-size: 12px;
+  padding: 10px 11px;
+  gap: 9px;
+}
+#dail-solstice .pin {
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: var(--lilac);
+  border-radius: 2px;
+  transform: rotate(45deg);
+  margin: 0 4px;
+  flex: none;
+}
+#dail-solstice .minor {
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+#dail-solstice .pins .minor {
+  color: var(--railDim);
+  padding: 0 12px 9px;
+}
+#dail-solstice .railgap {
+  flex: 1;
+}
+#dail-solstice .railend {
+  border-top: 1px solid #fff3e41c;
+  padding-top: 10px;
+}
+#dail-solstice .surface {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+#dail-solstice .toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px var(--p) 0;
+  flex-wrap: wrap;
+  z-index: 2;
+}
+#dail-solstice .spacer {
+  flex: 1;
+}
+#dail-solstice .date {
+  font-size: 12px;
+  color: var(--mut);
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#dail-solstice .date .day {
+  font-weight: 600;
+  color: var(--ink);
+}
+#dail-solstice .theme,
+#dail-solstice .language {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+#dail-solstice .theme {
+  background: var(--soft);
+  border-radius: 24px;
+  padding: 3px;
+}
+#dail-solstice .theme button,
+#dail-solstice .language button {
+  font-size: 12px;
+  min-height: 28px;
+  padding: 5px 9px;
+  border-radius: 23px;
+  color: var(--mut);
+  font-weight: 500;
+  gap: 6px;
+  white-space: nowrap;
+}
+#dail-solstice .theme .glyph {
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
+}
+#dail-solstice .language button {
+  font: 12px/1.35 var(--mono);
+  padding-inline: 5px;
+  border-radius: 5px;
+}
+#dail-solstice .language button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 700;
+}
+#dail-solstice .language span {
+  color: var(--hair);
+  font-size: 12px;
+}
+#dail-solstice .theme button[aria-pressed='true'] {
+  background: var(--cardx);
+  color: var(--ink);
+  box-shadow: 0 1px 4px #210c0718;
+}
+#dail-solstice .theme button:hover {
+  color: var(--violet);
+}
+#dail-solstice .theme button[aria-pressed='true'] .glyph {
+  color: var(--violet);
+}
+#dail-solstice .landing {
+  padding: 0 var(--p) 25px;
+  min-width: 0;
+}
+#dail-solstice .hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: clamp(168px, 20cqw, 215px);
+  padding: 8px 0 17px;
+}
+#dail-solstice .hero h1 {
+  font: 400 clamp(36px, 5.25cqw, 60px)/0.99 var(--roman);
+  letter-spacing: -0.054em;
+  position: relative;
+  pointer-events: none;
+}
+#dail-solstice .hero h1 em {
+  font-family: var(--roman);
+  color: var(--violet);
+  font-weight: 400;
+  letter-spacing: -0.055em;
+  font-style: italic;
+}
+#dail-solstice[lang='en'] .hero h1 {
+  font-size: clamp(34px, 4.7cqw, 54px);
+}
+#dail-solstice .mountains {
+  position: absolute;
+  inset: auto calc(var(--p) * -1 + 1px) -35px auto;
+  width: calc(67% + var(--p));
+  height: calc(100% + 33px);
+  display: block;
+  z-index: -1;
+  pointer-events: none;
+}
+#dail-solstice .composer {
+  position: relative;
+  background: var(--cardx);
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  box-shadow:
+    0 9px 24px #421e0909,
+    0 1px 3px #331a0b09;
+  padding: 0 20px 16px;
+}
+#dail-solstice .composer:focus-within {
+  border-color: color-mix(in srgb, var(--violet) 45%, var(--hair));
+}
+#dail-solstice .modes {
+  display: flex;
+  gap: 23px;
+  align-items: center;
+  border-bottom: 1px solid var(--hair);
+}
+#dail-solstice .modes button {
+  min-height: 48px;
+  color: var(--mut);
+  padding: 0 1px;
+  position: relative;
+  background: none;
+  border-radius: 0;
+}
+#dail-solstice .modes button[aria-pressed='true'] {
+  color: var(--violet);
+  font-weight: 600;
+}
+#dail-solstice .modes button[aria-pressed='true']:after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 10px;
+  width: 100%;
+  left: 0;
+  background: var(--violet);
+}
+#dail-solstice .modes button:hover {
+  color: var(--violet);
+}
+#dail-solstice textarea {
+  resize: none;
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--ink);
+  font: 400 16px/1.4 var(--font);
+  padding: 0 1px;
+  margin: 17px 0 16px;
+  border: 0;
+  border-radius: 4px;
+  outline-offset: 4px;
+}
+#dail-solstice textarea::placeholder {
+  color: var(--mut);
+  opacity: 1;
+}
+#dail-solstice .controls {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#dail-solstice .controls button,
+#dail-solstice .more button {
+  min-height: 38px;
+  padding: 8px 13px;
+  border-radius: 10px;
+}
+#dail-solstice .controls button.secondary {
+  border: 1px solid var(--hair);
+}
+#dail-solstice .controls .sample {
+  font-size: 12px;
+  color: var(--mut);
+  padding: 6px;
+}
+#dail-solstice .controls .loaded {
+  font: 12px var(--mono);
+  color: var(--violet);
+  background: var(--haze);
+  overflow-wrap: anywhere;
+}
+#dail-solstice .shell button.primary {
+  background: var(--cta);
+  color: var(--ctaText);
+  font-weight: 600;
+  gap: 13px;
+  padding: 10px 16px;
+}
+#dail-solstice .shell button.primary:hover {
+  filter: brightness(1.09);
+}
+#dail-solstice .recent {
+  margin-top: 27px;
+}
+#dail-solstice .listtitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#dail-solstice .listtitle h2 {
+  font: 400 24px/1.3 var(--roman);
+  letter-spacing: -0.032em;
+}
+#dail-solstice .listtitle button {
+  font-size: 12px;
+  color: var(--mut);
+  padding: 5px 4px;
+  gap: 6px;
+}
+#dail-solstice .shell .entry {
+  justify-content: start;
+  text-align: left;
+  width: 100%;
+  padding: 12px 1px;
+  gap: 14px;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  border-radius: 0;
+  font: 500 14px/1.4 var(--font);
+}
+#dail-solstice .entry .bold {
+  font-weight: 600;
+}
+#dail-solstice .thumb {
+  width: 50px;
+  height: 39px;
+  border-radius: 7px;
+  flex: none;
+  display: block;
+}
+#dail-solstice .sub {
+  color: var(--mut);
+  font: 400 12px/1.45 var(--font);
+  display: block;
+}
+#dail-solstice .entry .sub {
+  margin-top: 3px;
+}
+#dail-solstice .entry time {
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  margin-left: auto;
+}
+#dail-solstice .entry .glyph {
+  color: var(--mut);
+  margin: 0 3px;
+}
+#dail-solstice .more {
+  padding: 50px var(--p) 28px;
+  min-height: 560px;
+}
+#dail-solstice .more h2 {
+  font: 400 36px/1.2 var(--roman);
+  letter-spacing: -0.035em;
+  margin: 19px 0;
+}
+#dail-solstice .more .copy {
+  margin: 18px 0;
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#dail-solstice .more .bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 12px 0 22px;
+  flex-wrap: wrap;
+}
+#dail-solstice .more button.back {
+  padding-inline: 3px;
+  font-size: 13px;
+  color: var(--mut);
+}
+#dail-solstice .more .source {
+  font: 13px var(--mono);
+  padding: 12px 0;
+  border-top: 1px solid var(--hair);
+  border-radius: 0;
+  width: 100%;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#dail-solstice .mobile {
+  display: none;
+}
+@container (max-width:850px) {
+  #dail-solstice .shell {
+    --p: 25px;
+  }
+  #dail-solstice .rail {
+    padding-inline: 9px;
+  }
+  #dail-solstice .composer {
+    padding-inline: 16px;
+  }
+  #dail-solstice .toolbar {
+    gap: 9px;
+  }
+  #dail-solstice .date .day {
+    display: none;
+  }
+  #dail-solstice .controls {
+    gap: 6px;
+  }
+  #dail-solstice .controls button {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+  #dail-solstice .shell .primary {
+    padding: 9px 11px;
+  }
+  #dail-solstice .more {
+    min-height: 530px;
+  }
+}
+@container (max-width:706px) {
+  #dail-solstice .shell {
+    display: block;
+    --p: 21px;
+  }
+  #dail-solstice .rail {
+    padding: 11px var(--p);
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  #dail-solstice .signature {
+    padding: 0;
+    font-size: 24px;
+    gap: 9px;
+    align-self: center;
+  }
+  #dail-solstice .monogram {
+    width: 24px;
+    height: 23px;
+  }
+  #dail-solstice .monogram b {
+    width: 6px;
+    height: 6px;
+  }
+  #dail-solstice .places,
+  #dail-solstice .pins,
+  #dail-solstice .railend {
+    display: none;
+  }
+  #dail-solstice .mobile {
+    display: inline-flex;
+  }
+  #dail-solstice .rail .mobile {
+    margin-left: auto;
+  }
+  #dail-solstice .railgap {
+    display: none;
+  }
+  #dail-solstice .rail.open :is(.places, .railend) {
+    display: flex;
+    flex: 0 0 100%;
+    padding: 0;
+  }
+  #dail-solstice .hero h1 {
+    font-size: clamp(34px, 6.6cqw, 46px);
+  }
+  #dail-solstice .toolbar {
+    padding-top: 12px;
+  }
+  #dail-solstice .hero {
+    min-height: 150px;
+  }
+}
+@container (max-width:520px) {
+  #dail-solstice .shell {
+    --p: 16px;
+  }
+  #dail-solstice .date {
+    display: none;
+  }
+  #dail-solstice .toolbar {
+    gap: 4px;
+    justify-content: space-between;
+  }
+  #dail-solstice .toolbar .spacer {
+    display: none;
+  }
+  #dail-solstice .toolbar .language {
+    order: -1;
+  }
+  #dail-solstice .hero {
+    min-height: 152px;
+    align-items: start;
+    padding-top: 23px;
+  }
+  #dail-solstice .hero h1,
+  #dail-solstice[lang='en'] .hero h1 {
+    font-size: clamp(30px, 7.8cqw, 38px);
+  }
+  #dail-solstice .mountains {
+    height: 147px;
+    bottom: -19px;
+    width: 75%;
+  }
+  #dail-solstice .composer {
+    padding: 0 13px 13px;
+    border-radius: 13px;
+  }
+  #dail-solstice .modes {
+    gap: 15px;
+  }
+  #dail-solstice .modes button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  #dail-solstice .controls .primary {
+    width: 100%;
+    margin-top: 6px;
+  }
+  #dail-solstice .controls .spacer {
+    display: none;
+  }
+  #dail-solstice .controls {
+    gap: 8px;
+    justify-content: space-between;
+  }
+  #dail-solstice .listtitle h2 {
+    font-size: 21px;
+  }
+  #dail-solstice .listtitle button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  #dail-solstice .recent {
+    margin-top: 21px;
+  }
+  #dail-solstice .shell .entry {
+    gap: 10px;
+    font-size: 13px;
+  }
+  #dail-solstice .entry time {
+    display: none;
+  }
+  #dail-solstice .entry .glyph {
+    margin-left: auto;
+  }
+  #dail-solstice .entry .sub {
+    font-size: 11px;
+  }
+  #dail-solstice .thumb {
+    width: 42px;
+    height: 37px;
+  }
+  #dail-solstice .more {
+    padding-top: 25px;
+  }
+  #dail-solstice textarea {
+    min-height: 66px;
+  }
+}
+@container (max-width:374px) {
+  #dail-solstice .modes button .glyph {
+    display: none;
+  }
+  #dail-solstice .listtitle button .glyph {
+    display: none;
+  }
+  #dail-solstice .theme button {
+    padding-inline: 6px;
+  }
+  #dail-solstice .mountains {
+    height: 126px;
+  }
+}
+@media (pointer: coarse) {
+  #dail-solstice .shell .surface button,
+  #dail-solstice .shell .rail button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #dail-solstice button {
+    transition: none;
+  }
+}
+/* Canvas palette, including translucent mesh and grain colors */
+#dail-solstice .shell {
+  --orbit: #9173b65c;
+  --disc-top: var(--pop);
+  --disc-bottom: #ffc785;
+  --noise-light: #fff5ce60;
+  --noise-dark: #6626111d;
+  --sky-speck: var(--mesh);
+  --star: var(--mesh);
+  --ridge: #dbc6fb;
+  --ridge-grain: #8761bf80;
+  --peak: #ebdeff;
+  --slope: #d0b3f7;
+  --foot: #ac84e1;
+  --mesh-rows: #693dada8;
+  --mesh-columns: #643f9f80;
+  --front-top: #b495fc;
+  --front-bottom: #784bbb;
+  --front-lines: #48217d88;
+  --marker: #7641b4;
+}
+#dail-solstice .shell[data-dark='true'] {
+  --orbit: #e7caf65a;
+  --disc-top: #ffdda5;
+  --disc-bottom: var(--pop);
+  --sky-speck: #ffeaca;
+  --star: #ffe4be;
+  --ridge: #49335a;
+  --ridge-grain: #c198fe75;
+  --peak: #44305f;
+  --slope: #302342;
+  --foot: #2a1e2d;
+  --mesh-rows: #c4a4ffc8;
+  --mesh-columns: #cdadff80;
+  --front-top: #8060a5;
+  --front-bottom: #36204a;
+  --front-lines: #e7d0ff8c;
+  --marker: #ebd3ff;
+}

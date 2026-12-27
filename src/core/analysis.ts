@@ -23,52 +23,61 @@ export function readCsv(csv: string): Dataset {
     throw new Error('Invalid coupons_demo.csv header')
   }
   const rows = records.map((values, i) => {
-    const cells = Object.fromEntries(fields.map((key, index) => [key, values[index]])) as Record<Field, string>
+    const cells = Object.fromEntries(fields.map((key, index) => [key, values[index]])) as Record<
+      Field,
+      string
+    >
     return Object.freeze({ id: i + 1, ...cells })
   })
   return Object.freeze({ fields: Object.freeze([...fields]), rows: Object.freeze(rows) })
 }
 
 export function auditRows(data: Dataset) {
-  const missing = data.fields.map(field => ({
-    field, ids: data.rows.filter(row => row[field] === '').map(row => row.id),
+  const missing = data.fields.map((field) => ({
+    field,
+    ids: data.rows.filter((row) => row[field] === '').map((row) => row.id),
   }))
   const tuples = new Map<string, number[]>()
   const spaces: number[] = []
   for (const row of data.rows) {
     // JSON preserves cell boundaries and literal spaces. The service id is excluded.
-    const key = JSON.stringify(data.fields.map(field => row[field]))
+    const key = JSON.stringify(data.fields.map((field) => row[field]))
     const group = tuples.get(key)
     if (group) group.push(row.id)
     else tuples.set(key, [row.id])
     if (row.channel !== row.channel.trim()) spaces.push(row.id)
   }
-  const groups = [...tuples.values()].filter(ids => ids.length > 1)
+  const groups = [...tuples.values()].filter((ids) => ids.length > 1)
   const participants = groups.flat()
-  const repeats = groups.flatMap(ids => ids.slice(1))
+  const repeats = groups.flatMap((ids) => ids.slice(1))
   return { missing, groups, participants, repeats, spaces, total: data.rows.length }
 }
 export type Audit = ReturnType<typeof auditRows>
 
 export function prepareChannels(rows: readonly Row[], method: Method) {
-  const channels = rows.map(({id, channel}) => ({
-    id, before: channel, after: method === 'trim' ? channel.trim() : channel,
+  const channels = rows.map(({ id, channel }) => ({
+    id,
+    before: channel,
+    after: method === 'trim' ? channel.trim() : channel,
   }))
   return {
     method,
     channels,
-    changes: channels.filter(cell => cell.before !== cell.after),
-    distinctBefore: new Set(channels.map(c => c.before).filter(Boolean)).size,
-    distinctAfter: new Set(channels.map(c => c.after).filter(Boolean)).size,
-    emptyBefore: channels.filter(c => !c.before).length,
-    emptyAfter: channels.filter(c => !c.after).length,
+    changes: channels.filter((cell) => cell.before !== cell.after),
+    distinctBefore: new Set(channels.map((c) => c.before).filter(Boolean)).size,
+    distinctAfter: new Set(channels.map((c) => c.after).filter(Boolean)).size,
+    emptyBefore: channels.filter((c) => !c.before).length,
+    emptyAfter: channels.filter((c) => !c.after).length,
   }
 }
 export type Preparation = ReturnType<typeof prepareChannels>
 
 export function groupChannels(prepared: Preparation, omitIds: readonly number[] = []) {
   const excluded = new Set(omitIds)
-  const groups = new Map<string, number[]>([[checkout, []], [online, []]])
+  const groups = new Map<string, number[]>([
+    [checkout, []],
+    [online, []],
+  ])
   const unknown: number[] = []
   for (const { id, after } of prepared.channels) {
     if (excluded.has(id)) continue
@@ -85,12 +94,17 @@ export function groupChannels(prepared: Preparation, omitIds: readonly number[] 
 export type Comparison = ReturnType<typeof groupChannels>
 
 export function assessComparison(comparison: Comparison) {
-  const count = (value: string) => comparison.buckets.find(group => group.value === value)!.count
+  const count = (value: string) => comparison.buckets.find((group) => group.value === value)!.count
   const difference = count(checkout) - count(online)
   const unknown = count('')
   const leader = difference === 0 ? 'tie' : difference > 0 ? 'checkout' : 'online'
-  const impact = !unknown ? 'none' : Math.abs(difference) === unknown ? 'tie' :
-    Math.abs(difference) > unknown ? 'stable' : 'change'
+  const impact = !unknown
+    ? 'none'
+    : Math.abs(difference) === unknown
+      ? 'tie'
+      : Math.abs(difference) > unknown
+        ? 'stable'
+        : 'change'
   return { leader, impact } as const
 }
 export type Assessment = ReturnType<typeof assessComparison>
