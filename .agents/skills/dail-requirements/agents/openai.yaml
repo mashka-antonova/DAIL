@@ -1,0 +1,4 @@
+interface:
+  display_name: "DAIL · Уточнение задачи"
+  short_description: "Уточнить замысел функции и способ проверки в DAIL"
+  default_prompt: "Примени $dail-requirements, чтобы уточнить мою идею для DAIL и описать, как проверить результат. Пока только обсуждаем."
