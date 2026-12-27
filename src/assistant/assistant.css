@@ -1,0 +1,262 @@
+#dail-solstice .ai-entries,
+#dail-solstice .ai-row,
+#dail-solstice .ai-top,
+#dail-solstice .ai-budget {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#dail-solstice .ai-entries {
+  margin: 16px 0 8px;
+}
+#dail-solstice .ai-row,
+#dail-solstice .ai-budget {
+  justify-content: space-between;
+}
+#dail-solstice button.ai-ask {
+  border: 1px solid color-mix(in srgb, var(--violet) 32%, transparent);
+  background: var(--haze);
+  color: var(--violet);
+  border-radius: 24px;
+  padding: 8px 14px;
+  font-weight: 600;
+}
+#dail-solstice button.ai-ask:hover {
+  background: var(--cta);
+  color: var(--ctaText);
+}
+#dail-solstice .ai-ask svg {
+  flex: none;
+}
+#dail-solstice .ai-panel {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  padding: 0;
+  width: min(486px, 100%);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100%;
+  border: 0;
+  border-left: 1px solid var(--hair);
+  box-shadow: -12px 0 40px #2716101c;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 var(--font);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#dail-solstice .ai-panel.wide {
+  width: min(736px, 100%);
+}
+#dail-solstice :is(.ai-panel, .ai-picker)::backdrop {
+  background: #251a182b;
+}
+#dail-solstice .ai-top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  gap: 3px;
+  padding: 16px 20px;
+  background: var(--cardx);
+  border-bottom: 1px solid var(--hair);
+}
+#dail-solstice .ai-top h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: auto;
+  font: 24px/1.1 var(--roman);
+  letter-spacing: -0.7px;
+}
+#dail-solstice .ai-top svg {
+  color: var(--violet);
+}
+#dail-solstice .ai-top button {
+  font-size: 19px;
+  min-width: 32px;
+  padding: 4px;
+}
+#dail-solstice .ai-body,
+#dail-solstice .ai-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px 22px 32px;
+  overflow-wrap: anywhere;
+}
+#dail-solstice .ai-body > * {
+  min-width: 0;
+}
+#dail-solstice .ai-body > .link {
+  justify-self: start;
+  padding: 0;
+}
+#dail-solstice .ai-peek {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 6;
+  box-shadow: 0 4px 12px #29171226;
+}
+#dail-solstice .ai-settings {
+  margin: 18px 0 24px;
+  padding: 20px;
+  background: var(--cardx);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  font-size: 14px;
+}
+#dail-solstice .ai-settings h3 {
+  font: 24px/1.14 var(--roman);
+}
+#dail-solstice .ai-check,
+#dail-solstice .ai-consent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 13px;
+  border-left: 3px solid var(--pop);
+  border-radius: 6px;
+  background: var(--soft);
+  font-size: 13px;
+}
+#dail-solstice .ai-check pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.65 var(--mono);
+  max-height: 240px;
+}
+#dail-solstice .ai-select {
+  flex: 1;
+  min-width: 110px;
+}
+#dail-solstice .ai-body > label,
+#dail-solstice .ai-select,
+#dail-solstice .ai-picker label {
+  font-size: 13px;
+  font-weight: 500;
+  display: grid;
+  gap: 6px;
+}
+#dail-solstice :is(.ai-body, .ai-picker) :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font: 14px/1.4 var(--font);
+  color: var(--ink);
+  border: 1px solid var(--hair);
+  background: var(--cardx);
+  padding: 10px;
+  border-radius: 8px;
+  resize: vertical;
+}
+#dail-solstice .ai-place,
+#dail-solstice .ai-usage {
+  display: grid;
+  gap: 2px;
+  color: var(--mut);
+  font-size: 12px;
+}
+#dail-solstice .ai-place b {
+  font-size: 15px;
+  color: var(--ink);
+}
+#dail-solstice .ai-body .ai-row button[aria-pressed='true'] {
+  color: var(--violet);
+  background: var(--haze);
+}
+#dail-solstice .ai-budget {
+  font-size: 13px;
+  color: var(--violet);
+}
+#dail-solstice .ai-prompts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#dail-solstice .ai-prompts button {
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  background: var(--cardx);
+  padding-inline: 13px;
+  font-size: 12px;
+}
+#dail-solstice .ai-prompts button:hover {
+  background: var(--haze);
+  color: var(--violet);
+}
+#dail-solstice .ai-message,
+#dail-solstice .ai-insights {
+  padding: 16px;
+  border: 1px solid var(--hair);
+  background: var(--cardx);
+  border-radius: 12px;
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+#dail-solstice .ai-insights {
+  margin-top: 16px;
+}
+#dail-solstice .ai-message :is(ul, ol) {
+  padding-left: 20px;
+  margin: 2px 0 0;
+}
+#dail-solstice .ai-message small,
+#dail-solstice .ai-body small {
+  color: var(--mut);
+}
+#dail-solstice .ai-message .ai-question {
+  font-weight: 600;
+  color: var(--violet);
+}
+#dail-solstice .ai-picker {
+  width: min(440px, 92vw);
+  padding: 24px;
+  max-height: 94dvh;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--cardx);
+  color: var(--ink);
+}
+#dail-solstice .ai-picker h2 {
+  font: 26px var(--roman);
+}
+#dail-solstice .ai-picker label {
+  margin: 18px 0;
+}
+#dail-solstice .controls .ai-loaded {
+  max-width: min(36%, 290px);
+}
+#dail-solstice .controls .ai-loaded b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+@media (max-width: 600px) {
+  #dail-solstice .ai-top {
+    padding: 13px 10px;
+  }
+  #dail-solstice .ai-top h2 {
+    font-size: 20px;
+  }
+  #dail-solstice .ai-body,
+  #dail-solstice .ai-settings {
+    padding: 13px;
+    gap: 13px;
+  }
+  #dail-solstice .ai-top button[aria-label='Развернуть'],
+  #dail-solstice .ai-top button[aria-label='Expand'] {
+    display: none;
+  }
+  #dail-solstice .controls .ai-loaded {
+    max-width: 100%;
+  }
+}

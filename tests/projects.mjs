@@ -10,6 +10,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { quality, qualitySample } from './quality.mjs'
 import { versions } from './versions.mjs'
+import { study, studyPages } from './study.mjs'
+import { assistant } from './assistant.mjs'
 
 const folder = fileURLToPath(new URL('../.checks/projects/', import.meta.url))
 await mkdir(folder, { recursive: true })
@@ -170,6 +172,7 @@ try {
   assert.equal(await page.locator('tbody tr:nth-child(5) td:last-child').innerText(), '␣Касса␣')
   await shot('table')
   await quality(page, shot)
+  await study(page, shot)
   await click(/^Обзор проекта/)
   await click('Добавить данные')
   await upload('Ошибка.csv', Buffer.from('a,b\n1'))
@@ -198,6 +201,7 @@ try {
   await page.locator('.data-view table').waitFor()
   assert.equal(await page.locator('tbody tr').count(), 25)
   assert.equal(await page.locator('tbody tr th').last().textContent(), '125')
+  await studyPages(page, shot)
   await click(/^Обзор проекта/)
   await page.locator('.dataset-list').waitFor()
   assert.equal(await page.locator('.dataset-entry').count(), 2)
@@ -282,6 +286,7 @@ try {
   await page.locator('.landing').waitFor()
   await qualitySample(page, shot)
   await versions(page, shot, sample)
+  await assistant(page, shot)
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')

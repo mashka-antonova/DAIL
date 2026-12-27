@@ -17,6 +17,7 @@ import {
 } from './api.ts'
 import { navigate, useResource } from './library.ts'
 import { Back, Grid, Notice, ProjectForm } from './shared.tsx'
+import { attachNewTable } from '../assistant/Start.tsx'
 
 const defaults: Settings = { encoding: 'utf-8', delimiter: 'auto' }
 
@@ -30,7 +31,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
   const limits = health?.limits
   const projects = library.items.value ?? []
   const [target, setTarget] = useState(scope ?? '')
-  const [fields, setFields] = useState({ name: '', description: state.attached ? '' : state.draft })
+  const [fields, setFields] = useState({ name: '', description: '' })
   const [file, setFile] = useState<File>()
   const [settings, setSettings] = useState(defaults)
   const [preview, setPreview] = useState<Preview>()
@@ -124,6 +125,10 @@ export function ImportCsv({ scope }: { scope?: string }) {
       })
       temporary.current = null
       library.items.refresh()
+      if (library.path === 'import/question' && location.hash === '#import/question') {
+        attachNewTable(result, preview.name)
+        return
+      }
       if (location.hash.startsWith('#import')) {
         history.replaceState(null, '', '#project/' + result.projectId)
         navigate('project/' + result.projectId + '/' + result.datasetId)

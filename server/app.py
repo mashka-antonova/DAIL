@@ -17,6 +17,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
 from . import distributions, version_api
+from .assistant import Assistant
+from .assistant_context import Context
 from .audit_api import router
 from .audit_store import Audits
 from .catalog import Catalog, clean_preview, new_id
@@ -28,12 +30,17 @@ from .import_csv import (
     make_snapshot,
     read_page,
 )
+from .investigations import Studies
 from .versions import Versions
 
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 API = "/api/v1"
 
 MESSAGES = {
+    "assistant_off": "Assistant disabled.",
+    "assistant_busy": "Finish the current operation first.",
+    "assistant_budget": "Task budget exhausted.",
+    "dictionary_changed": "The data dictionary changed.",
     "version_changed": "The selected table version changed.",
     "preview_stale": "Preview no longer valid.",
     "preview_expired": "Preview expired.",
@@ -102,6 +109,9 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     catalog = Catalog(root)
     audits = Audits(catalog)
     versions = Versions(catalog)
+    studies = Studies(catalog, audits, versions)
+    context = Context(catalog, audits, studies)
+    assistant = Assistant(catalog, studies, context)
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
     import_slot = asyncio.Semaphore(1)
@@ -122,6 +132,8 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             janitor.cancel()
             with suppress(asyncio.CancelledError):
                 await janitor
+            await run_in_threadpool(assistant.shutdown)
+            await run_in_threadpool(studies.shutdown)
             await run_in_threadpool(audits.shutdown)
             catalog.expire(close=True)
 
@@ -129,6 +141,9 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     app.include_router(router(audits))
     app.include_router(version_api.router(versions))
     app.include_router(distributions.router(catalog))
+    app.include_router(studies.router())
+    app.include_router(context.router())
+    app.include_router(assistant.router())
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):

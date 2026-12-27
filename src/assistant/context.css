@@ -1,0 +1,196 @@
+#dail-solstice {
+  .dict-card,
+  .dict-review {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font: 400 14px/1.48 var(--font);
+    color: var(--ink);
+  }
+  .dict-card {
+    border-block: 1px solid var(--hair);
+    padding-block: 6px;
+  }
+  .dict-card > .dict-stack {
+    max-width: 670px;
+    margin: 10px 0 14px;
+  }
+  .dict-card summary,
+  .dict-review summary {
+    cursor: pointer;
+    padding-block: 6px;
+    color: var(--violet);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .dict-review {
+    padding: 15px;
+    background: var(--cardx);
+    border-radius: 14px;
+    border: 1px solid var(--hair);
+  }
+  .dict-review h3 {
+    font: 400 23px/1.15 var(--roman);
+    letter-spacing: -0.02em;
+  }
+  .dict-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-width: 0;
+    & > * {
+      min-width: 0;
+    }
+    &:empty {
+      display: none;
+    }
+    label {
+      font: 600 13px/1.4 var(--font);
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+      align-content: start;
+    }
+    label.dict-check {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-weight: 400;
+      padding-block: 4px;
+      cursor: pointer;
+    }
+    input[type='checkbox'] {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      margin: 1px 0;
+      accent-color: var(--violet);
+    }
+    :is(input:not([type='checkbox']), select, textarea) {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      border: 1px solid var(--hair);
+      border-radius: 8px;
+      background: var(--cardx);
+      color: var(--ink);
+      margin: 0;
+      padding: 9px 10px;
+      font: 400 14px/1.4 var(--font);
+    }
+    select {
+      cursor: pointer;
+      text-overflow: ellipsis;
+    }
+    textarea {
+      min-height: 65px;
+      resize: vertical;
+    }
+    .dict-note {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .dict-caution {
+      border-left: 3px solid var(--pop);
+      background: var(--soft);
+      padding: 9px 12px;
+      font-size: 13px;
+    }
+    :is(input, select, summary, pre):focus-visible {
+      outline: 2px solid var(--violet);
+      outline-offset: 2px;
+    }
+    :disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    code {
+      color: var(--violet);
+      font: 13px var(--mono);
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 40dvh;
+      overflow: auto;
+      margin: 6px 0;
+      padding: 12px;
+      background: var(--soft);
+      border-radius: 9px;
+      font: 12px/1.5 var(--mono);
+    }
+    fieldset {
+      min-width: 0;
+      border: 1px solid var(--hair);
+      border-radius: 10px;
+      margin: 0;
+      padding: 7px 12px;
+    }
+    legend {
+      font-size: 13px;
+      font-weight: 600;
+      padding-inline: 5px;
+    }
+    ul {
+      padding-inline-start: 18px;
+      font-size: 13px;
+    }
+    li {
+      margin-block: 5px;
+    }
+    button.link {
+      color: var(--violet);
+      padding: 4px 6px;
+    }
+    button.outline {
+      border: 1px solid var(--hair);
+      padding: 8px 14px;
+    }
+    button.primary {
+      padding: 10px 15px;
+    }
+  }
+  .dict-line {
+    display: flex;
+    align-items: center;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .dict-meta,
+  .dict-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 10px;
+  }
+  .dict-meta {
+    margin: 0;
+    background: var(--soft);
+    padding: 10px 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    dt {
+      color: var(--mut);
+      font-size: 12px;
+    }
+    dd {
+      margin: 3px 0 0;
+    }
+  }
+  .dict-fields {
+    border-block: 1px solid var(--hair);
+  }
+  .dict-options {
+    max-height: 230px;
+    overflow: auto;
+    padding: 5px;
+  }
+  @media (max-width: 450px) {
+    .dict-review {
+      padding: 11px;
+    }
+    .dict-stack fieldset {
+      padding: 7px;
+    }
+  }
+}

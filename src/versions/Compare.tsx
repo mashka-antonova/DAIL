@@ -1,3 +1,4 @@
+import { Ask } from '../assistant/Ask.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { useDail } from '../ui.tsx'
 import { get, pageSize, recordPath, when, type Dataset, type Overview } from '../projects/api.ts'
@@ -301,6 +302,12 @@ function Charts({ a, b, base, initial }: Pair & { initial: string }) {
           {t('Все записи', 'All records')} · {a.version} · {n(a.rows)}
           {a !== b && '   /   ' + b.version + ' · ' + n(b.rows)}
         </p>
+        <Ask
+          section="comparison"
+          columnId={columnId}
+          beforeId={a === b ? undefined : a.versionId}
+          afterId={a === b ? undefined : b.versionId}
+        />
       </div>
       {error ? (
         <Notice

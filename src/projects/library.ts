@@ -2,14 +2,18 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { get, live, problem, type Issue, type Summary } from './api.ts'
 
 type Resource<T> = { value?: T; error?: Issue; key: string }
-export function useResource<T>(key: string, fetcher: (signal: AbortSignal) => Promise<T>) {
+export function useResource<T>(
+  key: string,
+  fetcher: (signal: AbortSignal) => Promise<T>,
+  keepWhileRefreshing = false,
+) {
   const [resource, setResource] = useState<Resource<T>>({ key: '' })
   const [attempt, retry] = useState(0)
   const refresh = useCallback(() => retry((n) => n + 1), [])
   useEffect(() => {
     if (!key) return
     const controller = new AbortController()
-    setResource({ key })
+    setResource((current) => (keepWhileRefreshing && current.key === key ? current : { key }))
     fetcher(controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setResource({ key, value })
@@ -18,7 +22,7 @@ export function useResource<T>(key: string, fetcher: (signal: AbortSignal) => Pr
         if (!controller.signal.aborted) setResource({ key, error: problem(error) })
       })
     return () => controller.abort()
-  }, [key, attempt])
+  }, [key, attempt, keepWhileRefreshing])
   return { ...(resource.key === key ? resource : { key }), refresh }
 }
 

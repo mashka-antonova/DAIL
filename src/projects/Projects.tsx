@@ -26,6 +26,9 @@ import { Quality } from '../quality/Quality.tsx'
 import { Preparation } from '../versions/Preparation.tsx'
 import { Compare } from '../versions/Compare.tsx'
 import { VersionTools } from '../versions/VersionTools.tsx'
+import { AssistantHost, Ask } from '../assistant/Ask.tsx'
+import { Dictionary } from '../assistant/Context.tsx'
+import { Study } from '../assistant/Study.tsx'
 
 export function NewProjectLink() {
   const { t } = useDail()
@@ -386,6 +389,17 @@ function TableView({
           </select>
         </label>
       )}
+      <div className="ai-entries">
+        <button
+          className="outline"
+          type="button"
+          onClick={() => navigate('project/' + project.id + '/' + data.id + '/study')}
+        >
+          {t('Исследования', 'Investigations')} ↗
+        </button>
+        <Ask section="table" />
+      </div>
+      <Dictionary data={data} />
       <VersionTools project={project} data={data} reload={reload} />
       <div className="paper data-view">
         {error ? (
@@ -471,11 +485,22 @@ function Project({ id, table }: { id: string; table?: string }) {
   if (!value) return <Loading />
   const data = value.datasets.find((d) => d.id === table)
   const [, , , section, runId] = library.path.split('/')
-  if (data && section === 'quality') return <Quality data={data} project={value} />
-  if (data && section === 'prepare') return <Preparation data={data} project={value} runId={runId} />
-  if (data && section === 'compare') return <Compare data={data} project={value} />
   if (data)
-    return <TableView key={data.id + '-' + data.epoch} project={value} data={data} reload={refresh} />
+    return (
+      <AssistantHost data={data} key={data.id + '-' + data.epoch}>
+        {section === 'quality' ? (
+          <Quality data={data} project={value} />
+        ) : section === 'prepare' ? (
+          <Preparation data={data} project={value} runId={runId} />
+        ) : section === 'compare' ? (
+          <Compare data={data} project={value} />
+        ) : section === 'study' ? (
+          <Study project={value} data={data} taskId={runId} />
+        ) : (
+          <TableView project={value} data={data} reload={refresh} />
+        )}
+      </AssistantHost>
+    )
   return <SummaryView project={value} />
 }
 

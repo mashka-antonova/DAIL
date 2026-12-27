@@ -1,4 +1,5 @@
 import { useState, useRef, type ReactNode } from 'react'
+import { useFocusedColumn } from '../assistant/Ask.tsx'
 import { useDail } from '../ui.tsx'
 import { bytes, get, separator } from '../projects/api.ts'
 import { useResource } from '../projects/library.ts'
@@ -553,6 +554,7 @@ function Columns({ props, initialType }: { props: Ready; initialType: string }) 
             : a.index - b.index,
   )
   const shown = visible.find((p) => p.index === selected) ?? list[0]
+  useFocusedColumn(shown ? 'c' + shown.index : undefined)
   const open = (p: Profile) => {
     select(p.index)
     requestAnimationFrame(() => detail.current?.focus())
@@ -1019,6 +1021,7 @@ function Formats(props: Ready) {
     profiles.find((p) => p.ambiguous.length || p.headerIssues.length || p.formats.length > 1)?.index ??
     0
   const [index, select] = useState(pick)
+  useFocusedColumn('c' + index)
   const p = profiles[index]!
   const title = t('Типы и форматы', 'Types and formats')
   const related = run.findings.filter(
@@ -1179,6 +1182,7 @@ function Anomalies(props: Ready) {
   )
   const p = run.profiles[index]!
   const selected = items.filter((f) => f.columns.includes(index))
+  useFocusedColumn('c' + index)
   const detail = useRef<HTMLDivElement>(null)
   function open(i: number) {
     select(i)

@@ -1,3 +1,4 @@
+import { Ask } from '../assistant/Ask.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { useDail } from '../ui.tsx'
 import { number, post, problem, when, type Issue } from '../projects/api.ts'
@@ -624,6 +625,18 @@ export function Evidence(props: Props) {
         </button>
       </div>
       <h2 id="dq-title">{f ? label(f.code, t) : focus.title}</h2>
+      {f && (
+        <Ask
+          section="finding"
+          auditId={run.id}
+          findingId={f.id}
+          detail={label(f.code, t)}
+          columnId={f.columns.length === 1 ? 'c' + f.columns[0] : undefined}
+          missing={['missing', 'space', 'token', 'empty', 'highMissing', 'emptyColumn'].includes(
+            f.code,
+          )}
+        />
+      )}
       {f && details && (
         <>
           <div className="dq-tools">

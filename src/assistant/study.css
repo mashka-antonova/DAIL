@@ -1,0 +1,392 @@
+/* Saved investigations use a separate plan rail within the table workspace. */
+#dail-solstice .library .is-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  --is-accent: color-mix(in srgb, var(--pop) 70%, var(--ink));
+  --is-border: color-mix(in srgb, var(--violet) 45%, var(--hair));
+
+  :is(button, summary, .inline > *, .actions > *) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  :is(.is-stack, .is-heading, .is-plan, .is-draft li, .is-complete) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+  :is(h1, h2) {
+    text-wrap: balance;
+  }
+  .is-heading h1 {
+    font: 400 clamp(24px, 2.8cqw, 36px)/1.16 var(--roman);
+    letter-spacing: -0.032em;
+    white-space: pre-wrap;
+  }
+  .is-heading .minor {
+    text-transform: none;
+    letter-spacing: 0.04em;
+  }
+  .modes button {
+    min-height: 41px;
+  }
+  .is-new {
+    padding-top: 12px;
+    gap: 14px;
+  }
+  .is-new textarea {
+    min-height: 70px;
+    font-size: 16px;
+  }
+  .is-new label:has(select) {
+    max-width: 420px;
+  }
+  .is-examples,
+  .is-controls {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .is-examples {
+    margin-top: -6px;
+  }
+  .is-examples button {
+    border: 1px solid var(--hair);
+    border-radius: 30px;
+    color: var(--violet);
+    font-size: 12px;
+    padding-inline: 12px;
+  }
+  .is-tasks button,
+  .is-history > button {
+    width: 100%;
+    border-top: 1px solid var(--hair);
+    border-radius: 0;
+    justify-content: start;
+    gap: 10px 16px;
+    padding: 14px 8px;
+  }
+  .is-tasks b {
+    font: 400 21px/1.26 var(--roman);
+    display: block;
+  }
+  .is-tasks small,
+  .is-steps small {
+    display: block;
+    font-size: 12px;
+    color: var(--mut);
+    margin-top: 5px;
+  }
+  .is-tasks .glyph,
+  .is-history .glyph {
+    color: var(--violet);
+    margin-left: auto;
+  }
+  .is-research {
+    display: grid;
+    grid-template-columns: minmax(192px, 24%) minmax(0, 1fr);
+    gap: clamp(16px, 2.4cqw, 34px);
+    align-items: start;
+  }
+  .is-plan {
+    padding-top: 7px;
+    gap: 16px;
+  }
+  .is-plan .inline {
+    padding-inline: 5px;
+  }
+  .is-plan h2 {
+    font-size: 22px;
+  }
+  .is-steps,
+  .is-draft {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .is-steps li + li {
+    margin-top: 6px;
+  }
+  .is-steps button {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 23px minmax(0, 1fr);
+    align-items: start;
+    justify-content: start;
+    border-radius: 11px;
+    padding: 10px;
+    gap: 9px;
+  }
+  .is-steps small {
+    margin-top: 3px;
+  }
+  .is-steps b {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .is-steps button[aria-current] {
+    background: var(--haze);
+    color: var(--violet);
+  }
+  .is-index {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--is-border);
+    font: 12px var(--mono);
+    color: var(--violet);
+    border-radius: 50%;
+    aspect-ratio: 1;
+  }
+  [aria-current] .is-index {
+    color: var(--ctaText);
+    background: var(--cta);
+  }
+  .is-stage {
+    scroll-margin-top: 12px;
+    min-width: 0;
+  }
+  .is-stage h2 {
+    font-size: clamp(22px, 2.15cqw, 30px);
+  }
+  .is-stage > .is-stack:not(:first-child) h2 {
+    font-size: clamp(21px, 1.8cqw, 25px);
+  }
+  .is-stage > :first-child {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .is-stage > :first-child:last-child {
+    padding-bottom: 0;
+    border: 0;
+  }
+  .is-progress {
+    padding: 15px 19px;
+    border: 1px solid var(--is-border);
+    border-radius: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+  }
+  progress {
+    width: 100%;
+    height: 8px;
+    accent-color: var(--violet);
+  }
+  .is-quick {
+    gap: 18px;
+  }
+  .is-quick .paper {
+    gap: 14px;
+  }
+  .is-caution {
+    padding-inline-start: 12px;
+    border-inline-start: 3px solid var(--pop);
+    line-height: 1.55;
+  }
+  .is-bars {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .is-bars figcaption {
+    margin-bottom: 8px;
+  }
+  .is-bars button {
+    display: grid;
+    grid-template-columns: minmax(84px, 24%) minmax(44px, 1fr) minmax(42px, 12%) 70px 16px;
+    gap: 10px;
+    padding: 9px 5px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .is-bars button > span:first-child {
+    white-space: pre-wrap;
+    max-height: 6em;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .is-bars button b,
+  .is-bars button .caption {
+    text-align: right;
+  }
+  .is-bars button .glyph {
+    color: var(--violet);
+  }
+  .is-bars .track,
+  .is-bars .fill {
+    height: 17px;
+  }
+  .is-bars .fill {
+    min-width: 2px;
+  }
+  .is-bars [data-bucket='2'] .fill {
+    background: var(--is-accent);
+  }
+  .is-bars [data-bucket='other'] .fill {
+    background: var(--mut);
+  }
+  .is-bars [data-bucket='missing'] .fill {
+    background: repeating-linear-gradient(45deg, var(--violet) 0 2px, var(--haze) 2px 6px);
+  }
+  .is-bars p {
+    margin-top: 8px;
+  }
+  .is-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+    gap: 12px;
+    padding: 14px 0;
+    margin: 0;
+    border-block: 1px solid var(--hair);
+  }
+  .is-totals div {
+    display: grid;
+    align-content: space-between;
+    gap: 6px;
+  }
+  .is-totals dt {
+    font-size: 13px;
+    color: var(--mut);
+  }
+  .is-totals dd {
+    font: 400 24px/1.15 var(--roman);
+    margin: 0;
+  }
+  .is-complete {
+    gap: 7px;
+  }
+  .is-complete .track,
+  .is-complete .fill {
+    height: 9px;
+  }
+  .is-rows {
+    width: min(1060px, 94vw);
+  }
+  .is-rows .is-hit {
+    background-color: var(--haze);
+  }
+  .is-rows .dialog-head h2 {
+    max-height: 12dvh;
+    overflow: auto;
+  }
+  .is-history {
+    border-top: 1px solid var(--hair);
+  }
+  summary {
+    color: var(--violet);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+    padding: 11px 1px;
+  }
+  summary:focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 3px;
+  }
+  .is-history > button {
+    flex-wrap: wrap;
+  }
+  .is-columns ol {
+    padding-inline-start: 28px;
+    margin: 0;
+    max-height: 12em;
+    overflow: auto;
+    font-family: var(--mono);
+  }
+  .is-text {
+    white-space: pre-wrap;
+    font: 13px/1.65 var(--mono);
+    margin: 0;
+  }
+  .is-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 16px;
+  }
+  .is-draft li {
+    padding: 15px 0;
+    border-top: 1px solid var(--hair);
+  }
+  .is-draft li:last-child {
+    border-bottom: 1px solid var(--hair);
+  }
+  .is-draft button.link {
+    justify-self: start;
+  }
+  .is-controls button {
+    border: 1px solid var(--hair);
+  }
+  .is-controls button:hover:not(:disabled) {
+    color: var(--violet);
+  }
+}
+
+@container (max-width: 950px) {
+  #dail-solstice .library .is-work {
+    .is-research,
+    .is-fields {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 13px;
+    }
+    .is-plan {
+      gap: 8px;
+    }
+    .is-steps {
+      display: grid;
+      gap: 4px;
+      grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+    }
+    .is-steps li + li {
+      margin-top: 0;
+    }
+    .is-plan > .is-stack {
+      display: flex;
+      flex-wrap: wrap;
+    }
+  }
+}
+
+@container (max-width: 660px) {
+  #dail-solstice .library .is-work {
+    gap: 14px;
+    .is-bars button {
+      grid-template-columns: minmax(0, 1fr) auto auto 16px;
+      gap: 6px 9px;
+      font-size: 13px;
+    }
+    .is-bars button .track {
+      grid-row: 2;
+      grid-column: 1/-1;
+    }
+    .is-bars .track,
+    .is-bars .fill {
+      height: 12px;
+    }
+    .is-progress {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .is-tasks b {
+      font-size: 19px;
+    }
+    .is-quick h2 {
+      font-size: 23px;
+    }
+    .is-totals {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .is-steps button {
+      padding: 7px;
+    }
+    .is-heading h1 {
+      font-size: 23px;
+    }
+    .is-new .modes {
+      gap: 9px;
+    }
+  }
+}

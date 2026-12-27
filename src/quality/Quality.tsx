@@ -18,6 +18,7 @@ import { Evidence, Issues, Recheck, type Focus } from './Evidence.tsx'
 import { Panels, Settings } from './Panels.tsx'
 import { Report } from './Report.tsx'
 import './quality.css'
+import { Ask } from '../assistant/Ask.tsx'
 
 const tabs: Tab[] = ['overview', 'columns', 'missing', 'duplicates', 'formats', 'anomalies', 'rules']
 type SourceRun = Pick<Summary, 'id' | 'versionId' | 'time' | 'algorithm'> & { settings: SettingsData }
@@ -71,7 +72,10 @@ function Workspace({
   const [saving, setSaving] = useState(false)
   const [saved, note] = useState(false)
   const [run, setRun] = useState<Run>()
-  const [loading, select] = useState(initial.runs.find((r) => r.state === 'done')?.id)
+  const requested = useDail().library.path.split('/')[4]
+  const [loading, select] = useState(
+    initial.runs.find((r) => r.state === 'done' && (!requested || r.id === requested))?.id,
+  )
   const [poll, tick] = useState(0)
   const [stalled, fail] = useState(false)
   const [selected, watch] = useState<string>()
@@ -243,6 +247,14 @@ function Workspace({
         </div>
         {mode !== 'report' && (
           <div className="dq-tools">
+            {mode === 'results' && (
+              <Ask
+                section="quality"
+                detail={label(tab, t)}
+                auditId={run?.id}
+                missing={tab === 'missing'}
+              />
+            )}
             {mode !== 'results' ? (
               <button className="link" onClick={() => enter('results')}>
                 ← {t('К результатам', 'Results')}
@@ -428,6 +440,7 @@ function Workspace({
             )}
           </div>
         )}
+        {requested && !loading && !run && <Notice error={{ code: 'not_found' }} />}
         <nav aria-label={t('Разделы проверки', 'Audit sections')} className="dq-tabs">
           {tabs.map((k) => (
             <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}>

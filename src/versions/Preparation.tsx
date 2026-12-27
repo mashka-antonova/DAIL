@@ -1,3 +1,4 @@
+import { Ask, useFocusedColumn } from '../assistant/Ask.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { useDail } from '../ui.tsx'
 import {
@@ -194,6 +195,7 @@ function Plan({
 }) {
   const { t, n, title } = useCopy()
   const [columnId, setColumn] = useState('c0')
+  useFocusedColumn(columnId)
   const [kind, setKind] = useState<Action['kind']>('trim_text')
   const [newName, name] = useState('')
   const [draft, edit] = useState(false)
@@ -632,6 +634,7 @@ export function Preparation({ project, data, runId }: Props) {
             {t('Основа', 'Source')} · {data.version} · {n(data.rows)} × {n(data.columns.length)}
           </p>
         </div>
+        <Ask section="preparation" auditId={run?.id} />
         <button type="button" className="outline" onClick={() => navigate(table + '/quality')}>
           {t('Качество данных', 'Data quality')}
         </button>

@@ -4,6 +4,11 @@ import { stageName } from './core/words.ts'
 import { ErrorMessage, Icon, Modes, dateText, now, useDail } from './ui.tsx'
 import { live } from './projects/api.ts'
 import { Recent, NewProjectLink } from './projects/Projects.tsx'
+import { CodexSettings } from './assistant/Codex.tsx'
+import { PickSource, useSelection } from './assistant/Start.tsx'
+import { useState } from 'react'
+import { navigate } from './projects/library.ts'
+import { Notice } from './projects/shared.tsx'
 
 function ProjectEntry() {
   const { state, send, t } = useDail()
@@ -32,15 +37,36 @@ function ProjectEntry() {
 }
 
 export function Home() {
-  const { state, send, t } = useDail()
+  const { state, send, t, library } = useDail()
+  const sourceChoice = useSelection()
+  const { selected } = sourceChoice
+  const [picker, open] = useState(false)
+  const available = live && library.items.value?.some((p) => p.tableCount)
   const quick = state.mode === 'quick'
   const placeholder = quick
     ? t('Что ты хочешь узнать из файла?', 'What would you like to know about the file?')
-    : t(
-        'Например, почему в декабре снизился средний чек?',
-        'For example, why did average basket value fall in December?',
-      )
+    : selected
+      ? t(
+          'Например, в каких столбцах есть пропуски?',
+          'For example, which columns have missing values?',
+        )
+      : t(
+          'Например, почему в декабре снизился средний чек?',
+          'For example, why did average basket value fall in December?',
+        )
   function start() {
+    if (selected) {
+      void sourceChoice.start()
+      return
+    }
+    if (available && !state.attached) {
+      open(true)
+      return
+    }
+    if (live && !state.attached && state.draft.trim()) {
+      navigate('import/question')
+      return
+    }
     if (!state.attached) send({ type: 'page', page: 'sources' })
     else send({ type: 'start', time: now() })
   }
@@ -69,12 +95,32 @@ export function Home() {
         />
         <div className="controls">
           {(live || !state.attached) && (
-            <button className="secondary" onClick={() => send({ type: 'page', page: 'sources' })}>
+            <button
+              className="secondary"
+              onClick={() =>
+                live && !state.attached && state.draft.trim()
+                  ? navigate('import/question')
+                  : send({ type: 'page', page: 'sources' })
+              }
+            >
               <Icon>＋</Icon>
               {t('Добавить данные', 'Add data')}
             </button>
           )}
-          {state.attached ? (
+          {available && !selected && (
+            <button type="button" className="sample" onClick={() => open(true)}>
+              {t('Выбрать таблицу', 'Select a table')}
+            </button>
+          )}
+          {selected ? (
+            <button
+              className="loaded ai-loaded"
+              onClick={() => sourceChoice.select()}
+              title={selected.name}
+            >
+              <b>{selected.name}</b> · V{selected.versionId} ×
+            </button>
+          ) : state.attached ? (
             <button
               className="loaded"
               aria-label={t('Убрать пример', 'Remove sample')}
@@ -90,13 +136,15 @@ export function Home() {
             </button>
           )}
           <span className="spacer" />
-          <button className="primary" onClick={start}>
+          <button className="primary" disabled={sourceChoice.busy} onClick={start}>
             {quick ? t('Получить ответ', 'Get answer') : t('Составить план', 'Build a plan')}
             <Icon>→</Icon>
           </button>
         </div>
         <ErrorMessage />
+        {sourceChoice.error && <Notice error={sourceChoice.error} />}
       </div>
+      {picker && <PickSource choose={sourceChoice.select} close={() => open(false)} />}
       <div className="recent">
         <div className="listtitle">
           <h2>{t('Недавние проекты', 'Recent projects')}</h2>
@@ -147,6 +195,7 @@ export function OtherPage() {
       {page === 'settings' && (
         <>
           <h2>{t('Настройки', 'Settings')}</h2>
+          {live && <CodexSettings />}
           <p className="copy">
             {t(
               'Язык, тема и прогресс демопримера сохраняются в этом браузере. Сброс примера не затрагивает проекты с твоими CSV.',
@@ -176,8 +225,8 @@ export function OtherPage() {
           {live && (
             <p className="copy">
               {t(
-                'Выбери «Добавить данные» или «Новый проект». Проверь первые записи и сохрани CSV. В таблице открой «Качество данных» → «Запустить аудит». В разделе «Подготовка» выбери действия, посмотри изменения и сохрани новую версию. Её можно сравнить с исходной и скачать как CSV. План исследования и быстрый ответ пока работают на примере купонов.',
-                'Choose Add data or New project. Review the first records and save the CSV. In your table, choose Data quality → Run audit. In Preparation, select actions, preview changes and save a new version. You can compare it with the original and export it as a CSV. Research plans and quick answers currently use the coupon demo.',
+                'Загрузи CSV или выбери сохранённую таблицу на главной. Задай вопрос и выбери «Быстрый ответ» для локального расчёта или «Исследование» для работы по этапам. В таблице можно проверить качество данных, подготовить новую версию и сравнить её с исходной. «Спросить DAIL» открывает помощника. Для отправки вопроса в Codex нужно отдельное подтверждение.',
+                'Upload a CSV or choose a saved table on the home page. Ask a question and choose Quick answer for a local calculation or Research to work step by step. Open the table to check data quality, prepare a new version and compare it with the original. Ask DAIL opens the assistant. Sending a question to Codex requires separate confirmation.',
               )}
             </p>
           )}

@@ -134,6 +134,22 @@ export const separator = (symbol: string, t: T) =>
       : t('Табуляция', 'Tab')
 export function describe(error: Issue, t: T) {
   const answers: Record<string, string> = {
+    assistant_off: t(
+      'Помощник отключён. Включи его в настройках.',
+      'The assistant is off. Enable it in Settings.',
+    ),
+    assistant_busy: t(
+      'Дождись завершения текущего действия или останови его.',
+      'Wait for the current operation to finish or stop it.',
+    ),
+    assistant_budget: t(
+      'Бюджет задачи исчерпан. Можно продолжить вручную.',
+      'Task budget reached. Continue manually.',
+    ),
+    dictionary_changed: t(
+      'Словарь изменён. Обнови данные и проверь описание.',
+      'The dictionary changed. Refresh and check the description.',
+    ),
     version_changed: t(
       'В другой вкладке сменилась версия. Обнови страницу и проверь выбранную версию.',
       'The version changed in another tab. Refresh and check your selection.',

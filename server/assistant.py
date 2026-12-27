@@ -1,0 +1,485 @@
+"""Version-scoped consent, conversation, budget ledger and the single Codex worker."""
+
+import hashlib
+import json
+import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import Field
+
+from . import codex_transport
+from .assistant_context import ContextRequest
+from .assistant_reply import SCHEMA, Strict, prompt, sample, validate_reply
+from .catalog import new_id, timestamp
+from .codex_transport import Unavailable, require
+from .import_csv import Problem
+from .versions import require_current
+
+V = "/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}"
+RUNNING = ("checking", "thinking")
+
+
+def dump(data):
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False)
+
+
+def fingerprint(data):
+    return hashlib.sha256(dump(data).encode()).hexdigest()
+
+
+class Preview(Strict):
+    context: ContextRequest
+    purpose: Literal["plan", "explain"]
+
+
+class Send(Preview):
+    token: str = Field(pattern="^[0-9a-f]{32}$")
+
+
+class Change(Strict):
+    enabled: bool
+
+
+class Confirm(Strict):
+    token: str = Field(pattern="^[0-9a-f]{32}$")
+
+
+class Decision(Strict):
+    accept: bool
+
+
+def task_key(task):
+    return fingerprint(
+        [
+            task["revision"],
+            [
+                s["run"]["id"] if s.get("run") and s["status"] == "done" else None
+                for s in task["steps"]
+            ],
+        ]
+    )
+
+
+def unpack(row):
+    return {
+        **row,
+        "info": json.loads(row["info"]),
+        "reply": json.loads(row["reply"]) if row["reply"] else None,
+    }
+
+
+class Control:
+    def __init__(self, owner, key, data, job):
+        self.owner, self.id, self.data, self.job = owner, key, data, job
+        self.stop = threading.Event()
+        self.start = time.monotonic()
+        self.info = {}
+        self.sent = False
+        self.checked = 0
+
+    def remaining(self):
+        return max(0.01, 60 - (time.monotonic() - self.start))
+
+    def check(self, force=False):
+        require(not self.stop.is_set(), "stopped")
+        now = time.monotonic()
+        require(now - self.start < 60, "timeout")
+        if self.data and (force or now - self.checked >= 0.5):
+            self.checked = now
+            data = self.data
+            current = self.owner.catalog.dataset(data["projectId"], data["id"])
+            require(
+                current["epoch"] == data["epoch"] and current["versionId"] == data["versionId"],
+                "version_changed",
+            )
+            task = self.owner.studies.get(data, self.job["task"])
+            require(
+                task["active"]
+                and task["status"] not in ("running", "stale")
+                and task_key(task) == self.job["stamp"],
+                "version_changed",
+            )
+
+    def sending(self):
+        self.check(True)
+        if self.data:
+            _, again = self.owner.prepare(self.data, self.job["review"])
+            require(again and again["signature"] == self.job["signature"], "version_changed")
+            self.check(True)
+        with self.owner.lock, self.owner.catalog.connection() as db:
+            db.execute("begin immediate")
+            if self.data:
+                require_current(db, self.data, self.data["epoch"])
+            require(not self.stop.is_set() and self.owner.enabled, "stopped")
+            require(not self.sent, "budget")
+            db.execute(
+                "UPDATE assistant_runs SET state='thinking',sent=1,info=? WHERE id=?",
+                (dump(self.info), self.id),
+            )
+            self.sent = True
+
+
+class Assistant:
+    def __init__(self, catalog, studies, context):
+        self.catalog, self.studies, self.context = catalog, studies, context
+        self.enabled = False
+        self.cli = None
+        self.cli_error = None
+        self.lock = threading.RLock()
+        self.pending = {}
+        self.active = None
+        self.pool = ThreadPoolExecutor(1, thread_name_prefix="dail-assistant")
+        with catalog.connection() as db:
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS assistant_runs(
+                id TEXT PRIMARY KEY,dataset TEXT REFERENCES datasets(id),versionId INTEGER,
+                task TEXT, revision INTEGER, stamp TEXT, signature TEXT, time TEXT NOT NULL,
+                purpose TEXT NOT NULL, question TEXT NOT NULL, section TEXT, auditId TEXT, state TEXT NOT NULL,
+                sent INTEGER NOT NULL DEFAULT 0, info TEXT NOT NULL DEFAULT '{}', reply TEXT,
+                error TEXT, decision TEXT, decisionTime TEXT);
+            CREATE INDEX IF NOT EXISTS assistant_history ON assistant_runs(dataset,versionId,task);
+            CREATE TABLE IF NOT EXISTS assistant_allowance(
+                task TEXT PRIMARY KEY, extra INTEGER NOT NULL DEFAULT 0);
+            UPDATE assistant_runs SET state='error',error='interrupted' WHERE state IN ('checking','thinking');
+            """)
+
+    def shutdown(self):
+        self.toggle(False)
+        self.pool.shutdown(wait=True)
+
+    def toggle(self, enabled):
+        with self.lock:
+            self.cli_error = None
+            if enabled and not self.enabled:
+                try:
+                    _, self.cli = codex_transport.check_cli()
+                except Unavailable as e:
+                    self.cli_error = str(e)
+                except (
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    AttributeError,
+                    subprocess.SubprocessError,
+                ):
+                    self.cli_error = "cli_version"
+            self.enabled = enabled and self.cli_error is None
+            if not enabled:
+                self.cli = None
+                self.pending.clear()
+                if self.active:
+                    self.active.stop.set()
+            return self.settings()
+
+    def settings(self):
+        with self.lock, self.catalog.connection() as db:
+            latest = db.execute(
+                "SELECT id FROM assistant_runs WHERE dataset IS NULL ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            return {
+                "enabled": self.enabled,
+                "cli": self.cli,
+                "cliError": self.cli_error,
+                "busy": self.active is not None,
+                "probe": latest[0] if latest else None,
+            }
+
+    def token(self, signature):
+        with self.lock:
+            now = time.monotonic()
+            self.pending = {k: v for k, v in self.pending.items() if v[1] > now}
+            if len(self.pending) >= 128:
+                self.pending.pop(next(iter(self.pending)))
+            key = new_id()
+            self.pending[key] = (signature, now + 600)
+            return key
+
+    def prepare(self, data, body):
+        c = body.context
+        if not c.taskId:
+            raise Problem("invalid")
+        with self.catalog.connection() as db:
+            require_current(db, data, data["epoch"])
+        task = self.studies.get(data, c.taskId)
+        if task["status"] == "running":
+            raise Problem("assistant_busy", 409)
+        result = self.context.build(data, c)
+        if result["blocked"]:
+            return result, None
+        text = prompt(result["payload"], body.purpose)
+        if len(text.encode()) > 64000:
+            raise Problem("size_limit")
+        stamp = task_key(task)
+        signature = fingerprint(
+            [data["id"], data["versionId"], c.model_dump(), stamp, text, SCHEMA]
+        )
+        job = {
+            "task": c.taskId,
+            "revision": task["revision"],
+            "stamp": stamp,
+            "signature": signature,
+            "review": body,
+            "section": c.section,
+            "auditId": c.auditId,
+            "question": c.question,
+            "purpose": body.purpose,
+            "text": text,
+            "payload": result["payload"],
+        }
+        return result, job
+
+    def preview(self, data, body):
+        result, job = self.prepare(data, body)
+        return {
+            **result,
+            "prompt": job["text"] if job else "",
+            "token": self.token(fingerprint([job["signature"], data["epoch"]])) if job else "",
+        }
+
+    def budget(self, db, task):
+        row = db.execute("SELECT extra FROM assistant_allowance WHERE task=?", (task,)).fetchone()
+        used = (
+            db.execute("SELECT sum(sent) FROM assistant_runs WHERE task=?", (task,)).fetchone()[0]
+            or 0
+        )
+        return {"used": used, "limit": 2 + (row[0] if row else 0)}
+
+    def submit(self, data, job, token):
+        if not job:
+            raise Problem("invalid")
+        signature = fingerprint([job["signature"], data["epoch"]]) if data else job["signature"]
+        with self.lock, self.catalog.connection() as db:
+            if not self.enabled:
+                raise Problem("assistant_off", 409)
+            if self.active:
+                raise Problem("assistant_busy", 409)
+            consent, expires = self.pending.pop(token, (None, 0))
+            if consent != signature or expires <= time.monotonic():
+                raise Problem("preview_stale", 409)
+            db.execute("begin immediate")
+            if data:
+                require_current(db, data, data["epoch"])
+                match = db.execute(
+                    """SELECT id FROM assistant_runs WHERE task=? AND signature=? AND state='done' ORDER BY rowid DESC LIMIT 1""",
+                    (job["task"], job["signature"]),
+                ).fetchone()
+                if match:
+                    return {"id": match[0], "cached": True}
+                budget = self.budget(db, job["task"])
+                if budget["used"] >= budget["limit"]:
+                    raise Problem("assistant_budget", 409)
+            key = new_id()
+            db.execute(
+                """INSERT INTO assistant_runs(id,dataset,versionId,task,revision,stamp,signature,time,purpose,question,section,auditId,state)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'checking')""",
+                (
+                    key,
+                    data["id"] if data else None,
+                    data["versionId"] if data else None,
+                    job.get("task"),
+                    job.get("revision"),
+                    job.get("stamp"),
+                    job["signature"],
+                    timestamp(),
+                    job["purpose"],
+                    job["question"],
+                    job.get("section"),
+                    job.get("auditId"),
+                ),
+            )
+            db.commit()
+            self.active = Control(self, key, data, job)
+            self.pool.submit(self.worker, self.active)
+            return {"id": key, "cached": False}
+
+    def worker(self, control):
+        job = control.job
+        error = reply = None
+        try:
+            raw = codex_transport.invoke(control, job["text"], SCHEMA)
+            control.check(True)
+            reply = validate_reply(
+                raw,
+                job["payload"],
+                job["purpose"],
+                self.studies if control.data else None,
+                control.data,
+            )
+            control.info["valid"] = True
+        except Unavailable as e:
+            error = str(e)
+        except Problem:
+            error = "version_changed"
+        except subprocess.TimeoutExpired:
+            error = "timeout"
+        except OSError:
+            error = "disconnected"
+        except Exception:  # noqa: BLE001 - never expose subprocess or private payload details
+            error = "protocol"
+        finally:
+            control.info["durationMs"] = round(1000 * (time.monotonic() - control.start))
+            with self.lock:
+                try:
+                    with self.catalog.connection() as db:
+                        db.execute("begin immediate")
+                        if control.data:
+                            try:
+                                require_current(db, control.data, control.data["epoch"])
+                            except Problem:
+                                error = "version_changed"
+                        if control.stop.is_set():
+                            error = "stopped"
+                        state = "cancelled" if error == "stopped" else "error" if error else "done"
+                        if error in ("quota_empty", "quota_unknown"):
+                            control.info["quota"] = False
+                        db.execute(
+                            "UPDATE assistant_runs SET state=?, info=?, reply=?,error=? WHERE id=?",
+                            (
+                                state,
+                                dump(control.info),
+                                dump(reply) if not error else None,
+                                error,
+                                control.id,
+                            ),
+                        )
+                finally:
+                    self.active = None
+
+    def read(self, data, key, stop=False):
+        with self.lock, self.catalog.connection() as db:
+            row = db.execute(
+                "SELECT * FROM assistant_runs WHERE id=? AND dataset IS ? AND versionId IS ?",
+                (key, data["id"] if data else None, data["versionId"] if data else None),
+            ).fetchone()
+            if not row:
+                raise Problem("not_found", 404)
+            if stop and self.active and self.active.id == key:
+                self.active.stop.set()
+            return unpack(row)
+
+    def history(self, data, task):
+        target = self.studies.get(data, task)
+        stamp = task_key(target)
+        with self.catalog.connection() as db:
+            rows = db.execute(
+                "SELECT * FROM assistant_runs WHERE dataset=? AND versionId=? AND task=? ORDER BY rowid",
+                (data["id"], data["versionId"], task),
+            )
+            return {
+                **self.budget(db, task),
+                "runs": [
+                    {**unpack(r), "stale": not target["active"] or r["stamp"] != stamp}
+                    for r in rows
+                ],
+            }
+
+    def decide(self, data, key, body):
+        with self.lock:
+            row = self.read(data, key)
+            if row["state"] != "done" or row["decision"]:
+                raise Problem("invalid", 409)
+            task = self.studies.get(data, row["task"])
+            if (
+                not task["active"]
+                or task["status"] in ("running", "stale")
+                or row["stamp"] != task_key(task)
+            ):
+                raise Problem("version_changed", 409)
+            if body.accept and row["reply"]["plan"]:
+                self.studies.propose(data, row["task"], row["reply"]["plan"], row["revision"])
+            with self.catalog.connection() as db:
+                db.execute(
+                    "UPDATE assistant_runs SET decision=?,decisionTime=? WHERE id=?",
+                    ("accepted" if body.accept else "rejected", timestamp(), key),
+                )
+            return {"saved": True}
+
+    def router(self):
+        routes = APIRouter()
+
+        def version(project_id: str, dataset_id: str, version_id: int):
+            return self.catalog.dataset(project_id, dataset_id, version_id)
+
+        scope = Depends(version)
+
+        @routes.get("/api/v1/assistant")
+        def settings():
+            return self.settings()
+
+        @routes.post("/api/v1/assistant")
+        def toggle(body: Change):
+            return self.toggle(body.enabled)
+
+        def demo():
+            payload = sample()
+            return {
+                "purpose": "plan",
+                "question": payload["question"],
+                "payload": payload,
+                "text": dump(payload),
+                "signature": fingerprint([payload, SCHEMA]),
+            }
+
+        @routes.post("/api/v1/assistant/test-preview")
+        def test_preview():
+            job = demo()
+            return {"prompt": job["text"], "token": self.token(job["signature"])}
+
+        @routes.post("/api/v1/assistant/test")
+        def test(body: Confirm):
+            return self.submit(None, demo(), body.token)
+
+        @routes.get("/api/v1/assistant/test/{key}")
+        def probe(key: str):
+            return self.read(None, key)
+
+        @routes.post("/api/v1/assistant/test/{key}/stop")
+        def cancel(key: str):
+            return self.read(None, key, True)
+
+        @routes.post(V + "/agent-preview")
+        def preview(body: Preview, data=scope):
+            return self.preview(data, body)
+
+        @routes.post(V + "/agent-runs")
+        def send(body: Send, data=scope):
+            return self.submit(data, self.prepare(data, body)[1], body.token)
+
+        @routes.get(V + "/agent-runs")
+        def history(task: str, data=scope):
+            return self.history(data, task)
+
+        @routes.get(V + "/agent-runs/{key}")
+        def get(key: str, data=scope):
+            return self.read(data, key)
+
+        @routes.post(V + "/agent-runs/{key}/stop")
+        def stop(key: str, data=scope):
+            return self.read(data, key, True)
+
+        @routes.post(V + "/agent-runs/{key}/decision")
+        def decide(key: str, body: Decision, data=scope):
+            return self.decide(data, key, body)
+
+        @routes.post(V + "/investigations/{task}/extend")
+        def increase(task: str, data=scope):
+            self.studies.get(data, task)
+            with self.lock, self.catalog.connection() as db:
+                db.execute("begin immediate")
+                require_current(db, data, data["epoch"])
+                b = self.budget(db, task)
+                if b["used"] < b["limit"]:
+                    raise Problem("invalid", 409)
+                db.execute(
+                    """INSERT INTO assistant_allowance VALUES(?,1)
+                ON CONFLICT(task) DO UPDATE SET extra=extra+1""",
+                    (task,),
+                )
+                return self.budget(db, task)
+
+        return routes
