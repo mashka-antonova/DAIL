@@ -1,0 +1,115 @@
+#dail-solstice .dq .dq-report {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  container: dail-report / inline-size;
+
+  > button.link {
+    justify-self: start;
+    padding-inline: 0;
+  }
+  .dq-report-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .dq-report-options {
+    border-block: 1px solid var(--hair);
+    padding: 18px 0;
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dq-report-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: end;
+  }
+  .dq-report-row select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 9px 10px;
+  }
+  .dq-report-row :is(.primary, .dq-export-file) {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    padding: 9px 18px;
+    border-radius: 9px;
+    background: var(--cta);
+    color: var(--ctaText);
+    font: 600 14px/1.45 var(--font);
+    min-height: 40px;
+  }
+  .dq-export-file:hover {
+    filter: brightness(1.09);
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--violet);
+    width: fit-content;
+  }
+  .dq-report-sections,
+  .dq-report-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+    gap: 12px;
+    padding: 16px 0 0;
+  }
+  .dq-report-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+    background: var(--soft);
+    border-radius: 9px;
+  }
+  label.check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .dq-report-sections .link {
+    justify-self: start;
+    padding: 0;
+  }
+  .dq-preview {
+    min-width: 0;
+  }
+  .dq-preview h3 {
+    margin-bottom: 12px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .dq-preview :is(iframe, pre) {
+    display: block;
+    width: 100%;
+    margin: 0;
+    height: 78dvh;
+    min-height: 300px;
+    border: 1px solid var(--hair);
+    border-radius: 9px;
+    background: var(--cardx);
+    color-scheme: inherit;
+  }
+  .dq-preview pre {
+    overflow: auto;
+    white-space: pre-wrap;
+    padding: 18px;
+    font: 13px/1.6 var(--mono);
+    color: var(--ink);
+  }
+}
+@container dail-report (max-width: 670px) {
+  #dail-solstice .dq .dq-report .dq-report-row,
+  #dail-solstice .dq .dq-report .dq-report-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

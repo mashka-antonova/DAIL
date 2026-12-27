@@ -8,6 +8,7 @@ import { join, basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
+import { quality, qualitySample } from './quality.mjs'
 
 const folder = fileURLToPath(new URL('../.checks/projects/', import.meta.url))
 await mkdir(folder, { recursive: true })
@@ -163,6 +164,7 @@ try {
   await page.getByLabel('Показать пробелы').check()
   assert.equal(await page.locator('tbody tr:nth-child(5) td:last-child').innerText(), '␣Касса␣')
   await shot('table')
+  await quality(page, shot)
   await click(/^Обзор проекта/)
   await click('Добавить данные')
   await upload('Ошибка.csv', Buffer.from('a,b\n1'))
@@ -222,6 +224,7 @@ try {
   assert.equal(await page.locator('.dataset-entry').count(), 2)
   await click(/Январь 2026.csv/)
   await page.locator('.data-view table').waitFor()
+  await quality(page, shot, true)
   const pending = page.waitForEvent('download')
   await page.getByRole('link', { name: /Скачать оригинал/ }).click()
   const download = await pending
@@ -272,6 +275,7 @@ try {
   await page.locator('.preview').waitFor()
   await click('Отмена')
   await page.locator('.landing').waitFor()
+  await qualitySample(page, shot)
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')

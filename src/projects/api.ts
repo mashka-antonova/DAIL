@@ -113,6 +113,34 @@ export const separator = (symbol: string, t: T) =>
       : t('Табуляция', 'Tab')
 export function describe(error: Issue, t: T) {
   const answers: Record<string, string> = {
+    audit_key: t(
+      'Выбери хотя бы один столбец ключа в настройках совпадений.',
+      'Choose at least one key column.',
+    ),
+    audit_constant: t(
+      'Выбери, какие поля должны оставаться постоянными.',
+      'Select fields that must remain constant.',
+    ),
+    audit_normalize: t(
+      'Выбери хотя бы одно правило сравнения.',
+      'Select at least one comparison rule.',
+    ),
+    audit_busy: t(
+      'Сейчас идёт другая проверка. Дождись завершения и повтори запуск.',
+      'Another audit is in progress. Wait for it to finish and try again.',
+    ),
+    audit_changed: t(
+      'План изменён в другой вкладке. Обнови страницу перед сохранением.',
+      'Another tab changed the plan. Reload before saving.',
+    ),
+    interrupted: t(
+      'Проверку прервал перезапуск DAIL. Запусти её снова.',
+      'DAIL restarted during the audit. Run it again.',
+    ),
+    calculation: t(
+      'Не удалось завершить расчёт. Проверь настройки и попробуй снова. Данные и прошлые отчёты сохранены.',
+      'Could not finish the calculation. Check the settings and retry. Data and previous reports are safe.',
+    ),
     offline: t(
       'Нет связи с DAIL. Открой DAIL.cmd и повтори попытку.',
       'DAIL is offline. Open DAIL.cmd and retry.',

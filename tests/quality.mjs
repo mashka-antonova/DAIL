@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+
+export async function qualitySample(page, shot) {
+  const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).first()
+  const click = (name) => button(name).click()
+  const tab = async (text) => page.locator('.dq-tabs').getByText(text, { exact: true }).click()
+  await click('Добавить данные')
+  await page
+    .locator('input[type=file]')
+    .setInputFiles(fileURLToPath(new URL('./fixtures/quality_sample.csv', import.meta.url)))
+  await click('Сохранить таблицу')
+  await click('Качество данных')
+  await tab('Дубликаты')
+  await page.getByLabel('Сравнить все поля после нормализации').check()
+  await tab('Правила')
+  await click(/Добавить правило/)
+  await page.getByLabel('Название правила').fill('Цена больше нуля')
+  assert.equal(await button(/^Запустить аудит/).isDisabled(), true)
+  await tab('Пропуски')
+  await click('К правилу')
+  assert.equal(await page.getByLabel('Название правила').inputValue(), 'Цена больше нуля')
+  const form = page.locator('form.qp-editor')
+  await form.getByLabel('Столбец', { exact: true }).selectOption('3')
+  await form.getByLabel('Условие', { exact: true }).selectOption('min')
+  await form.getByLabel('Нижняя граница').fill('0')
+  await form.getByLabel(/Исключить границы/).check()
+  await click('Сохранить в плане')
+  await click(/^Запустить аудит/)
+  const item = page.locator('.dq-item').filter({ hasText: 'Цена больше нуля' })
+  await item.waitFor()
+  assert.match(await item.innerText(), /2 \/ 16/)
+  assert.equal(await page.locator('.dq-line').count(), 0)
+  await item.click()
+  assert.match(await page.getByRole('dialog').innerText(), /Минимум > 0/)
+  await click('Показать записи')
+  const rows = page.locator('.dq-evidence tbody th')
+  await rows.first().waitFor()
+  assert.deepEqual(await rows.allTextContents(), ['6', '7'])
+  await page.keyboard.press('Escape')
+  await tab('Дубликаты')
+  await shot('sample-duplicates')
+  await tab('Аномалии')
+  await shot('sample-anomalies')
+  await tab('Пропуски')
+  await shot('sample-missing')
+  await tab('Форматы')
+  await shot('sample-formats')
+  await tab('Обзор')
+  // Hold the status update while reviewing the first run. A new result must
+  // never take ownership of an open record list or an unsaved decision.
+  const gate = Promise.withResolvers()
+  const polling = async (route) => {
+    if (route.request().method() === 'GET') await gate.promise
+    await route.continue()
+  }
+  await page.route('**/audits', polling)
+  const starting = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/audits'),
+  )
+  await click(/^Повторить аудит/)
+  const nextId = (await (await starting).json()).id
+  const finished = page.waitForResponse((r) => r.url().endsWith('/audits/' + nextId))
+  try {
+    await item.click()
+    await click('Показать записи')
+    await rows.first().waitFor()
+    await page.getByLabel('Комментарий').fill('Проверено в первом запуске')
+  } finally {
+    gate.resolve()
+  }
+  await finished
+  await page.unroute('**/audits', polling)
+  await page.locator('.dq-main .qp').first().waitFor()
+  const request = page.waitForRequest((r) => r.url().endsWith('/decisions'))
+  await click('Сохранить решение')
+  assert.ok(!(await request).url().includes(nextId))
+  await page.getByRole('dialog').getByRole('status').waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.dq-line').count(), 0)
+  await page
+    .getByRole('button', { name: /История · 2/ })
+    .first()
+    .waitFor()
+  await button(/^Повторить аудит/).click({ trial: true })
+  await page.locator('.dq-item').filter({ hasText: 'Цена больше нуля' }).waitFor()
+  await page.reload()
+  await item.waitFor()
+  assert.equal(await page.locator('.dq-line').count(), 0)
+  await click('Главная')
+}
+
+export async function quality(page, shot, reopened = false) {
+  const btn = (name) => page.getByRole('button', { name, exact: typeof name === 'string' })
+  const click = async (name) => btn(name).first().click()
+  const exportLink = (name) => page.getByRole('link', { name })
+  let starts = 0
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/audits')) starts++
+  })
+  await click('Качество данных')
+  if (!reopened) {
+    await click('План проверки')
+    await page.getByLabel('Цель проверки').fill('Можно ли сравнить каналы?')
+    await click('Сохранить план')
+    await page.getByText('План сохранён', { exact: false }).first().waitFor()
+    await shot('quality-plan')
+    await click(/^Запустить аудит/)
+  }
+  const exact = page.locator('.dq-item').filter({ hasText: 'Полные совпадения' })
+  await exact.waitFor()
+  assert.equal(await page.locator('.dq-line').count(), 0)
+  assert.match(await exact.innerText(), /2 \/ 8/)
+  if (reopened) {
+    assert.match(await exact.innerText(), /Допустимо/)
+    assert.equal(starts, 0)
+    await click(/^К таблице/)
+    return
+  }
+  await shot('quality')
+  await exact.click()
+  await click('Показать записи')
+  const rows = page.locator('.dq-evidence tbody th')
+  await rows.first().waitFor()
+  assert.deepEqual(await rows.allTextContents(), ['2', '3'])
+  await click('Все записи')
+  await rows.nth(7).waitFor()
+  await click('Вернуть фильтр')
+  await rows.first().waitFor()
+  await page.getByLabel('Обоснование').fill('Однозначного идентификатора операции нет.')
+  await click('Оставить обе')
+  await page.getByRole('dialog').getByRole('status').waitFor()
+  await shot('quality-evidence')
+  await page.keyboard.press('Escape')
+  assert.match(await exact.innerText(), /Допустимо/)
+  for (const tab of ['Столбцы', 'Пропуски', 'Дубликаты', 'Форматы', 'Аномалии', 'Правила', 'Обзор']) {
+    await page.locator('.dq-tabs').getByText(tab, { exact: true }).click()
+    await page.locator('.qp').first().waitFor()
+    await shot('quality-' + tab)
+  }
+  await click('Тёмная')
+  await click('EN')
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await shot('quality-dark')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await shot('quality-mobile')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await click('RU')
+  await click('Светлая')
+  await click(/^Отчёт/)
+  const html = exportLink(/Скачать HTML/)
+  await html.waitFor()
+  const pending = page.waitForEvent('download')
+  await html.click()
+  const downloaded = await pending
+  const raw = await readFile(await downloaded.path(), 'utf8')
+  assert.doesNotMatch(raw, /Январь|household_key|0042|Однозначного идентификатора операции нет\./i)
+  await page.frameLocator('iframe').locator('h1').waitFor()
+  await shot('quality-report')
+  await page.getByLabel('Формат файла').selectOption('md')
+  const md = exportLink(/Скачать Markdown/)
+  await md.waitFor()
+  const textDownload = page.waitForEvent('download')
+  await md.click()
+  const mdText = await readFile(await (await textDownload).path(), 'utf8')
+  assert.match(mdText, /V1/)
+  await click(/К аудиту/)
+  await click(/^История/)
+  assert.equal(await page.locator('.dq-log:visible .dq-item').count(), 1)
+  await page.locator('.dq-log:visible .dq-item').first().click()
+  await exact.waitFor()
+  assert.equal(starts, 1)
+  await click(/^К таблице/)
+  console.log('Quality plan, all tabs, review, rows, HTML and Markdown exports passed.')
+}

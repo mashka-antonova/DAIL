@@ -22,6 +22,7 @@ import {
 import { navigate, useResource } from './library.ts'
 import { Back, Grid, Loading, Notice, ProjectForm } from './shared.tsx'
 import { ImportCsv } from './ImportCsv.tsx'
+import { Quality } from '../quality/Quality.tsx'
 
 export function NewProjectLink() {
   const { t } = useDail()
@@ -300,6 +301,12 @@ function TableView({ project, data }: { project: Overview; data: Dataset }) {
           </p>
           <h1>{data.name}</h1>
         </div>
+        <button
+          className="primary"
+          onClick={() => navigate('project/' + project.id + '/' + data.id + '/quality')}
+        >
+          {t('Качество данных', 'Data quality')} <Icon>→</Icon>
+        </button>
         <a className="download" href={apiRoot + path + '/original'} download={data.name}>
           {t('Скачать оригинал', 'Download original')} <Icon>↓</Icon>
         </a>
@@ -401,7 +408,7 @@ function TableView({ project, data }: { project: Overview; data: Dataset }) {
 }
 
 function Project({ id, table }: { id: string; table?: string }) {
-  const { t } = useDail()
+  const { t, library } = useDail()
   const key = '/projects/' + id
   const { value, error, refresh } = useResource<Overview>(key, (signal) => get(key, signal))
   if (error)
@@ -413,6 +420,7 @@ function Project({ id, table }: { id: string; table?: string }) {
     )
   if (!value) return <Loading />
   const data = value.datasets.find((d) => d.id === table)
+  if (data && library.path.split('/')[3] === 'quality') return <Quality data={data} project={value} />
   if (data) return <TableView key={data.id} project={value} data={data} />
   return <SummaryView project={value} />
 }
