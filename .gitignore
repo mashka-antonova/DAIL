@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.checks/
+*.tsbuildinfo
+*.local
+*.log
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+
+# The original kit duplicates the tracked specs and design references
+/DAIL-Codex-kit.zip

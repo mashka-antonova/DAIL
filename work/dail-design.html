@@ -1,0 +1,356 @@
+<style>
+#dail-review {container-type:inline-size}
+#dail-review .dl {
+ --paper:light-dark(#fffdf8,#241f20);--side:light-dark(#f4f0e9,#2d2726);--ink:light-dark(#2d2325,#faf2ea);--mut:light-dark(#716861,#c3b4ad);
+ --edge:light-dark(#e4dcd1,#463b3d);--accent:#892f49;--tone:light-dark(var(--accent),#f7a3b8);--soft:light-dark(#f8e9e9,#472b35);--on:#fff;
+ --serif:Georgia,'Times New Roman',serif;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;
+ --row:35px;--pad:18px;--round:7px;--size:13px;
+ background:var(--paper);color:var(--ink);font:var(--size)/1.45 'Segoe UI',Arial,sans-serif;
+ font-variant-numeric:tabular-nums;letter-spacing:0;border:1px solid var(--edge);border-radius:13px;
+ display:flex;flex-direction:column;min-height:586px;overflow:clip;isolation:isolate;text-align:left;
+}
+#dail-review .dl *{box-sizing:border-box}
+#dail-review .dl button{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;border-radius:var(--round);font:inherit;font-weight:500;line-height:1.26;letter-spacing:inherit;padding:7px 9px;margin:0;color:inherit;background:transparent;text-align:left;white-space:normal;min-height:31px;transition:background .12s}
+#dail-review .dl button:hover{background:var(--soft);color:var(--tone)}
+#dail-review .dl button:focus-visible{outline:2px solid var(--tone);outline-offset:-2px}
+#dail-review .dl [data-lucide]{width:15px;height:15px;flex:none;stroke-width:1.65}
+#dail-review .dl .solid{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+#dail-review .dl .solid:hover{background:var(--accent);color:var(--on);filter:brightness(.91)}
+#dail-review .dl .bordered{border-color:var(--edge);background:var(--paper)}
+#dail-review .dl button[aria-pressed=true]:not(.solid){color:var(--tone);background:var(--soft);font-weight:600}
+#dail-review .dl .micro{font:500 11px/1.35 var(--mono);letter-spacing:.065em;text-transform:uppercase;color:var(--mut)}
+#dail-review .dl .mut{color:var(--mut);font-size:12px}
+#dail-review .dl .vers{font:12px/1.3 var(--mono);font-variant-numeric:tabular-nums;color:var(--tone);padding:3px 6px;background:var(--soft);border-radius:4px}
+#dail-review .dl .line,#dail-review .dl .tools,#dail-review .dl .top,#dail-review .dl .base,#dail-review .dl .contentbar,#dail-review .dl .brand{display:flex;align-items:center;gap:9px;min-width:0}
+#dail-review .dl .line,#dail-review .dl .tools,#dail-review .dl .top,#dail-review .dl .contentbar,#dail-review .dl .base{flex-wrap:wrap}
+#dail-review .dl .grow{flex:1}
+#dail-review .dl .brand{color:var(--tone);font:bold 25px/1 Georgia,serif;letter-spacing:-.065em;gap:8px;margin-right:4px}
+#dail-review .dl .mark{display:flex;align-items:center;width:22px;height:22px;position:relative}
+#dail-review .dl .mark i{display:block;width:70%;height:100%;border-radius:1px 14px 14px 1px;position:absolute;border:1.6px solid currentColor}
+#dail-review .dl .mark i:nth-child(2){left:16%}
+#dail-review .dl .mark i:nth-child(3){left:32%}
+#dail-review .dl .top{padding:10px var(--pad);min-height:57px;border-bottom:1px solid var(--edge);gap:10px;font-size:12px}
+#dail-review .dl .top .crumb{border-left:1px solid var(--edge);padding-left:14px;display:flex;align-items:center;gap:9px}
+#dail-review .dl .file{font:12px/1.35 var(--mono);color:var(--mut);overflow-wrap:anywhere}
+#dail-review .dl .badge{color:var(--mut);font:500 11px/1.25 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+#dail-review .dl .gridwrap{min-width:0;max-width:100%;overflow:auto}
+#dail-review .dl table{border-collapse:separate;border-spacing:0;width:100%;table-layout:auto;font:12px/1.3 var(--mono);font-variant-numeric:tabular-nums;margin:0;border:none;color:var(--ink)}
+#dail-review .dl table :is(td,th){border:0;border-bottom:1px solid var(--edge);text-align:right;white-space:nowrap;padding:5px 8px;height:var(--row);color:inherit;background:transparent;vertical-align:middle;line-height:1.2}
+#dail-review .dl table th{border-top:1px solid var(--edge);color:var(--mut);font:500 11px/1.28 var(--mono);background:var(--side)}
+#dail-review .dl table :is(td,th):last-child{text-align:left;padding-left:17px}
+#dail-review .dl table td:last-child{font-family:'Segoe UI',Arial,sans-serif}
+#dail-review .dl table :is(td,th):first-child{color:var(--mut);width:32px;text-align:center}
+#dail-review .dl table .lit td{background:var(--soft);color:var(--tone);font-weight:600;border-color:color-mix(in srgb,var(--tone) 17%,var(--paper))}
+#dail-review .dl table .lit td:first-child{box-shadow:inset 3px 0 var(--tone);color:var(--tone)}
+#dail-review .dl .orbit{display:inline-flex;align-items:center;justify-content:center;position:relative;width:18px;height:18px;color:var(--tone);flex:none}
+#dail-review .dl .orbit i{position:absolute;height:17px;width:9px;border-radius:100%;border:1.3px solid currentColor;transform:rotate(45deg)}
+#dail-review .dl .orbit i:nth-child(2){transform:rotate(-45deg)}
+#dail-review .dl .orbit i:nth-child(3){transform:rotate(90deg)}
+
+#dail-review .dl{
+ --paper:#fffcf6;--ink:#30231d;--side:#f3ece2;--mut:#756357;--edge:#e5dacb;--on:#2d1907;--row:28px;--pad:22px;--serif:Georgia,'Times New Roman',serif;
+ --tone:var(--deep);--accent:var(--pop);--soft:color-mix(in srgb,var(--accent) 15%,var(--paper));--rail:#34251f;--railink:#fff5e8;--railmut:#c6b5a5;
+}
+#dail-review .dl[data-dark=true]{--paper:#2e2520;--ink:#f7edde;--side:#211a17;--mut:#c9b9a9;--edge:#4c3e34;--tone:var(--light);--accent:var(--light);--rail:#211a17;--railink:#faecda;--railmut:#cdbbaa}
+#dail-review .dl.mint{--on:#122d23;--round:9px}
+#dail-review .dl.iris{--on:#211c43;--round:6px;--serif:'Segoe UI',Arial,sans-serif}
+#dail-review .dl .top{background:var(--paper);padding:11px 17px;gap:12px}
+#dail-review .dl .brand{color:var(--ink);font-weight:700;letter-spacing:-.055em;font-size:24px;padding:0;gap:8px;line-height:1;font-family:Georgia,serif}
+#dail-review .dl .brand .mark{color:var(--tone)}
+#dail-review .dl .mode{display:flex;align-items:center;gap:1px;background:var(--side);border-radius:8px;padding:3px}
+#dail-review .dl .mode button{min-height:29px;padding:6px 11px;font-size:12px;white-space:nowrap;line-height:1.26}
+#dail-review .dl .mode button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 3px #20150e15;color:var(--ink)}
+#dail-review .dl .locale{display:flex;align-items:center;gap:0}
+#dail-review .dl .locale button{padding:6px;font-weight:600;font-size:12px;color:var(--mut)}
+#dail-review .dl .locale button[aria-pressed=true]{color:var(--tone);background:var(--soft)}
+#dail-review .dl .work{display:flex;flex:1;min-width:0}
+#dail-review .dl .plan{width:218px;background:var(--rail);color:var(--railink);padding:23px 13px 15px;display:flex;flex-direction:column;gap:6px;flex:none}
+#dail-review .dl .plan .micro{color:var(--railmut);margin:0 8px 10px}
+#dail-review .dl .plan .steps{display:flex;flex-direction:column;gap:3px;flex-wrap:wrap}
+#dail-review .dl .plan button{padding:9px;text-align:left;justify-content:flex-start;gap:9px;font-size:13px;font-weight:400}
+#dail-review .dl .plan button:hover{background:#ffffff14;color:var(--railink)}
+#dail-review .dl .plan button[aria-pressed=true]{background:#ffffff15;color:var(--railink);font-weight:600}
+#dail-review .dl .num{font:11px var(--mono);letter-spacing:.02em;display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;width:23px;height:23px;color:var(--railmut);border:1px solid color-mix(in srgb,var(--railmut) 40%,transparent)}
+#dail-review .dl .plan .isdone .num{color:var(--accent);border-color:transparent;background:color-mix(in srgb,var(--accent) 14%,transparent)}
+#dail-review .dl .plan [aria-pressed=true] .num{color:var(--on);background:var(--accent);border-color:transparent;font-weight:bold}
+#dail-review .dl .plan .editbtn{margin-top:9px;color:var(--railmut);font-size:12px}
+#dail-review .dl .datasource{font:12px/1.6 var(--mono);color:var(--railmut);margin: auto 8px 0;padding-top:12px;border-top:1px solid #ffffff26}
+#dail-review .dl .datasource b{display:block;color:var(--railink);font-weight:500;overflow-wrap:anywhere}
+#dail-review .dl .canvas{flex:1;min-width:0;display:flex;flex-direction:column;padding:23px clamp(18px,3cqw,35px) 20px;gap:18px}
+#dail-review .dl .canvas .line{justify-content:space-between}
+#dail-review .dl .head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#dail-review .dl .head button{font-size:12px}
+#dail-review .dl .over{font:500 11px/1.45 var(--mono);color:var(--tone);letter-spacing:.055em;text-transform:uppercase;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#dail-review .dl .heading{font:400 clamp(25px,3.3cqw,34px)/1.14 var(--serif);letter-spacing:-.035em;color:var(--ink);margin:6px 0 0}
+#dail-review .dl .copy{font-size:14px;line-height:1.48;color:var(--ink);margin:0}
+#dail-review .dl .issues{border-top:1px solid var(--edge)}
+#dail-review .dl .issue{width:100%;display:grid;grid-template-columns:48px minmax(0,1.3fr) minmax(0,1fr) 116px 16px;gap:11px;border:0;border-bottom:1px solid var(--edge);border-radius:0;padding:13px 4px;justify-items:start;align-items:center}
+#dail-review .dl .issue .count{font:400 27px/1.12 var(--serif);font-variant-numeric:lining-nums;color:var(--tone);padding-left:6px}
+#dail-review .dl .issue strong{font-size:14px;font-weight:600;display:block;margin-bottom:3px;letter-spacing:-.015em}
+#dail-review .dl .issue .where{font:12px/1.3 var(--mono);color:var(--mut)}
+#dail-review .dl .stripe{display:flex;gap:3px;height:22px;align-items:center;width:100%}
+#dail-review .dl .stripe i{display:block;height:16px;background:var(--edge);flex:1;border-radius:2px}
+#dail-review .dl .stripe i.hot{background:var(--accent);height:22px}
+#dail-review .dl .advice{background:var(--side);border-radius:var(--round);display:flex;gap:11px;padding:14px 16px;font-size:13px;line-height:1.52;color:var(--ink)}
+#dail-review .dl .advice .orbit{margin-top:1px}
+#dail-review .dl .advice strong{font-weight:600;display:block;margin-bottom:3px;color:var(--tone)}
+#dail-review .dl .actions{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;margin-top:auto}
+#dail-review .dl .actions button,#dail-review .dl .solid{padding:10px 14px}
+#dail-review .dl .actions .solid{margin-left:auto}
+#dail-review .dl .actions .single{margin-left:0}
+#dail-review .dl .base{display:flex;gap:15px;align-items:center;flex-wrap:wrap;font-size:12px;border-top:1px solid var(--edge);padding:9px var(--pad);color:var(--mut)}
+#dail-review .dl .base .file{font-size:11px}
+#dail-review .dl .base button{min-height:25px;padding:4px 5px}
+#dail-review .dl .center{max-width:780px;width:100%;margin:auto;padding:28px 32px}
+#dail-review .dl .center .heading{font-size:clamp(27px,4cqw,39px)}
+#dail-review .dl .question{font:500 14px/1.45 'Segoe UI',Arial,sans-serif;color:var(--mut)}
+#dail-review .dl .hero .heading{max-width:600px;font-size:clamp(31px,5cqw,47px)}
+#dail-review .dl .hero .ask{margin:8px 0;background:var(--paper);padding:18px 20px;border:1px solid var(--edge);border-radius:12px;font-size:17px;box-shadow:0 5px 16px #2c130309;display:flex;flex-direction:column;gap:23px}
+#dail-review .dl .hero .ask .file{display:inline-flex;background:var(--side);align-items:center;padding:8px 11px;gap:6px;border-radius:6px;align-self:start;max-width:100%}
+#dail-review .dl .bars{display:grid;grid-template-columns:minmax(92px,auto) 1fr 30px;gap:12px 16px;align-items:center;margin-block:4px}
+#dail-review .dl .bars .track{height:20px;border-radius:3px;display:flex;background:var(--side)}
+#dail-review .dl .bars .track b{height:100%;background:var(--accent);border-radius:3px}
+#dail-review .dl .bars .val{font:500 17px/1 var(--mono);text-align:right}
+#dail-review .dl .bars .label{font-weight:500}
+#dail-review .dl .noteLine{padding:9px 0;display:flex;gap:12px;align-items:start;border-top:1px solid var(--edge);line-height:1.45}
+#dail-review .dl .noteLine .ref{flex:none;color:var(--tone);font:500 12px/1.5 var(--mono);min-width:25px}
+#dail-review .dl .noteLine b{display:block;margin-bottom:3px;font-weight:600}
+#dail-review .dl .detail{padding:10px;background:var(--side);border-radius:0 0 7px 7px;overflow-wrap:anywhere}
+#dail-review .dl .diff{border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);padding:19px 0;display:flex;align-items:center;gap:17px;flex-wrap:wrap}
+#dail-review .dl .diff strong{font:500 16px var(--mono);color:var(--tone)}
+#dail-review .dl .doc{padding:0 0 7px;font:12px/1.5 var(--mono);overflow-wrap:anywhere;color:var(--mut)}
+#dail-review .dl .doc b{color:var(--ink);font-size:13px}
+#dail-review .dl .footnote{font-size:12px;line-height:1.45;color:var(--mut)}
+#dail-review .dl.mint .work{flex-direction:column}
+#dail-review .dl.mint .plan{background:var(--side);padding:9px 20px;--railink:var(--ink);--railmut:var(--mut);width:auto;flex-direction:row;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--edge)}
+#dail-review .dl.mint .plan .steps{flex-direction:row;gap:3px}
+#dail-review .dl.mint .plan .micro,#dail-review .dl.mint .plan .datasource{display:none}
+#dail-review .dl.mint .plan button{padding:6px 9px;font-size:12px;gap:6px}
+#dail-review .dl.mint .plan button[aria-pressed=true],#dail-review .dl.mint .plan button:hover{background:var(--paper)}
+#dail-review .dl.mint .plan .isdone .num{color:var(--tone)}
+#dail-review .dl.mint .plan [aria-pressed=true] .num{color:var(--on)}
+#dail-review .dl.mint .editbtn{margin:0 0 0 auto}
+#dail-review .dl.mint .heading{font:600 clamp(25px,3.1cqw,33px)/1.12 'Segoe UI',Arial,sans-serif;letter-spacing:-.04em}
+#dail-review .dl.iris .plan{background:var(--side);--railink:var(--ink);--railmut:var(--mut);width:203px}
+#dail-review .dl.iris .plan .steps{position:relative;gap:6px}
+#dail-review .dl.iris .plan button[aria-pressed=true],#dail-review .dl.iris .plan button:hover{background:var(--paper)}
+#dail-review .dl.iris .plan .isdone .num{color:var(--tone)}
+#dail-review .dl.iris .plan [aria-pressed=true] .num{color:var(--on)}
+#dail-review .dl.iris .heading{font-family:Georgia,serif;font-style:italic;letter-spacing:-.04em}
+#dail-review .dl.iris .canvas:not(.center){border-left:1px solid var(--edge);margin-left:12px}
+#dail-review .dl.iris .advice{border-left:3px solid var(--accent);background:var(--soft);border-radius:0}
+#dail-review .dl.iris .issue{grid-template-columns:36px 1.3fr 1fr 16px}
+#dail-review .dl.iris .stripe{display:none}
+#dail-review .dl .plan .isdone[aria-pressed=true] .num{background:var(--accent);color:var(--on)}
+#dail-review .dl .alert{color:var(--tone);font-size:13px;font-weight:600}
+@container(max-width:890px){
+ #dail-review .dl .plan,#dail-review .dl.iris .plan{width:184px;padding-inline:8px}
+ #dail-review .dl .plan button{font-size:12px;padding:7px;gap:6px}
+ #dail-review .dl .issue{grid-template-columns:30px minmax(0,1.3fr) minmax(0,1fr) 84px 16px;gap:9px}
+ #dail-review .dl .issue .count{padding-left:0}
+ #dail-review .dl .canvas{gap:15px;padding-inline:18px}
+ #dail-review .dl .canvas.center{padding-inline:26px}
+ #dail-review .dl .top{gap:8px}
+ #dail-review .dl .top .crumb{display:none}
+ #dail-review .dl .datasource{font-size:11px}
+ #dail-review .dl table :is(th,td){padding-inline:4px}
+ #dail-review .dl .plan .steps button{overflow-wrap:anywhere}
+ #dail-review .dl{min-height:605px}
+}
+@container(max-width:748px){
+ #dail-review .dl .work{flex-direction:column}
+ #dail-review .dl .plan,#dail-review .dl.iris .plan,#dail-review .dl.mint .plan{padding:9px 12px;width:auto;flex-direction:row;flex-wrap:wrap;gap:3px;align-items:center}
+ #dail-review .dl .plan .steps{flex-direction:row;gap:3px}
+ #dail-review .dl .plan .micro,#dail-review .dl .datasource{display:none}
+ #dail-review .dl .plan button,#dail-review .dl.mint .plan button{font-size:12px;padding:6px 7px;gap:5px}
+ #dail-review .dl .plan .editbtn{margin:0 0 0 auto}
+ #dail-review .dl .num{width:18px;height:18px;font-size:11px}
+ #dail-review .dl .canvas,#dail-review .dl .canvas.center{padding:18px}
+ #dail-review .dl.iris .canvas:not(.center){margin-left:0;border:0}
+ #dail-review .dl .issue,#dail-review .dl.iris .issue{grid-template-columns:29px minmax(0,1.25fr) minmax(0,1fr) 16px;gap:8px}
+ #dail-review .dl .stripe{display:none}
+ #dail-review .dl .top{padding:9px 12px;gap:7px}
+ #dail-review .dl .top .mode button{font-size:12px;padding-inline:8px}
+ #dail-review .dl .top .badge{display:none}
+ #dail-review .dl .top .brand{font-size:21px}
+ #dail-review .dl{min-height:645px}
+}
+@container(max-width:585px){
+ #dail-review .dl .top .mode{order:6;flex-basis:100%}
+ #dail-review .dl .top .mode button{flex:1}
+ #dail-review .dl .top .badge{display:inline}
+ #dail-review .dl .top{padding-inline:13px}
+ #dail-review .dl .head{gap:7px}
+ #dail-review .dl .head button{font-size:12px;padding:6px 8px}
+ #dail-review .dl .plan .num{display:none}
+ #dail-review .dl .issue,#dail-review .dl.iris .issue{grid-template-columns:24px minmax(0,1fr) 18px;row-gap:2px;padding:10px 3px}
+ #dail-review .dl .issue .where{grid-area:2/2}
+ #dail-review .dl .issue [data-lucide]{grid-area:1/3/3/4}
+ #dail-review .dl .issue .count{grid-area:1/1/3/2;font-size:23px}
+ #dail-review .dl .issue strong{font-size:13px;display:inline;margin-right:6px}
+ #dail-review .dl .issue .mut{font-size:12px}
+ #dail-review .dl .canvas,#dail-review .dl .canvas.center{padding:14px;gap:14px}
+ #dail-review .dl .advice{padding:12px;gap:8px}
+ #dail-review .dl .base{padding:8px 12px;gap:8px}
+ #dail-review .dl .actions .solid{margin-left:0}
+ #dail-review .dl .bars{grid-template-columns:minmax(70px,auto) 1fr 24px;gap:9px}
+ #dail-review .dl .bars .label{font-size:12px}
+ #dail-review .dl .hero .ask{padding:13px;font-size:15px}
+ #dail-review .dl{min-height:715px}
+}
+@media(pointer:coarse){#dail-review .dl.dl button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){#dail-review .dl button{transition:none}}
+</style>
+<div id="dail-review" lang="ru">
+ <div class="viz-carousel" aria-label="DAIL · Варианты рабочего пространства" data-previous-label="Назад" data-next-label="Вперёд">
+  <section data-variant="Корица" aria-label="Корица, план слева"><div class="dl cinnamon" aria-label="Корица"></div></section>
+  <section data-variant="Мята" aria-label="Мята, горизонтальная навигация" hidden><div class="dl mint" aria-label="Мята"></div></section>
+  <section data-variant="Ирис" aria-label="Ирис, блокнот" hidden><div class="dl iris" aria-label="Ирис"></div></section>
+ </div>
+</div>
+<script>
+(function dailLab(){
+ const root=document.getElementById("dail-review");
+ const screens=[...root.querySelectorAll(".dl")];
+ const theme=[{pop:"#ff8d4a",light:"#ffa369",deep:"#9a420e"},{pop:"#57d5b2",light:"#76dec3",deep:"#116653"},{pop:"#b4a1ff",light:"#c2b1ff",deep:"#6343b0"}];
+ const icon=name=>globalThis.lucide? `<i data-lucide="${name}" aria-hidden="true"></i>`:({check:"✓","chevron-down":"⌄","chevron-up":"⌃","arrow-right":"→","arrow-left":"←",plus:"+",minus:"−","rotate-ccw":"↺"}[name]||"");
+ const orbit='<span class="orbit" aria-hidden="true"><i></i><i></i><i></i></span>';
+ const base=[[104,12,"0017",8,"Касса"],[205,13,"0042",8,"Онлайн"],[205,13,"0042",8,"Онлайн"],[219,13,"0009",8,""],[312,14,"0031",9," Касса "],[405,15,"0070",9,"Касса"],[409,15,"0088",9,"Онлайн"],[512,16,"0103",9,"Касса"]];
+ const groups=new Map();
+ base.forEach((r,j)=>{let key=JSON.stringify(r);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(j+1)});
+ const copies=[...groups.values()].filter(g=>g.length>1);
+ const records=[base.flatMap((r,j)=>r[4]===""?[j+1]:[]),copies.flat(),base.flatMap((r,j)=>r[4]!==r[4].trim()?[j+1]:[])];
+ const results=(subset)=>["Касса","Онлайн",""].map(c=>subset.filter(r=>r[4].trim()===c).length);
+ const regular=results(base), unique=results([...groups.values()].map(g=>base[g[0]-1]));
+ const initial=i=>({en:false,dark:i===1,mode:i===2?"home":i===1?"answer":"plan",done:i===2?[]:i===1?[0,1,2,3,5]:[0,1],stage:i===2?0:1,extra:false,detail:-1,sub:""});
+ const state=screens.map((_,i)=>initial(i));
+ const steps=a=>a.extra?[0,1,2,3,4,5]:[0,1,2,3,5];
+ function paint(el,i){
+  const a=state[i],k=a.stage,seq=steps(a),pos=seq.indexOf(k),done=a.done.includes(k);
+  const t=(r,e)=>a.en?e:r;
+  el.lang=t("ru","en");el.dataset.dark=String(a.dark);
+  const btn=(action,body,cls="",on,label)=>`<button type="button" class="cursor-interaction ${cls}" data-act="${action}"${on===undefined?"":` aria-pressed="${on}"`}${label?` aria-label="${label}"`:""}>${body}</button>`;
+  const q=t("Где чаще погашают купоны — на кассе или онлайн?","Where are coupons redeemed more often, at checkout or online?");
+  const names=t(["Данные","Качество","Подготовка","Сравнение","Без повторов","Выводы"],["Data","Quality","Preparation","Comparison","No repeats","Findings"]);
+  const titles=t(["Исходные данные","Качество данных","Подготовка данных","Погашения по каналам","Что изменят повторы?","Выводы"],["Source data","Data quality","Data preparation","Redemptions by channel","What if we exclude repeats?","Findings"]);
+  const brief=t(["Определить, что означает одна строка, и проверить поля для ответа.","Найти пропуски, одинаковые строки и расхождения в написании канала.","Сравнить названия каналов и убрать пробелы по краям только для подсчёта.","Сравнить число записей по каналам, отдельно учесть пустые значения.","Проверить, как изменится результат, если считать совпавшие строки один раз.","Сформулировать ответ, указать ограничения и источник."],["Identify the unit of analysis and check the available fields.","Check for missing values, identical rows and inconsistent channel labels.","Trim outer spaces from channel names for counting only.","Compare record counts by channel and count blank values separately.","Count identical rows once and compare with the baseline.","Summarize the result, its limits and the source."]);
+  const labels=t(["Касса","Онлайн","Не указан"],["Checkout","Online","Unknown"]);
+  const counts=[records[0].length,copies.length,records[2].length];
+  const issues=t(["Пропуск","Группа совпадений","Лишние пробелы"],["Missing value","Matching group","Extra whitespace"]);
+  const proof=t(["12,5% столбца","2 записи из 8","1 значение из 8"],["12.5% of column","2 of 8 records","1 of 8 values"]);
+  const short=t("Быстрый ответ","Quick answer"),long=t("Исследование","Research");
+  const mark='<span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>DAIL';
+  const header=`<header class="top">${btn("home",mark,"brand",undefined,t("К началу","Home"))}<span class="crumb">${icon("folder")}${t("Купоны","Coupons")}</span><span class="badge">${t("Демо","Demo")}</span><span class="grow"></span><div class="mode">${btn("answer",short,"",a.mode==="answer")}${btn("plan",long,"",a.mode==="plan")}</div><span class="grow"></span><div class="locale">${btn("ru","RU","",!a.en)}${btn("en","EN","",a.en)}</div>${btn("theme",icon(a.dark?"sun":"moon")+(a.dark?t("Светлая","Light"):t("Тёмная","Dark")),"bordered",undefined,a.dark?t("Светлая тема","Light theme"):t("Тёмная тема","Dark theme"))}</header>`;
+  const heading=(small,title,control="")=>`<div class="head"><div><div class="over">${small}</div><h2 class="heading">${title}</h2></div>${control}</div>`;
+  const row=(id,label,detail)=>`<div class="noteLine"><span class="ref">${id}</span><div><b>${label}</b>${detail}</div></div>`;
+  const advice=(msg,label=t("Совет агента","Agent suggestion"))=>`<div class="advice">${orbit}<div><strong>${label}</strong>${msg}</div></div>`;
+  const actions=(x,y)=>`<div class="actions">${x}${y}</div>`;
+  const go=(act,label)=>btn(act,label+icon("arrow-right"),"solid");
+  const edit=btn("edit",icon("sliders-horizontal")+t("Изменить план","Edit plan"),"editbtn");
+  const filename='<span class="file">coupons_demo.csv</span>';
+  const footer=`<footer class="base"><span class="footnote">${a.mode==="plan"?q:filename+" · V1"}</span><span class="grow"></span>${btn("reset",icon("rotate-ccw")+t("Начать заново","Restart demo"))}</footer>`;
+  function table(ids){
+   const fields=["№","household_key","day","coupon_upc","campaign","channel"];
+   return `<div class="gridwrap"><table aria-label="${t("Погашения","Redemptions")}"><thead><tr>${fields.map(f=>`<th scope="col">${f}</th>`).join("")}</tr></thead><tbody>${ids.map(j=>`<tr><td>${j}</td>${base[j-1].map(x=>`<td>${x===""?"∅":String(x).replaceAll(" ","␣")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  function chart(values){
+   return `<div class="bars" aria-label="${t("Число записей","Record count")}">${values.map((v,id)=>`<span class="label">${labels[id]}</span><div class="track"><b style="width:${v/Math.max(...regular)*100}%;${id===1?"background:color-mix(in srgb,var(--accent) 53%,var(--mut))":id===2?"background:var(--mut)":""}"></b></div><span class="val">${v}</span>`).join("")}</div>`;
+  }
+  function issuesBlock(){
+   return `<div class="issues">${issues.map((label,j)=>{
+    const at=records[j].join(", ");
+    const cells=base.map((r,h)=>`<i class="${records[j].includes(h+1)?"hot":""}"></i>`).join("");
+    return btn("detail"+j,`<span class="count">${counts[j]}</span><span><strong>${label}</strong><span class="mut">${proof[j]}</span></span><span class="where">${j===1?t("Все поля","All fields"):"channel"}<br>${t(j===1?"строки":"строка",j===1?"rows":"row")} ${at}</span><span class="stripe" aria-hidden="true">${cells}</span>${icon(a.detail===j?"chevron-up":"chevron-down")}`,"issue",a.detail===j)+(a.detail===j?`<div class="detail">${table(records[j])}<div class="footnote">${t(["∅ — пустое поле. Канал неизвестен.","Нет номера операции. Совпадение не доказывает ошибку.","␣ обозначает пробел в исходном значении."],["∅ means the channel is missing.","No event ID. Matching fields do not prove an error.","␣ denotes a space in the original value."])[j]}</div></div>`:"");
+   }).join("")}</div>`;
+  }
+  const alert=t("Канал одной записи неизвестен. Если это онлайн, получится 4 против 4. Две одинаковые онлайн-записи учтены обе.","One record has no channel. If it was online, the result would be 4 to 4. Both matching online records were counted.");
+  const answer=()=>heading(t("По 8 записям · V1","Based on 8 records · V1"),t(`Касса встречается чаще. ${regular[0]} против ${regular[1]}.`,`Checkout leads by ${regular[0]} to ${regular[1]}.`))+chart(regular)+advice(alert,t("Что может изменить вывод","What could change the result"))+(a.extra&&a.done.includes(4)?`<div class="footnote">${t("Если считать одинаковые строки один раз, у кассы 4 записи, у онлайна 2, ещё одна без канала.","Counting matching rows once gives 4 checkout, 2 online and 1 unknown.")}</div>`:"");
+  const showProtocol=btn("doc",icon("file-text")+t("Протокол этапа","Step report"),"bordered");
+  const names2=t(["Входные данные","Выполненные проверки","Правило","Группировка","Альтернатива","Результат"],["Input","Completed checks","Rule","Group by","Alternative","Result"]);
+  const tech=["read_csv","audit_table","trim_text(channel)","category_counts(channel)","distinct_rows(all)","summarize"];
+  const facts=t(["8 записей, 5 полей. Код купона хранится как текст.","1 пропуск, 1 группа совпадений, 1 значение с пробелами.","Строка 5. Пробелы игнорируются при группировке. Оригинал сохранён.","Касса — 4, онлайн — 3, без канала — 1. Обе похожие записи оставлены.","Строки 2 и 3 считаем один раз. Для сравнения осталось 7 строк. Касса — 4, онлайн — 2, без канала — 1.","В данных чаще встречается касса. "+alert],["8 rows, 5 fields. Coupon IDs are text.","1 missing value, 1 matching group, 1 value with extra spaces.","Row 5. Ignore outer spaces during grouping. Source unchanged.","Checkout 4, online 3, unknown 1. Both matching records count.","Count rows 2 and 3 once. 7 records remain. Checkout 4, online 2, unknown 1.","Checkout is the most common channel. "+alert]);
+  function protocol(){
+   let content=k===1?row("01","is_empty(channel)",t("Строка 4 · пустое поле. 1 / 8 = 12,5%.","Row 4 · empty field. 1 / 8 = 12.5%."))+row("02","full_row_match(all)",t("Сравнены все 5 полей. Строки 2 и 3 совпадают. Нет идентификатора операции.","All 5 fields compared. Rows 2 and 3 match. No event ID."))+row("03","check_whitespace(channel)",t("Строка 5 · «␣Касса␣». Сравнивали исходный текст с результатом trim.","Row 5 · “␣Касса␣”. Compared original text to trimmed text.")):row("01",tech[k],facts[k]);
+   return heading(t("Протокол этапа · Демо","Step report · Demo"),titles[k],btn("close",icon("arrow-left")+t("К этапу","Back"),"bordered"))+`<div class="doc">coupons_demo.csv · V1 · ${t("8 строк × 5 полей","8 rows × 5 fields")}</div><div class="question">${brief[k]}</div><div>${content}</div><div class="footnote">${t("Встроенные операции · SQL не выполнялся · Изменено строк в источнике — 0.","Built-in tools · No SQL executed · 0 source records changed.")}</div>`;
+  }
+  function editor(){
+   return heading(t("Демонстрационный план","Demo plan"),t("План исследования","Research plan"),btn("close",icon("check")+t("Готово","Done"),"bordered"))+`<div class="question">${q}</div><div>${seq.map((j,l)=>row("0"+(l+1),names[j],brief[j])).join("")}</div>`+actions(`<span class="mut">${t("Дополнительная проверка","Optional check")}</span>`,btn("extra",icon(a.extra?"minus":"plus")+(a.extra?t("Убрать проверку повторов","Remove duplicate check"):t("Сравнить без повторов","Compare without repeats")),"solid"));
+  }
+  function stage(){
+   const label=`${t("Этап","Step")} ${pos+1} / ${seq.length} &nbsp;·&nbsp; ${done?t("Готово","Complete"):t("План","Planned")}`;
+   const h=heading(label,titles[k],done?showProtocol:"");
+   const req=seq.slice(0,pos).find(j=>j!==4&&!a.done.includes(j));
+   if(!done){
+    return h+`<div class="question">${q}</div>`+advice(brief[k],t("Предлагаемый шаг","Proposed step"))+(req!==undefined?`<span class="mut">${t("Сначала выполни этап","Complete this step first")} «${names[req]}».</span>`:"")+actions(edit,req!==undefined?go("s"+req,names[req]):go("run",t("Запустить этап","Run step")));
+   }
+   const next=seq[pos+1], forward=next===undefined?go("answer",short):go("s"+next,names[next]);
+   let view="";
+   if(k===0)view=table(base.map((_,j)=>j+1))+`<div class="footnote">${facts[k]} ${t("∅ — пустое поле, ␣ — пробел.","∅ = empty, ␣ = space.")}</div>`;
+   if(k===1)view=issuesBlock()+advice(t("Для сравнения уберём пробелы в названии канала. Строки 2 и 3 пока оставим обе — без номера операции нельзя отличить повтор от двух погашений.","Trim channel names for comparison. Keep rows 2 and 3 for now. Without an event ID, we cannot tell whether there were two redemptions."));
+   if(k===2)view=`<div class="question">${t("Строка 5 · поле channel","Row 5 · channel")}</div><div class="diff"><strong>␣Касса␣</strong>${icon("arrow-right")}<strong>Касса</strong></div>`+advice(facts[2],t("Только для расчёта","For this calculation only"));
+   if(k===3)view=chart(regular)+advice(facts[3],t("Включены все 8 строк","All 8 records included"));
+   if(k===4)view=chart(unique)+advice(facts[4],t("Сценарий без повторов","Alternative count"));
+   if(k===5)view=`<p class="copy">${facts[3]} ${a.extra&&a.done.includes(4)?facts[4]:""}</p>`+advice(alert,t("Ограничения","Limitations"));
+   return h+view+actions(k===1?btn("detail1",icon("rows-3")+(a.detail===1?t("Скрыть строки","Hide rows"):t("Сравнить строки 2 и 3","Compare rows 2 and 3"))):btn("edit",icon("sliders-horizontal")+t("Изменить план","Edit plan")),forward);
+  }
+  function work(){
+   let nav=seq.map((j,l)=>btn("s"+j,`<span class="num">${a.done.includes(j)?icon("check"):l+1}</span>${names[j]}`,a.done.includes(j)?"isdone":"",j===k&&!a.sub)).join("");
+   return `<div class="work"><aside class="plan"><div class="micro">${t("План исследования","Research plan")}</div><div class="steps">${nav}</div>${edit}<div class="datasource"><b>coupons_demo.csv</b>V1 · ${t("8 строк","8 rows")}</div></aside><div class="canvas" aria-live="polite">${a.sub==="edit"?editor():a.sub==="doc"?protocol():stage()}</div></div>`;
+  }
+  function quick(){
+    const ready=a.done.includes(5);
+    const panel=ready?answer()+(a.extra&&!a.done.includes(4)?btn("qualityExtra",t("Запланировано сравнение без повторов","Comparison without repeats pending"),"bordered"):""):heading(t("Ещё нет ответа","No result yet"),t("Сравним каналы?","Compare channels?"))+advice(t("Посчитаем записи по каждому каналу. Исходный файл останется без изменений.","Count the records for each channel without changing the source."),t("План ответа","Answer plan"));
+    return `<div class="canvas center"><div class="question">${q}</div>${panel}${actions(ready?btn("quality",icon("list-checks")+t("Проверить качество","Inspect data quality")):btn("plan",t("Сначала посмотреть план","View plan first")),ready?go("plan",t("Открыть исследование","Open research")):go("calculate",t("Получить ответ","Get answer")))}</div>`;
+  }
+  function start(){
+    return `<div class="canvas center hero">${heading(t("Пример · Купоны","Example · Coupons"),t("Что хочешь узнать о данных?","What would you like to find out?"))}<div class="ask">${q}<div class="file">${icon("file-spreadsheet")}coupons_demo.csv · 8 × 5</div></div>${actions(btn("plan",icon("list-ordered")+t("Посмотреть план","View plan"),"bordered"),go("calculate",t("Получить ответ","Get answer")))}<span class="mut">${t("Один пример для обоих режимов. Можно менять план и запускать этапы самостоятельно.","Both modes share this example. You can edit the plan and run steps yourself.")}</span></div>`;
+  }
+  el.innerHTML=header+(a.mode==="home"?start():a.mode==="answer"?quick():work())+footer;
+  if(globalThis.lucide)globalThis.lucide.createIcons({attrs:{width:16,height:16}});
+ }
+ function restore(widget){
+  const list=widget?.privateContent?.dailModes;
+  if(!Array.isArray(list))return;
+  screens.forEach((el,i)=>{
+   const a=list[i];
+   if(!a||!["home","plan","answer"].includes(a.mode)||!steps(a).includes(a.stage)||!Array.isArray(a.done)||!a.done.every(x=>steps(a).includes(x))||!["","doc","edit"].includes(a.sub)||![-1,0,1,2].includes(a.detail))return;
+   state[i]={...a,done:a.done.slice()};paint(el,i);
+  });
+ }
+ screens.forEach((el,i)=>{
+  const style=()=>Object.entries(theme[i]).forEach(([key,val])=>el.style.setProperty("--"+key,val));
+  style();paint(el,i);
+  el.addEventListener("click",ev=>{
+   const b=ev.target.closest("button[data-act]");
+   if(!b)return;
+   const act=b.dataset.act,a=state[i];
+   if(act==="en"||act==="ru")a.en=act==="en";
+   if(act==="theme")a.dark=!a.dark;
+   if(["home","plan","answer"].includes(act)){a.mode=act;a.sub="";a.detail=-1}
+   if(act==="reset")state[i]={...initial(2),dark:a.dark,en:a.en};
+   if(act==="calculate"){a.done=steps(a);a.mode="answer";a.sub="";a.stage=1;a.detail=-1}
+   if(act==="quality"||act==="qualityExtra"){a.stage=act==="quality"?1:4;a.mode="plan";a.sub=""}
+   if(/^s[0-5]$/.test(act)){a.stage=+act[1];a.detail=-1;a.sub=""}
+   if(act==="run"&&!a.done.includes(a.stage))a.done.push(a.stage);
+   if(act==="edit"||act==="doc")a.sub=act;
+   if(act==="extra"){
+    a.extra=!a.extra;
+    if(!a.extra){a.done=a.done.filter(j=>j!==4);if(a.stage===4)a.stage=3}
+    else a.stage=4;
+   }
+   if(act==="close")a.sub="";
+   if(act.startsWith("detail")){const d=+act.slice(-1);a.detail=a.detail===d?-1:d}
+   paint(el,i);
+   if(ev.detail===0)(el.querySelector('[data-act="'+act+'"]')||el.querySelector(".canvas button"))?.focus({preventScroll:true});
+   if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:null,privateContent:{dailModes:state}}).catch(()=>{});
+  });
+  if(globalThis.Tweak){
+   const tw=new globalThis.Tweak({container:el,onChange:style});
+   tw.addColorPicker(theme[i],"pop",{label:"Светлая тема",reference:"--pop"});
+   tw.addColorPicker(theme[i],"light",{label:"Тёмная тема",reference:"--light"});
+  }
+ });
+ restore(window.openai?.widgetState);
+ window.addEventListener("openai:set_globals",e=>restore(e.detail?.globals?.widgetState));
+})();
+</script>

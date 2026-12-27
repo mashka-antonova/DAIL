@@ -1,0 +1,391 @@
+<div id="dail-solstice" lang="ru">
+  <div class="shell" aria-label="DAIL" data-dark="false">
+    <aside class="rail">
+      <button type="button" class="signature cursor-interaction" data-go="home" aria-label="DAIL">
+        <span class="monogram"><i></i><i></i><i></i><b></b></span>DAIL
+      </button>
+      <nav class="places"></nav>
+      <div class="pins"></div>
+      <div class="railgap"></div>
+      <div class="railend"></div>
+    </aside>
+    <main class="surface">
+      <div class="toolbar"></div>
+      <div class="landing">
+        <div class="hero">
+          <canvas class="mountains" aria-hidden="true"></canvas>
+          <h1></h1>
+        </div>
+        <div class="composer">
+          <div class="modes"></div>
+          <textarea rows="2" maxlength="400"></textarea>
+          <div class="controls"></div>
+        </div>
+        <div class="recent"></div>
+      </div>
+      <section hidden class="more" aria-live="polite"></section>
+    </main>
+  </div>
+</div>
+<style>
+#dail-solstice{container-type:inline-size}
+#dail-solstice .shell{
+ --bg:#f8f2e8;--cardx:#fffcf6;--ink:#322320;--mut:#77675e;--hair:#dfd5c9;--soft:#efe7dc;--rail:#34251f;--railText:#fff4e8;--railDim:#d4c2b9;--rsel:#504040;
+ --violet:#744ac0;--lilac:#c4a4ff;--haze:#efe5ff;--pop:#ff9454;--cta:#7343bd;--ctaText:#fff;
+ --p:clamp(23px,4.1cqw,52px);--font:'Segoe UI',Arial,sans-serif;--roman:Georgia,'Times New Roman',serif;--mono:'SFMono-Regular',Consolas,monospace;
+ display:grid;grid-template-columns:clamp(174px,20cqw,221px) minmax(0,1fr);background:var(--bg);color:var(--ink);font:14px/1.45 var(--font);letter-spacing:0;border-radius:16px;box-shadow:inset 0 0 0 1px #724d3226;overflow:clip;isolation:isolate;text-align:left;color-scheme:light
+}
+#dail-solstice .shell[data-dark=true]{
+ --bg:#271f1c;--cardx:#342a26;--ink:#fff2df;--mut:#c6b6aa;--hair:#50433b;--soft:#403431;--rail:#1b1615;--railText:#fcf1e4;--railDim:#c4b4ac;--rsel:#41333d;
+ --violet:#c3a2ff;--haze:#45354c;--cta:var(--lilac);--ctaText:#281535;box-shadow:inset 0 0 0 1px #fff3e215;color-scheme:dark
+}
+#dail-solstice .shell *{box-sizing:border-box}
+#dail-solstice [hidden]{display:none!important}
+#dail-solstice :is(h1,h2,h3,p){margin:0;padding:0;letter-spacing:normal;color:inherit}
+#dail-solstice button{font:500 13px/1.3 var(--font);text-align:left;color:inherit;display:inline-flex;align-items:center;justify-content:center;letter-spacing:0;gap:8px;min-width:0;min-height:32px;padding:7px 10px;background:transparent;border:none;border-radius:8px;appearance:none;margin:0;transition:background .16s ease,color .16s ease}
+#dail-solstice button:hover{background:var(--soft)}
+#dail-solstice button:focus-visible,#dail-solstice textarea:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
+#dail-solstice .rail button:focus-visible{outline-color:var(--lilac)}
+#dail-solstice [data-lucide]{width:17px;height:17px;stroke-width:1.75;flex:none}
+#dail-solstice .glyph{width:17px;flex:none;font:17px/1 'Segoe UI Symbol','Arial',sans-serif;text-align:center;display:inline-flex;align-items:center;justify-content:center}
+#dail-solstice .rail{display:flex;flex-direction:column;background:var(--rail);color:var(--railText);padding:24px 14px 18px;gap:28px;min-width:0}
+#dail-solstice .signature{font:600 32px/.95 var(--roman);letter-spacing:-.062em;align-self:start;padding:0 10px;gap:12px}
+#dail-solstice button.signature:hover{background:none;color:var(--lilac)}
+#dail-solstice .monogram{width:31px;height:30px;position:relative;display:inline-flex;flex:none}
+#dail-solstice .monogram i{position:absolute;height:100%;width:67%;border-radius:1px 22px 22px 1px;border:1.6px solid var(--lilac);top:0;left:0}
+#dail-solstice .monogram i:nth-child(2){left:16%}
+#dail-solstice .monogram i:nth-child(3){left:32%}
+#dail-solstice .monogram b{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--pop);right:0;top:0}
+#dail-solstice :is(.places,.pins,.railend){display:flex;flex-direction:column;gap:4px}
+#dail-solstice .rail button:not(.signature){justify-content:start;padding:11px 12px;gap:11px;font-size:13px;font-weight:450;color:var(--railDim);line-height:1.35}
+#dail-solstice .rail button:not(.signature):hover{background:#ffffff0b}
+#dail-solstice .rail button:not(.signature)[aria-current=page]{background:var(--rsel);color:var(--railText);font-weight:600}
+#dail-solstice .rail button[aria-current=page] :is([data-lucide],.glyph){color:var(--lilac)}
+#dail-solstice .rail button[aria-current=page]::after{content:'';margin-left:auto;background:var(--lilac);width:5px;height:5px;border-radius:50%;flex:none}
+#dail-solstice .pins{border-top:1px solid #fff3e41c;padding-top:22px;gap:0}
+#dail-solstice .rail .pins button{font-size:12px;padding:10px 11px;gap:9px}
+#dail-solstice .pin{display:block;width:8px;height:8px;background:var(--lilac);border-radius:2px;transform:rotate(45deg);margin:0 4px;flex:none}
+#dail-solstice .minor{font:500 11px/1.4 var(--mono);letter-spacing:.11em;text-transform:uppercase}
+#dail-solstice .pins .minor{color:var(--railDim);padding:0 12px 9px}
+#dail-solstice .railgap{flex:1}
+#dail-solstice .railend{border-top:1px solid #fff3e41c;padding-top:10px}
+#dail-solstice .surface{min-width:0;display:flex;flex-direction:column}
+#dail-solstice .toolbar{display:flex;align-items:center;gap:14px;padding:18px var(--p) 0;flex-wrap:wrap;z-index:2}
+#dail-solstice .spacer{flex:1}
+#dail-solstice .date{font-size:12px;color:var(--mut);letter-spacing:.01em;display:inline-flex;align-items:center;gap:8px}
+#dail-solstice .date .day{font-weight:600;color:var(--ink)}
+#dail-solstice .theme,#dail-solstice .language{display:inline-flex;align-items:center;gap:2px}
+#dail-solstice .theme{background:var(--soft);border-radius:24px;padding:3px}
+#dail-solstice .theme button,#dail-solstice .language button{font-size:12px;min-height:28px;padding:5px 9px;border-radius:23px;color:var(--mut);font-weight:500;gap:6px;white-space:nowrap}
+#dail-solstice .theme :is(.glyph,[data-lucide]){width:14px;height:14px;font-size:14px}
+#dail-solstice .language button{font:12px/1.35 var(--mono);padding-inline:5px;border-radius:5px}
+#dail-solstice .language button[aria-pressed=true]{color:var(--ink);font-weight:700}
+#dail-solstice .language span{color:var(--hair);font-size:12px}
+#dail-solstice .theme button[aria-pressed=true]{background:var(--cardx);color:var(--ink);box-shadow:0 1px 4px #210c0718}
+#dail-solstice .theme button:hover{color:var(--violet)}
+#dail-solstice .theme button[aria-pressed=true] :is(.glyph,[data-lucide]){color:var(--violet)}
+#dail-solstice .landing{padding:0 var(--p) 25px;min-width:0}
+#dail-solstice .hero{position:relative;isolation:isolate;display:flex;align-items:center;min-height:clamp(168px,20cqw,215px);padding:8px 0 17px}
+#dail-solstice .hero h1{font:400 clamp(36px,5.25cqw,60px)/.99 var(--roman);letter-spacing:-.054em;position:relative;pointer-events:none}
+#dail-solstice .hero h1 em{font-family:var(--roman);color:var(--violet);font-weight:400;letter-spacing:-.055em;font-style:italic}
+#dail-solstice[lang=en] .hero h1{font-size:clamp(34px,4.7cqw,54px)}
+#dail-solstice .mountains{position:absolute;inset:auto calc(var(--p) * -1 + 1px) -35px auto;width:calc(67% + var(--p));height:calc(100% + 33px);display:block;z-index:-1;pointer-events:none}
+#dail-solstice .composer{position:relative;background:var(--cardx);border:1px solid var(--hair);border-radius:16px;box-shadow:0 9px 24px #421e0909,0 1px 3px #331a0b09;padding:0 20px 16px}
+#dail-solstice .composer:focus-within{border-color:color-mix(in srgb,var(--violet) 45%,var(--hair))}
+#dail-solstice .modes{display:flex;gap:23px;align-items:center;border-bottom:1px solid var(--hair)}
+#dail-solstice .modes button{min-height:48px;color:var(--mut);padding:0 1px;position:relative;background:none;border-radius:0}
+#dail-solstice .modes button[aria-pressed=true]{color:var(--violet);font-weight:600}
+#dail-solstice .modes button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;height:2px;border-radius:10px;width:100%;left:0;background:var(--violet)}
+#dail-solstice .modes button:hover{color:var(--violet)}
+#dail-solstice textarea{resize:none;display:block;width:100%;background:transparent;color:var(--ink);font:400 16px/1.4 var(--font);padding:0 1px;margin:17px 0 16px;border:0;border-radius:4px;outline-offset:4px}
+#dail-solstice textarea::placeholder{color:var(--mut);opacity:1}
+#dail-solstice .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#dail-solstice .controls button,#dail-solstice .more button{min-height:38px;padding:8px 13px;border-radius:10px}
+#dail-solstice .controls button.secondary{border:1px solid var(--hair)}
+#dail-solstice .controls .sample{font-size:12px;color:var(--mut);padding:6px}
+#dail-solstice .controls .loaded{font:12px var(--mono);color:var(--violet);background:var(--haze);overflow-wrap:anywhere}
+#dail-solstice .shell button.primary{background:var(--cta);color:var(--ctaText);font-weight:600;gap:13px;padding:10px 16px}
+#dail-solstice .shell button.primary:hover{filter:brightness(1.09)}
+#dail-solstice .recent{margin-top:27px}
+#dail-solstice .listtitle{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:10px;flex-wrap:wrap}
+#dail-solstice .listtitle h2{font:400 24px/1.3 var(--roman);letter-spacing:-.032em}
+#dail-solstice .listtitle button{font-size:12px;color:var(--mut);padding:5px 4px;gap:6px}
+#dail-solstice .shell .entry{justify-content:start;text-align:left;width:100%;padding:12px 1px;gap:14px;border:0;border-top:1px solid var(--hair);border-radius:0;font:500 14px/1.4 var(--font)}
+#dail-solstice .entry .bold{font-weight:600}
+#dail-solstice .thumb{width:50px;height:39px;border-radius:7px;flex:none;display:block}
+#dail-solstice .sub{color:var(--mut);font:400 12px/1.45 var(--font);display:block}
+#dail-solstice .entry .sub{margin-top:3px}
+#dail-solstice .entry time{color:var(--mut);font-size:12px;font-weight:400;white-space:nowrap;margin-left:auto}
+#dail-solstice .entry :is(.glyph,[data-lucide]){color:var(--mut);margin:0 3px}
+#dail-solstice .more{padding:50px var(--p) 28px;min-height:560px}
+#dail-solstice .more h2{font:400 36px/1.2 var(--roman);letter-spacing:-.035em;margin:19px 0}
+#dail-solstice .more .copy{margin:18px 0;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+#dail-solstice .more .bar{display:flex;align-items:center;gap:9px;margin:12px 0 22px;flex-wrap:wrap}
+#dail-solstice .more button.back{padding-inline:3px;font-size:13px;color:var(--mut)}
+#dail-solstice .more .swatch{width:15px;height:15px;border-radius:50%;flex:none}
+#dail-solstice .more button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--violet)}
+#dail-solstice .more .source{font:13px var(--mono);padding:12px 0;border-top:1px solid var(--hair);border-radius:0;width:100%;justify-content:space-between;overflow-wrap:anywhere;text-align:left}
+#dail-solstice .more .step{border-top:1px solid var(--hair);padding:14px 0;display:flex;align-items:center;gap:12px}
+#dail-solstice .step b{font:12px var(--mono);color:var(--violet)}
+#dail-solstice .mobile{display:none}
+@container(max-width:850px){
+ #dail-solstice .shell{--p:25px}
+ #dail-solstice .rail{padding-inline:9px}
+ #dail-solstice .composer{padding-inline:16px}
+ #dail-solstice .toolbar{gap:9px}
+ #dail-solstice .date .day{display:none}
+ #dail-solstice .controls{gap:6px}
+ #dail-solstice .controls button{font-size:12px;padding:7px 10px}
+ #dail-solstice .shell .primary{padding:9px 11px}
+ #dail-solstice .more{min-height:530px}
+}
+@container(max-width:706px){
+ #dail-solstice .shell{display:block;--p:21px}
+ #dail-solstice .rail{padding:11px var(--p);flex-direction:row;align-items:center;gap:6px;flex-wrap:wrap}
+ #dail-solstice .signature{padding:0;font-size:24px;gap:9px;align-self:center}
+ #dail-solstice .monogram{width:24px;height:23px}
+ #dail-solstice .monogram b{width:6px;height:6px}
+ #dail-solstice .places,#dail-solstice .pins,#dail-solstice .railend{display:none}
+ #dail-solstice .mobile{display:inline-flex}
+ #dail-solstice .rail .mobile{margin-left:auto}
+ #dail-solstice .railgap{display:none}
+ #dail-solstice .rail.open :is(.places,.railend){display:flex;flex:0 0 100%;padding:0}
+ #dail-solstice .hero h1{font-size:clamp(34px,6.6cqw,46px)}
+ #dail-solstice .toolbar{padding-top:12px}
+ #dail-solstice .hero{min-height:150px}
+}
+@container(max-width:520px){
+ #dail-solstice .shell{--p:16px}
+ #dail-solstice .date{display:none}
+ #dail-solstice .toolbar{gap:4px;justify-content:space-between}
+ #dail-solstice .toolbar .spacer{display:none}
+ #dail-solstice .toolbar .language{order:-1}
+ #dail-solstice .hero{min-height:152px;align-items:start;padding-top:23px}
+ #dail-solstice .hero h1,#dail-solstice[lang=en] .hero h1{font-size:clamp(30px,7.8cqw,38px)}
+ #dail-solstice .mountains{height:147px;bottom:-19px;width:75%}
+ #dail-solstice .composer{padding:0 13px 13px;border-radius:13px}
+ #dail-solstice .modes{gap:15px}
+ #dail-solstice .modes button{font-size:12px;gap:5px}
+ #dail-solstice .controls .primary{width:100%;margin-top:6px}
+ #dail-solstice .controls .spacer{display:none}
+ #dail-solstice .controls{gap:8px;justify-content:space-between}
+ #dail-solstice .listtitle h2{font-size:21px}
+ #dail-solstice .listtitle button{font-size:12px;gap:4px}
+ #dail-solstice .recent{margin-top:21px}
+ #dail-solstice .shell .entry{gap:10px;font-size:13px}
+ #dail-solstice .entry time{display:none}
+ #dail-solstice .entry :is(.glyph,[data-lucide]){margin-left:auto}
+ #dail-solstice .entry .sub{font-size:11px}
+ #dail-solstice .thumb{width:42px;height:37px}
+ #dail-solstice .more{padding-top:25px}
+ #dail-solstice textarea{min-height:66px}
+}
+@container(max-width:374px){
+ #dail-solstice .modes button :is(.glyph,[data-lucide]){display:none}
+ #dail-solstice .listtitle button :is(.glyph,[data-lucide]){display:none}
+ #dail-solstice .theme button{padding-inline:6px}
+ #dail-solstice .mountains{height:126px}
+}
+@media(pointer:coarse){#dail-solstice .shell .surface button,#dail-solstice .shell .rail button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){#dail-solstice button{transition:none}}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('dail-solstice'), q=s=>root.querySelector(s), shell=q('.shell'), sky=q('.mountains'), input=q('textarea');
+const state={dark:false,en:false,quick:false,view:'home',sample:-1,project:0,menu:false,color:0};
+const design={purple:'#c4a4ff',sun:'#ff9454'};
+const palettes=()=>[design.sun,'#61d5b9','#e8bf48'];
+const t=(ru,en)=>state.en?en:ru;
+const glyphs={house:'⌂','folder-open':'▤',database:'◫',settings:'⚙','circle-help':'?',sun:'☼',moon:'☾','arrow-up-right':'↗','arrow-right':'→','arrow-left':'←',paperclip:'＋',flask:'ϟ','book-open':'◫','chart-no-axes-combined':'⌁',x:'×',menu:'≡','list-tree':'☷','file-spreadsheet':'▦','panel-left':'◧','chevron-right':'›',zap:'ϟ',plus:'＋',check:'✓'};
+const ic=name=>globalThis.lucide?'<i data-lucide="'+name+'" aria-hidden="true"></i>':'<span class="glyph" aria-hidden="true">'+(glyphs[name]||'·')+'</span>';
+const btn=(a,label,c='',extra='')=>'<button type="button" class="cursor-interaction '+c+'" data-go="'+a+'" '+extra+'>'+label+'</button>';
+const pressed=b=>'aria-pressed="'+b+'"';
+const el=(tag,c,txt)=>'<'+tag+' class="'+c+'">'+txt+'</'+tag+'>';
+const make=()=>[
+ {label:t('Эффективность купонов','Coupon performance'),pin:t('Купоны','Coupons'),type:t('Качество данных','Data quality'),date:t('Сегодня','Today'),file:'coupons_demo.csv',ask:t('Где чаще погашают купоны — на кассе или онлайн?','Where are coupons redeemed more often, at checkout or online?'),result:t('В 4 записях указана касса, в 3 — онлайн. Если пропущенный канал тоже онлайн, получится ничья. Обе одинаковые записи учтены.','4 records show checkout and 3 show online. If the missing channel is online, the result is a tie. Both matching records were counted.')},
+ {label:t('Сегментация покупателей','Customer segments'),pin:t('RFM-анализ','RFM analysis'),type:t('Сравнение групп','Group comparison'),date:t('Вчера','Yesterday'),file:'customers_demo.csv',ask:t('Какой сегмент покупателей возвращается чаще?','Which customer segment returns most often?'),result:t('Для сравнения нужно выбрать период возврата. Можно начать с повторных покупок за 30 дней.','Choose a return window for the comparison. You could start with repeat purchases within 30 days.')},
+ {label:t('Динамика среднего чека','Average basket value'),pin:t('Средний чек','Basket value'),type:t('Подготовка данных','Data preparation'),date:t('22 декабря','Dec 22'),file:'orders_demo.csv',ask:t('Как изменился средний чек по неделям?','How did average basket value change by week?'),result:t('Уточни, учитывать ли возвраты при подсчёте среднего чека.','Decide whether average basket value should include refunds.')}
+];
+const rail=q('.rail');
+rail.insertAdjacentHTML('beforeend',btn('menu','','mobile'));
+rail.insertBefore(q('.mobile'),q('.places'));
+const colors=()=>{shell.style.setProperty('--lilac',design.purple);shell.style.setProperty('--pop',palettes()[state.color]);};
+function update(){
+ const a=state,p=make(),home=a.view==='home',v=a.view;
+ colors();shell.dataset.dark=String(a.dark);root.lang=t('ru','en');
+ q('.mobile').innerHTML=ic('menu')+t('Меню','Menu');q('.mobile').setAttribute('aria-expanded',String(a.menu));rail.classList.toggle('open',a.menu);
+ q('.places').innerHTML=[['home','house',t('Главная','Home')],['projects','folder-open',t('Проекты','Projects')],['files','database',t('Источники','Data sources')]].map(x=>btn(x[0],ic(x[1])+x[2],'',v===x[0]||v==='detail'&&x[0]==='projects'?'aria-current="page"':'')).join('');
+ q('.pins').innerHTML=el('div','minor',t('Закреплено','Pinned'))+p.slice(0,2).map((u,i)=>btn('project'+i,'<span class="pin" style="background:var('+(i?'--pop':'--lilac')+')"></span>'+u.pin)).join('');
+ q('.railend').innerHTML=btn('settings',ic('settings')+t('Настройки','Settings'))+btn('help',ic('circle-help')+t('Справка','Help'));
+ const date=new Date(),format=(opts)=>new Intl.DateTimeFormat(t('ru-RU','en-US'),{timeZone:'Europe/Moscow',...opts}).format(date);
+ let day=format({weekday:'long'});day=day.slice(0,1).toUpperCase()+day.slice(1);
+ q('.toolbar').innerHTML='<div class="date"><span class="day">'+day+'</span>'+format({day:'numeric',month:'long'})+'</div><div class="spacer"></div><div class="theme">'+btn('light',ic('sun')+t('Светлая','Light'),'',pressed(!a.dark))+btn('dark',ic('moon')+t('Тёмная','Dark'),'',pressed(a.dark))+'</div><div class="language">'+btn('ru','RU','',pressed(!a.en))+'<span>/</span>'+btn('en','EN','',pressed(a.en))+'</div>';
+ q('.landing').hidden=!home;q('.more').hidden=home;
+ const entries=num=>p.slice(0,num).map((u,i)=>btn('project'+i,'<canvas class="thumb" data-kind="'+i+'" aria-hidden="true"></canvas><span><span class="bold">'+u.label+'</span><span class="sub">'+u.type+' · '+t('Демо','Demo')+'</span></span><time>'+u.date+'</time>'+ic('arrow-up-right'),'entry')).join('');
+ const back=btn('home',ic('arrow-left')+t('На главную','Home'),'back');
+ if(home){
+  q('.hero h1').innerHTML=t('Что сегодня<br><em>исследуем?</em>','What shall we<br><em>explore today?</em>');
+  q('.modes').innerHTML=btn('research',ic('list-tree')+t('Исследование','Research'),'',pressed(!a.quick))+btn('quick',ic('zap')+t('Быстрый ответ','Quick answer'),'',pressed(a.quick));
+  input.placeholder=a.quick?t('Что ты хочешь узнать из файла?','What would you like to know about the file?'):t('Например, почему в декабре снизился средний чек?','For example, why did average basket value fall in December?');
+  input.setAttribute('aria-label',t('Вопрос к данным','Your question'));
+  q('.controls').innerHTML=(a.sample<0?btn('files',ic('paperclip')+t('Добавить данные','Add data'),'secondary')+btn('example',t('Взять пример','Try an example'),'sample'):btn('remove',ic('file-spreadsheet')+p[a.sample].file+ic('x'),'loaded','aria-label="'+t('Убрать пример','Remove sample')+'"'))+'<span class="spacer"></span>'+btn('submit',(a.quick?t('Получить ответ','Get answer'):t('Составить план','Build a plan'))+ic('arrow-right'),'primary');
+  q('.recent').innerHTML='<div class="listtitle"><h2>'+t('Недавние проекты','Recent projects')+'</h2>'+btn('projects',t('Все проекты','All projects')+ic('arrow-right'))+'</div>'+entries(2);
+ }else{
+  const h=title=>'<h2>'+title+'</h2>',copy=msg=>el('p','copy',msg),bar=msg=>el('div','bar',msg);
+  let html=back;
+  if(v==='projects')html+=h(t('Проекты','Projects'))+entries(3);
+  if(v==='files')html+=h(t('Добавить данные','Add data'))+copy(t('Для макета доступны три демонстрационных файла.','Three sample files are available in this preview.'))+p.map((u,j)=>btn('use'+j,ic('file-spreadsheet')+u.file+ic('plus'),'source')).join('');
+  if(v==='help')html+=h(t('Как начать','Getting started'))+copy(t('Выбери «Взять пример», чтобы открыть задачу о купонах. В режиме исследования можно посмотреть план, в быстром режиме — пример ответа.','Choose “Try an example” for a question about coupons. Research shows the plan, while Quick answer shows the result.'))+copy(t('Это макет. В нём нет подключения к модели и загрузки собственных данных.','This is a mockup. Model calls and personal file uploads are disabled.'))+btn('example',t('Взять пример','Try an example')+ic('arrow-right'),'primary');
+  if(v==='settings')html+=h(t('Оформление','Appearance'))+copy(t('Второй цвет к сиреневому','Pair lilac with'))+bar(palettes().map((c,i)=>btn('tone'+i,'<span class="swatch" style="background:'+c+'"></span>'+t(['Абрикос','Мята','Мёд'],['Apricot','Mint','Honey'])[i],'',pressed(a.color===i))).join(''))+btn('home',t('Посмотреть на главной','Preview on home')+ic('arrow-right'),'primary');
+  if(v==='detail'){
+   const u=p[a.project];html+=h(u.label)+el('span','sub',u.file+' · '+t('Пример','Example'))+copy(u.ask)+bar(btn('research',t('Исследование','Research'),'',pressed(!a.quick))+btn('quick',t('Быстрый ответ','Quick answer'),'',pressed(a.quick)));
+   html+=a.quick?copy(u.result):t(['Проверить структуру файла','Оценить качество данных','Подготовить данные',a.project===0?'Сравнить каналы погашения':a.project===1?'Сопоставить сегменты':'Сравнить средний чек по неделям','Сформулировать выводы'],['Inspect the file structure','Check data quality','Prepare the data',a.project===0?'Compare redemption channels':a.project===1?'Compare customer segments':'Compare weekly averages','Summarize findings']).map((item,i)=>el('div','step','<b>0'+(i+1)+'</b>'+item)).join('');
+  }
+  if(v==='custom')html+=h(t('Вопрос к данным','Your question'))+copy(t('В этом макете можно открыть готовый пример с купонами. Для анализа собственного вопроса потребуется подключить модель.','This mockup includes a coupon example. Answering a custom question requires a model.'))+btn('example',t('Взять пример','Try an example'),'primary');
+  q('.more').innerHTML=html;
+ }
+ if(globalThis.lucide)globalThis.lucide.createIcons({attrs:{width:16,height:16}});
+ paint();
+}
+function save(){
+ if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:{theme:state.dark?'dark':'light',accent:['apricot','mint','honey'][state.color]},privateContent:{dailStart:{dark:state.dark,en:state.en,quick:state.quick,color:state.color}}}).catch(()=>{});
+}
+function restore(s){
+ const val=s?.privateContent?.dailStart;
+ if(val&&[0,1,2].includes(val.color))Object.assign(state,{dark:!!val.dark,en:!!val.en,quick:!!val.quick,color:val.color});
+ update();
+}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-go]');if(!b)return;
+ const k=b.dataset.go,a=state;const old=a.sample>=0?make()[a.sample].ask:'';
+ a.menu=k==='menu'?!a.menu:false;
+ if(['home','projects','files','settings','help'].includes(k))a.view=k;
+ if(k==='light'||k==='dark')a.dark=k==='dark';
+ if(k==='en'||k==='ru'){a.en=k==='en';if(old&&old===input.value)input.value=make()[a.sample].ask}
+ if(k==='quick'||k==='research')a.quick=k==='quick';
+ if(k.startsWith('tone'))a.color=Number(k.at(-1));
+ if(k==='example'||k.startsWith('use')){
+  a.sample=k==='example'?0:+k.at(-1);
+  if(k==='example'||!input.value.trim()||old===input.value)input.value=make()[a.sample].ask;
+  a.view='home';
+ }
+ if(k==='remove'){a.sample=-1;if(old===input.value)input.value=''}
+ if(k.startsWith('project')&&k!=='projects'){a.project=+k.at(-1);a.view='detail'}
+ if(k==='submit'){
+  if(a.sample<0)a.view='files';
+  else if(old===input.value||!input.value.trim()){a.project=a.sample;a.view='detail'}
+  else a.view='custom';
+ }
+ update();save();
+ if(e.detail===0)([...root.querySelectorAll('button')].find(x=>x.dataset.go===k&&x.getClientRects().length)||q(a.view==='home'?'textarea':'.more button'))?.focus({preventScroll:true});
+});
+function ctxFor(c){
+ const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return null;
+ const d=Math.min(3,Math.max(2,window.devicePixelRatio||1));c.width=Math.round(w*d);c.height=Math.round(h*d);
+ const g=c.getContext('2d');g.scale(d,d);return {g,w,h};
+}
+function paint(){
+ const dark=state.dark,apricot=palettes()[state.color],lilac=design.purple;
+ for(const c of root.querySelectorAll('.thumb')){
+  const f=ctxFor(c);if(!f)continue;
+  const {g,w,h}=f,j=+c.dataset.kind;
+  g.fillStyle=[lilac,apricot,'#acceb8'][j];g.fillRect(0,0,w,h);
+  g.strokeStyle=['#532a8d','#712d1c','#1b5549'][j];g.lineWidth=.85;
+  for(let m=0;m<14;m++){
+   g.beginPath();
+   if(j===0)g.ellipse(w*.5,h*.5,h*(.18+.019*m),h*(.69-.018*m),.2+m*.135,0,Math.PI*2);
+   if(j===1){g.moveTo(-2,33-2.6*m);g.bezierCurveTo(22,51-2*m,26,-22+2.7*m,55,3+m*2.7)}
+   if(j===2)g.arc(w*.28,h*.7,2+m*2.4,0,Math.PI*2);
+   g.stroke();
+  }
+ }
+ const ctx=ctxFor(sky);if(!ctx)return;
+ const {g,w,h}=ctx;
+ let seed=145;
+ const rng=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+ const bg=dark?'#271f1c':'#f8f2e8',line=dark?'#cbadff':'#7144b3';
+ const small=root.clientWidth<521;
+ function curve(x,z,end=false){
+  const peak=(p,r)=>Math.exp(-((x-p)*(x-p))/(r*r));
+  if(end)return .62-.26*peak(.85,.13)-.14*peak(.39,.115)+.035*Math.sin(x*17);
+  return .69+z*.455-.34*peak(.52-.12*z,.12+.07*z)*(1-z*.25)-.32*peak(.91+.14*z,.155)-.15*peak(.15+z*.16,.10)-.16*peak(.82-.36*z,.16)*Math.sin(z*3.1)+.035*Math.sin(16*x+z*9)+.013*Math.cos(23*x-z*12);
+ }
+ function dot(x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()}
+ const cx=w*.699,cy=h*.347,r=Math.min(w*.116,h*.232);
+ const halog=g.createRadialGradient(cx,cy,1,cx,cy,r*1.68);
+ halog.addColorStop(0,apricot+(dark?'23':'32'));halog.addColorStop(1,apricot+'00');
+ g.fillStyle=halog;g.fillRect(0,0,w,h);
+ const star=(x,y,size,color)=>{
+  g.fillStyle=color;g.beginPath();g.moveTo(x-size,y);g.quadraticCurveTo(x,y,x,y-size*1.3);g.quadraticCurveTo(x,y,x+size,y);g.quadraticCurveTo(x,y,x,y+size*1.3);g.quadraticCurveTo(x,y,x-size,y);g.fill();
+ };
+ for(let i=0;i<(dark?84:36);i++){
+  const x=.14+rng()*.86,y=.05+rng()*.56;
+  g.globalAlpha=.16+rng()*.62;dot(w*x,y*h,rng()*.78+.23,dark?'#ffeaca':line);
+ }
+ g.globalAlpha=1;
+ g.strokeStyle=dark?'#e7caf65a':'#9173b65c';g.lineWidth=.75;
+ g.beginPath();g.ellipse(cx,cy,r*1.19,r*1.19,0,0,Math.PI*2);g.stroke();
+ g.beginPath();g.ellipse(cx-w*.039,cy+h*.055,r*2.85,r*.7,-.31,0,Math.PI*2);g.stroke();
+ const disc=g.createLinearGradient(cx,cy-r,cx,cy+r);
+ disc.addColorStop(0,dark?'#ffdda5':apricot);disc.addColorStop(1,dark?apricot:'#ffc785');
+ dot(cx,cy,r,disc);
+ g.save();g.beginPath();g.arc(cx,cy,r,0,Math.PI*2);g.clip();
+ for(let i=0;i<r*r*1.4;i++){
+  g.fillStyle=rng()>.5?'#fff5ce60':'#6626111d';g.fillRect(cx+(rng()*2-1)*r,cy+(rng()*2-1)*r,.75,.75)
+ }
+ g.restore();
+ if(dark){
+  g.save();g.beginPath();g.arc(cx,cy,r+.35,0,Math.PI*2);g.clip();
+  dot(cx-r*.38,cy-r*.22,r*.91,bg);g.restore();
+ }
+ star(.29*w,.31*h,4,line);star(.49*w,.158*h,5,dark?'#ffe4be':line);star(w*.892,h*.23,6,apricot);star(.802*w,.09*h,2.4,line);
+ function path(z,end=false){
+  g.beginPath();for(let x=0;x<=w+2;x+=2)g.lineTo(x,curve(x/w,z,end)*h);
+ }
+ path(0,true);g.lineTo(w,h);g.lineTo(0,h);g.closePath();g.fillStyle=dark?'#49335a':'#dbc6fb';g.fill();
+ for(let j=0;j<w*1.85;j++){
+  const x=rng(),y=curve(x,0,true);g.fillStyle=dark?'#c198fe75':'#8761bf80';g.fillRect(w*x,h*(y+rng()*.16),.95,.95)
+ }
+ const top=g.createLinearGradient(0,.27*h,0,h);top.addColorStop(0,dark?'#44305f':'#ebdeff');top.addColorStop(.58,dark?'#302342':'#d0b3f7');top.addColorStop(1,dark?'#2a1e2d':'#ac84e1');
+ path(0);g.lineTo(w,h);g.lineTo(0,h);g.closePath();g.fillStyle=top;g.fill();
+ for(let j=0;j<52;j++){
+  const z=j/51;
+  path(z);g.lineWidth=j===0?1.15:.73;g.strokeStyle=dark?lilac+'c8':'#693dada8';g.stroke();
+ }
+ for(let x=0;x<w+10;x+=8.7){
+  g.beginPath();
+  for(let j=0;j<62;j++){
+   const z=j/61;const a=x/w+(x/w-.57)*z*.53-.049*z;g.lineTo(a*w,curve(a,z)*h);
+  }
+  g.lineWidth=.48;g.strokeStyle=dark?'#cdadff80':'#643f9f80';g.stroke()
+ }
+ const range=g.createLinearGradient(0,h*.66,0,h);
+ range.addColorStop(0,dark?'#8060a5':'#b495fc');range.addColorStop(1,dark?'#36204a':'#784bbb');
+ g.beginPath();
+ const front=x=>.855+.081*Math.sin((x-.48)*9)+.053*Math.cos(x*13)-.18*Math.exp(-Math.pow((x-.986)/.17,2));
+ for(let x=0;x<=w+1;x++)g.lineTo(x,h*front(x/w));
+ g.lineTo(w,h);g.lineTo(0,h);g.closePath();g.fillStyle=range;g.fill();
+ for(let i=0;i<29;i++){
+  g.beginPath();for(let x=0;x<=w+2;x+=2)g.lineTo(x,h*(front(x/w+.003*i)+i*.012));
+  g.strokeStyle=dark?'#e7d0ff8c':'#48217d88';g.lineWidth=.8;g.stroke();
+ }
+ for(let i=0;i<4;i++){
+  const x=[.208,.514,.764,.924][i],y=curve(x,0);
+  const dy=h*[.12,.1,.16,.085][i];g.beginPath();g.setLineDash([2,3]);g.moveTo(x*w,y*h+2);g.lineTo(x*w,y*h-dy);g.lineWidth=.85;g.strokeStyle=line;g.stroke();g.setLineDash([]);
+  dot(x*w,y*h,2.3,dark?'#ebd3ff':'#7641b4');dot(x*w,y*h-dy,3.8,bg);dot(x*w,y*h-dy,2.6,i%2?apricot:line);
+ }
+ g.globalCompositeOperation='destination-in';
+ const fade=g.createLinearGradient(0,0,w,0);fade.addColorStop(0,'#0000');fade.addColorStop(small ? .25 : .12,'#0001');fade.addColorStop(small ? .49 : .38,'#000');g.fillStyle=fade;g.fillRect(0,0,w,h);
+ const bottom=g.createLinearGradient(0,h-40,0,h);bottom.addColorStop(0,'#000');bottom.addColorStop(1,'#0000');g.fillStyle=bottom;g.fillRect(0,0,w,h);
+ g.globalCompositeOperation='source-over';
+}
+restore(window.openai?.widgetState);
+window.addEventListener('openai:set_globals',e=>restore(e.detail?.globals?.widgetState));
+new ResizeObserver(()=>paint()).observe(sky);
+if(globalThis.Tweak){
+ const tw=new globalThis.Tweak({container:shell,onChange:()=>{colors();paint()}});
+ tw.addColorPicker(design,'purple',{label:'Сиреневый',reference:'--lilac'});
+ tw.addColorPicker(design,'sun',{label:'Второй акцент',reference:'--pop'});
+}
+})();
+</script>

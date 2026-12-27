@@ -1,0 +1,59 @@
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import csv from './data/coupons_demo.csv?raw'
+import { initial, reducerFor, restore, storageKey } from './core/state.ts'
+import { translate } from './core/demo.ts'
+import { Context, Toolbar, type Overlay } from './ui.tsx'
+import { Navigation } from './Navigation.tsx'
+import { Home, OtherPage } from './Home.tsx'
+import { Study } from './Study.tsx'
+import { Dialog } from './Dialog.tsx'
+import './design.css'
+import './study.css'
+
+const root = document.getElementById('dail-solstice')!
+const reducer = reducerFor(csv)
+function loadState(){
+  try {return {state:restore(localStorage.getItem(storageKey)),error:false}}
+  catch {return {state:initial,error:true}}
+}
+const loaded=loadState()
+
+function App(){
+  const [state,send]=useReducer(reducer,loaded.state)
+  const [overlay,show]=useState<Overlay|null>(null)
+  const [storageError,setStorageError]=useState(loaded.error)
+  const main=useRef<HTMLElement>(null)
+  const t=translate(state.lang)
+
+  useLayoutEffect(()=>{
+    document.documentElement.lang=root.lang=state.lang
+    document.title=t('DAIL · Исследование данных','DAIL · Data research')
+  },[state.lang])
+
+  useEffect(()=>{
+    if(loaded.error)return
+    try { localStorage.setItem(storageKey,JSON.stringify(state)); setStorageError(false) }
+    catch { setStorageError(true) }
+  },[state])
+
+  useLayoutEffect(()=>{
+    window.scrollTo(0,0)
+    main.current?.focus({preventScroll:true})
+  },[state.page,state.project?.selected,state.page==='study' && state.mode])
+
+  return <Context.Provider value={{state,send,show}}>
+    <div className="shell" data-dark={state.dark}>
+      <Navigation/>
+      <main className="surface" ref={main} tabIndex={-1}>
+        <Toolbar/>
+        {storageError && <div role="alert" className="storage-warning">
+          {t('Локальное сохранение недоступно. Прогресс останется только до закрытия страницы.', 'Local storage unavailable. Progress lasts only until you leave the page.')}
+        </div>}
+        {state.page==='home'?<Home/> : state.page==='study'?<Study/>:<OtherPage/>}
+      </main>
+      {overlay && <Dialog overlay={overlay}/>}
+    </div>
+  </Context.Provider>
+}
+createRoot(root).render(<App/>)
