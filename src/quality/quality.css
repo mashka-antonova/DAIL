@@ -64,6 +64,37 @@
     flex: 1;
     accent-color: var(--violet);
   }
+  .dq-recheck {
+    display: grid;
+    gap: 10px;
+    font-size: 14px;
+    padding: 16px;
+    background: var(--cardx);
+    border: 1px solid var(--hair);
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dq-recheck form {
+    border-top: 1px solid var(--hair);
+    padding-top: 12px;
+  }
+  .dq-recheck .dq-tools {
+    justify-content: space-between;
+  }
+  .dq-recheck summary {
+    cursor: pointer;
+    padding-block: 6px;
+    color: var(--violet);
+    font-size: 13px;
+  }
+  .dq-recheck textarea {
+    min-height: 60px;
+    width: 100%;
+  }
+  .dq-recheck li {
+    margin: 6px 0 0 18px;
+  }
   .dq-tabs {
     border-bottom: 1px solid var(--hair);
     gap: 0 20px;

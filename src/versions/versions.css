@@ -1,0 +1,89 @@
+#dail-solstice .library {
+  .version-tools {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 10px;
+    border-block: 1px solid var(--hair);
+  }
+  .vt-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+  }
+  .vt-line a {
+    text-decoration: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .vt-line a:hover,
+  .vt-history summary:hover {
+    color: var(--violet);
+    text-decoration: underline;
+  }
+  .vt-line .vt-save {
+    margin-left: auto;
+  }
+  .vt-history ol {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0 0;
+  }
+  .vt-history li {
+    display: grid;
+    grid-template-columns: 90px minmax(0, 1fr) auto;
+    font-size: 14px;
+    align-items: baseline;
+    gap: 12px;
+    padding: 13px 0;
+    border-top: 1px solid var(--hair);
+  }
+  .vt-history strong {
+    color: var(--violet);
+    font-size: 13px;
+  }
+  .vt-history summary {
+    cursor: pointer;
+  }
+  .vt-history p,
+  .vt-history time,
+  .vt-history small {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .vt-history time,
+  .vt-history details p {
+    display: block;
+    margin-top: 6px;
+  }
+  .vt-history code {
+    white-space: pre-wrap;
+    color: var(--ink);
+  }
+  .vt-export {
+    padding: 6px 0 10px;
+  }
+  .vt-export .vt-line {
+    align-items: end;
+  }
+  .vt-export .caption {
+    margin-top: 12px;
+    line-height: 1.55;
+  }
+  @container (max-width:750px) {
+    .vt-line {
+      gap: 12px 16px;
+    }
+    .vt-line .vt-save {
+      margin-left: 0;
+    }
+    .vt-history li {
+      grid-template-columns: 66px minmax(0, 1fr);
+    }
+    .vt-history li :is(button, strong) {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+}

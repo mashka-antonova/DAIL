@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { quality, qualitySample } from './quality.mjs'
+import { versions } from './versions.mjs'
 
 const folder = fileURLToPath(new URL('../.checks/projects/', import.meta.url))
 await mkdir(folder, { recursive: true })
@@ -61,7 +62,11 @@ async function stop() {
 const browser = await chromium.launch({ channel: process.env.DAIL_BROWSER || 'chrome', headless: true })
 const errors = []
 async function open() {
-  const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, acceptDownloads: true })
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 768 },
+    acceptDownloads: true,
+  })
+  const page = await context.newPage()
   page.setDefaultTimeout(7500)
   page.on('pageerror', (err) => errors.push(err.message))
   page.on('request', (req) => {
@@ -214,7 +219,7 @@ try {
   await click(/Январь 2026.csv/)
   await page.locator('.data-view table').waitFor()
   await shot('table-mobile')
-  await page.close()
+  await page.context().close()
   await stop()
   await start()
   page = await open()
@@ -276,6 +281,7 @@ try {
   await click('Отмена')
   await page.locator('.landing').waitFor()
   await qualitySample(page, shot)
+  await versions(page, shot, sample)
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')

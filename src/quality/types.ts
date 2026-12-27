@@ -133,6 +133,8 @@ export type Decision = {
 }
 export type Summary = {
   id: string
+  versionId: number
+  sourceRunId: string | null
   time: string
   state: 'queued' | 'running' | 'done' | 'cancelled' | 'error'
   progress: number
@@ -150,6 +152,16 @@ export type Run = Summary & {
   matches: Match[]
   rules: { id: string; count: number; checked: number; enabled: boolean }[]
   decisions: Decision[]
+  recheck?: {
+    id: string
+    versionId: number
+    time: string
+    cleared: Finding[]
+    unverified: (Finding & { why: 'methodChanged' | 'notChecked' | 'lessData'; checked?: number })[]
+    decisions: Decision[]
+    introduced: number
+    persistent: number
+  }
   missing: {
     total: number
     emptyRows: number

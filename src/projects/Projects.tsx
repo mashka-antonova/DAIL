@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Artwork } from '../Artwork.tsx'
 import { Icon, useDail } from '../ui.tsx'
 import {
-  apiRoot,
   bytes,
+  describe,
   get,
   number,
   pageSize,
@@ -23,6 +23,9 @@ import { navigate, useResource } from './library.ts'
 import { Back, Grid, Loading, Notice, ProjectForm } from './shared.tsx'
 import { ImportCsv } from './ImportCsv.tsx'
 import { Quality } from '../quality/Quality.tsx'
+import { Preparation } from '../versions/Preparation.tsx'
+import { Compare } from '../versions/Compare.tsx'
+import { VersionTools } from '../versions/VersionTools.tsx'
 
 export function NewProjectLink() {
   const { t } = useDail()
@@ -183,6 +186,18 @@ function SummaryView({ project }: { project: Overview }) {
 
 function History({ project }: { project: Overview }) {
   const { state, t } = useDail()
+  const action: Record<EventItem['kind'], string> = {
+    create: t('Проект создан', 'Project created'),
+    import: t('Загрузка', 'Import'),
+    propose: t('Составлен план изменений', 'Changes proposed'),
+    preview: t('Предпросмотр', 'Preview'),
+    apply: t('Применены изменения', 'Changes applied'),
+    rollback: t('Возврат к версии', 'Version restored'),
+    activate: t('Выбрана версия', 'Version selected'),
+    cancel: t('Возврат к редактированию', 'Returned to editing'),
+    reject: t('Изменения отклонены', 'Changes rejected'),
+    error: t('Действие не выполнено', 'Action failed'),
+  }
   const { lang } = state
   const [filter, setFilter] = useState('')
   const [offset, setOffset] = useState(0)
@@ -197,7 +212,7 @@ function History({ project }: { project: Overview }) {
   return (
     <section className="history-list">
       <div className="grid-heading">
-        <h2>{t('История загрузок', 'Upload history')}</h2>
+        <h2>{t('История загрузок и изменений', 'Import and change history')}</h2>
         {project.datasets.length > 1 && (
           <select
             aria-label={t('История по таблице', 'History by table')}
@@ -231,10 +246,21 @@ function History({ project }: { project: Overview }) {
                   <span>
                     {dataset ? (
                       <>
-                        <b>{dataset.name}</b> · {dataset.version}
+                        <b>{dataset.name}</b> ·{' '}
+                        {e.outputVersion && e.inputVersion ? 'V' + e.inputVersion + ' → ' : ''}
+                        {e.version}
                         <small>
-                          {dataset.encoding.toUpperCase()} · {separator(dataset.delimiter, t)} ·{' '}
-                          {number(dataset.rows, lang)} × {dataset.columns.length}
+                          {action[e.kind]} ·{' '}
+                          {e.kind === 'import' ? (
+                            <>
+                              {dataset.encoding.toUpperCase()} · {separator(dataset.delimiter, t)} ·{' '}
+                              {number(dataset.rows, lang)} × {dataset.columns.length}
+                            </>
+                          ) : e.status === 'ok' ? (
+                            number(e.durationMs, lang) + ' ' + t('мс', 'ms')
+                          ) : (
+                            describe({ code: e.status }, t)
+                          )}
                         </small>
                       </>
                     ) : (
@@ -275,14 +301,29 @@ function History({ project }: { project: Overview }) {
   )
 }
 
-function TableView({ project, data }: { project: Overview; data: Dataset }) {
+function TableView({
+  project,
+  data,
+  reload,
+}: {
+  project: Overview
+  data: Dataset
+  reload: () => void
+}) {
   const { state, t } = useDail()
   const { lang } = state
   const [page, setPage] = useState(1)
   const [input, setInput] = useState('1')
   const count = Math.max(1, Math.ceil(data.rows / pageSize))
   const path = recordPath(project.id, data.id)
-  const key = path + '/versions/1/rows?offset=' + (page - 1) * pageSize + '&limit=' + pageSize
+  const key =
+    path +
+    '/versions/' +
+    data.versionId +
+    '/rows?offset=' +
+    (page - 1) * pageSize +
+    '&limit=' +
+    pageSize
   const { value, error, refresh } = useResource<DataPage>(key, (signal) => get(key, signal))
   const go = (n: number) => {
     const target = Math.min(count, Math.max(1, Math.trunc(n) || 1))
@@ -297,7 +338,11 @@ function TableView({ project, data }: { project: Overview; data: Dataset }) {
       <div className="project-head">
         <div>
           <p className="minor">
-            {t('Исходные данные', 'Original data')} · {data.version}
+            {data.parentId
+              ? t('Рабочая версия', 'Working version')
+              : t('Исходные данные', 'Original data')}{' '}
+            · {data.version}
+            {data.parentId ? ' ← V' + data.parentId : ''}
           </p>
           <h1>{data.name}</h1>
         </div>
@@ -307,9 +352,12 @@ function TableView({ project, data }: { project: Overview; data: Dataset }) {
         >
           {t('Качество данных', 'Data quality')} <Icon>→</Icon>
         </button>
-        <a className="download" href={apiRoot + path + '/original'} download={data.name}>
-          {t('Скачать оригинал', 'Download original')} <Icon>↓</Icon>
-        </a>
+        <button
+          className="outline"
+          onClick={() => navigate('project/' + project.id + '/' + data.id + '/prepare')}
+        >
+          {t('Подготовка', 'Preparation')} <Icon>→</Icon>
+        </button>
       </div>
       <div className="file-stats">
         <b>
@@ -319,6 +367,7 @@ function TableView({ project, data }: { project: Overview; data: Dataset }) {
           {t('Полей', 'Fields')} · {data.columns.length}
         </b>
         <span>
+          {data.parentId ? t('Исходный CSV · ', 'Source CSV · ') : ''}
           {data.encoding.toUpperCase()} · {separator(data.delimiter, t)} · {bytes(data.bytes, lang)}
         </span>
       </div>
@@ -337,6 +386,7 @@ function TableView({ project, data }: { project: Overview; data: Dataset }) {
           </select>
         </label>
       )}
+      <VersionTools project={project} data={data} reload={reload} />
       <div className="paper data-view">
         {error ? (
           <Notice error={error} retry={refresh} />
@@ -420,8 +470,12 @@ function Project({ id, table }: { id: string; table?: string }) {
     )
   if (!value) return <Loading />
   const data = value.datasets.find((d) => d.id === table)
-  if (data && library.path.split('/')[3] === 'quality') return <Quality data={data} project={value} />
-  if (data) return <TableView key={data.id} project={value} data={data} />
+  const [, , , section, runId] = library.path.split('/')
+  if (data && section === 'quality') return <Quality data={data} project={value} />
+  if (data && section === 'prepare') return <Preparation data={data} project={value} runId={runId} />
+  if (data && section === 'compare') return <Compare data={data} project={value} />
+  if (data)
+    return <TableView key={data.id + '-' + data.epoch} project={value} data={data} reload={refresh} />
   return <SummaryView project={value} />
 }
 

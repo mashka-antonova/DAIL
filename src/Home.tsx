@@ -176,8 +176,8 @@ export function OtherPage() {
           {live && (
             <p className="copy">
               {t(
-                'Выбери «Добавить данные» или «Новый проект». Проверь первые записи и сохрани CSV. В таблице открой «Качество данных» → «Запустить аудит». Чтобы вернуться к результатам или скачать оригинал, открой таблицу в разделе «Проекты». План исследования и быстрый ответ пока работают на примере купонов.',
-                'Choose Add data or New project. Review the first records and save the CSV. In your table, choose Data quality → Run audit. Reopen the table in Projects to see previous results or download the original. Research plans and quick answers currently use the coupon demo.',
+                'Выбери «Добавить данные» или «Новый проект». Проверь первые записи и сохрани CSV. В таблице открой «Качество данных» → «Запустить аудит». В разделе «Подготовка» выбери действия, посмотри изменения и сохрани новую версию. Её можно сравнить с исходной и скачать как CSV. План исследования и быстрый ответ пока работают на примере купонов.',
+                'Choose Add data or New project. Review the first records and save the CSV. In your table, choose Data quality → Run audit. In Preparation, select actions, preview changes and save a new version. You can compare it with the original and export it as a CSV. Research plans and quick answers currently use the coupon demo.',
               )}
             </p>
           )}

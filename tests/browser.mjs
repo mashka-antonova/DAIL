@@ -7,7 +7,12 @@ const folder = new URL('../.checks/', import.meta.url)
 const url = new URL('../dist/index.html', import.meta.url).href
 await mkdir(folder, { recursive: true })
 const file = (name) => fileURLToPath(new URL(name, folder))
-const browser = await chromium.launch({ channel: process.env.DAIL_BROWSER || 'chrome', headless: true })
+const browser = await chromium.launch({
+  channel: process.env.DAIL_BROWSER || 'chrome',
+  headless: true,
+  // Keep the mock and app on the same rasterizer for byte-for-byte canvas comparisons.
+  args: ['--disable-accelerated-2d-canvas'],
+})
 const errors = []
 async function open(width = 1366, height = 768) {
   const page = await browser.newPage({
@@ -177,10 +182,8 @@ async function homeChecks() {
         'canvas matches:',
         ref.painting === live.painting,
       )
-      if (width >= 1024) {
-        assert.deepEqual(diff, [])
-        assert.ok(ref.painting === live.painting, 'Landscape differs from approved HTML')
-      }
+      if (width >= 1024) assert.deepEqual(diff, [])
+      assert.ok(ref.painting === live.painting, 'Landscape differs from approved HTML')
       assert.equal(await page.locator('.entry').count(), 1)
     }
   }

@@ -18,19 +18,40 @@ export type Metadata = Settings & {
   name: string
   columns: string[]
   rows: number
-  version: 'V1'
+  version: string
   bytes: number
   sha256: string
   singleColumn: boolean
   quote: string
 }
 export type Preview = Metadata & { sample: string[][] }
-export type Dataset = Metadata & { createdAt: string }
+export type Dataset = Metadata & {
+  createdAt: string
+  versionId: number
+  activeVersionId: number
+  epoch: number
+  parentId: number | null
+  sourceRunId: string | null
+}
 export type Overview = Omit<Summary, 'tableCount'> & { datasets: Dataset[] }
 export type EventItem = {
   id: number
   time: string
-  kind: 'import' | 'create'
+  kind:
+    | 'import'
+    | 'create'
+    | 'propose'
+    | 'preview'
+    | 'apply'
+    | 'cancel'
+    | 'activate'
+    | 'rollback'
+    | 'reject'
+    | 'error'
+  version: string | null
+  inputVersion: number | null
+  outputVersion: number | null
+  status: string
   datasetId: string | null
   durationMs: number
 }
@@ -113,6 +134,24 @@ export const separator = (symbol: string, t: T) =>
       : t('Табуляция', 'Tab')
 export function describe(error: Issue, t: T) {
   const answers: Record<string, string> = {
+    version_changed: t(
+      'В другой вкладке сменилась версия. Обнови страницу и проверь выбранную версию.',
+      'The version changed in another tab. Refresh and check your selection.',
+    ),
+    preview_stale: t(
+      'Предпросмотр уже закрыт или версия изменилась. Обнови страницу и создай новый предпросмотр.',
+      'The preview is closed or the version changed. Refresh and create a new preview.',
+    ),
+    preview_expired: t(
+      'Прошло 30 минут. Проверь изменения ещё раз.',
+      'The 30-minute preview expired. Preview the changes again.',
+    ),
+    no_changes: t('Изменений нет. Новая версия не нужна.', 'No changes. No new version needed.'),
+    export_encoding: t(
+      'В таблице есть символы, которых нет в Windows-1251. Выбери UTF-8.',
+      'Some characters cannot be saved in Windows-1251. Choose UTF-8.',
+    ),
+    not_found: t('Данные недоступны. Открой таблицу заново.', 'Data unavailable. Reopen the table.'),
     audit_key: t(
       'Выбери хотя бы один столбец ключа в настройках совпадений.',
       'Choose at least one key column.',
@@ -189,12 +228,16 @@ export function describe(error: Issue, t: T) {
     ),
     empty: t('Файл пуст или отсутствует строка заголовков.', 'File is empty or missing a header row.'),
     empty_header: t(
-      `Столбец № ${error.column} без названия. Заполни заголовок.`,
-      `Column ${error.column} needs a name.`,
+      error.column ? `Столбец № ${error.column} без названия. Заполни заголовок.` : 'Пустой заголовок.',
+      error.column ? `Column ${error.column} needs a name.` : 'Empty header.',
     ),
     duplicate_header: t(
-      `Название столбца № ${error.column} повторяется. Задай разные названия.`,
-      `Duplicate name in column ${error.column}. Use unique names.`,
+      error.column
+        ? `Название столбца № ${error.column} повторяется. Задай разные названия.`
+        : 'Повторяющийся заголовок.',
+      error.column
+        ? `Duplicate name in column ${error.column}. Use unique names.`
+        : 'Duplicate header.',
     ),
     one_column: t('Подтверди, что в файле один столбец.', 'Confirm that the file has one column.'),
     project_name: t('Введи название проекта.', 'Enter a project name.'),

@@ -67,7 +67,7 @@ function Source({ data }: Pick<PanelProps, 'data'>) {
       {[
         data.name,
         data.version,
-        bytes(data.bytes, state.lang),
+        (data.parentId ? t('Исходный CSV · ', 'Source CSV · ') : '') + bytes(data.bytes, state.lang),
         data.encoding.toUpperCase(),
         separator(data.delimiter, t),
         n(data.rows) + ' × ' + n(data.columns.length),

@@ -71,7 +71,15 @@ function Editor({ base, run, onClose }: Props) {
   const key = path + body + attempt
   const valid = picked.length > 0 && !invalid
   const file = valid && preview?.key === key ? preview : undefined
-  const filename = 'DAIL-quality-v1-run-' + run.id.slice(0, 8) + '.' + lang + '.' + format
+  const filename =
+    'DAIL-quality-' +
+    run.data.version.toLowerCase() +
+    '-run-' +
+    run.id.slice(0, 8) +
+    '.' +
+    lang +
+    '.' +
+    format
   const output = format === 'html' ? 'HTML' : 'Markdown'
   useEffect(() => {
     setPreview(undefined)

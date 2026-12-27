@@ -14,18 +14,24 @@ import { navigate, useResource } from '../projects/library.ts'
 import { Back, Loading, Notice } from '../projects/shared.tsx'
 import type { PanelProps, Tab, Run, Summary, SettingsData, Rule } from './types.ts'
 import { label } from './words.ts'
-import { Evidence, Issues, type Focus } from './Evidence.tsx'
+import { Evidence, Issues, Recheck, type Focus } from './Evidence.tsx'
 import { Panels, Settings } from './Panels.tsx'
 import { Report } from './Report.tsx'
 import './quality.css'
 
 const tabs: Tab[] = ['overview', 'columns', 'missing', 'duplicates', 'formats', 'anomalies', 'rules']
-type History = { runs: Summary[]; revision: number; settings: SettingsData }
+type SourceRun = Pick<Summary, 'id' | 'versionId' | 'time' | 'algorithm'> & { settings: SettingsData }
+type History = {
+  runs: Summary[]
+  revision: number
+  settings: SettingsData
+  sourceRun: SourceRun | null
+}
 type Mode = 'results' | 'plan' | 'history' | 'report'
 const active = (r: Summary) => r.state === 'queued' || r.state === 'running'
 export function Quality({ project, data }: { project: Overview; data: Dataset }) {
   const { t } = useDail()
-  const base = recordPath(project.id, data.id) + '/versions/1/audits'
+  const base = recordPath(project.id, data.id) + '/versions/' + data.versionId + '/audits'
   const { value, error, refresh } = useResource<History>(base, (s) => get(base, s))
   return (
     <div className="dq">
@@ -35,7 +41,7 @@ export function Quality({ project, data }: { project: Overview; data: Dataset })
       {error ? (
         <Notice error={error} retry={refresh} />
       ) : value ? (
-        <Workspace base={base} data={data} initial={value} />
+        <Workspace key={base} base={base} data={data} initial={value} projectId={project.id} />
       ) : (
         <Loading />
       )}
@@ -43,7 +49,17 @@ export function Quality({ project, data }: { project: Overview; data: Dataset })
   )
 }
 
-function Workspace({ base, data, initial }: { base: string; data: Dataset; initial: History }) {
+function Workspace({
+  base,
+  data,
+  initial,
+  projectId,
+}: {
+  base: string
+  data: Dataset
+  initial: History
+  projectId: string
+}) {
   const { t, state } = useDail()
   const [history, setHistory] = useState(initial)
   const [settings, change] = useState(initial.settings)
@@ -64,6 +80,8 @@ function Workspace({ base, data, initial }: { base: string; data: Dataset; initi
   const current = history.runs.find(active)
   const busy = !!current || saving || !!selected
   const changed = JSON.stringify(settings) !== JSON.stringify(history.settings)
+  const source = history.sourceRun
+  const samePlan = source && JSON.stringify(source.settings) === JSON.stringify(settings)
   const unsynced = run && JSON.stringify(run.settings) !== JSON.stringify(settings)
   const reset = () => {
     setError(undefined)
@@ -134,16 +152,20 @@ function Workspace({ base, data, initial }: { base: string; data: Dataset; initi
       c.abort()
     }
   }, [current, selected, base, poll, stalled])
-  async function submit(launch: boolean) {
+  async function submit(launch: boolean, previous?: SourceRun) {
     if (busy || draft) return
     reset()
     setSaving(true)
     try {
       const reply = await post<{ id: string; revision: number; settings: SettingsData }>(
         launch ? base : base + '/plan',
-        { settings, revision: history.revision },
+        {
+          settings: previous?.settings ?? settings,
+          revision: history.revision,
+          sourceRunId: previous?.id,
+        },
       )
-      change((draft) => (draft === settings ? reply.settings : draft))
+      change((draft) => (draft === settings && !(previous && changed) ? reply.settings : draft))
       setHistory((h) => ({ ...h, settings: reply.settings, revision: reply.revision }))
       if (launch) {
         watch(reply.id)
@@ -166,7 +188,7 @@ function Workspace({ base, data, initial }: { base: string; data: Dataset; initi
       setError(problem(e))
     }
   }
-  const start = () => void submit(true)
+  const start = () => void submit(true, samePlan && source ? source : undefined)
   const props: PanelProps = {
     base,
     data,
@@ -192,7 +214,9 @@ function Workspace({ base, data, initial }: { base: string; data: Dataset; initi
         ? t('Идёт проверка…', 'Checking…')
         : run
           ? t('Повторить аудит', 'Run audit again')
-          : t('Запустить аудит', 'Run audit')}{' '}
+          : samePlan
+            ? t('Проверить по прежним правилам', 'Recheck with previous rules')
+            : t('Запустить аудит', 'Run audit')}{' '}
       →
     </button>
   )
@@ -234,6 +258,17 @@ function Workspace({ base, data, initial }: { base: string; data: Dataset; initi
                 {run && (
                   <button className="outline" onClick={() => enter('report')}>
                     {t('Отчёт', 'Report')} ↗
+                  </button>
+                )}
+                {run && data.activeVersionId === data.versionId && (
+                  <button
+                    className="outline"
+                    disabled={busy || !!loading || !!draft}
+                    onClick={() =>
+                      navigate('project/' + projectId + '/' + data.id + '/prepare/' + run.id)
+                    }
+                  >
+                    {t('Подготовка', 'Prepare')}
                   </button>
                 )}
               </>
@@ -340,6 +375,23 @@ function Workspace({ base, data, initial }: { base: string; data: Dataset; initi
         </section>
       )}
       <div className="dq-main" hidden={mode !== 'results'}>
+        {source && (!run?.recheck || !samePlan) && !busy && !loading && (
+          <div className="dq-line">
+            <span>
+              {t('Аудит исходной версии', 'Source audit')} · V{source.versionId} ·{' '}
+              {when(source.time, language)} · {source.id.slice(0, 8)}.{' '}
+              {t(
+                'Для подтверждения исправлений нужны те же правила.',
+                'Use the same rules to verify fixes.',
+              )}
+            </span>
+            {(run || !samePlan) && (
+              <button className="link" disabled={!!draft} onClick={() => void submit(true, source)}>
+                {t('Проверить по прежним правилам', 'Recheck with previous rules')}
+              </button>
+            )}
+          </div>
+        )}
         {history.runs[0] && !busy && ['cancelled', 'error'].includes(history.runs[0].state) && (
           <div className="dq-line">
             {history.runs[0].state === 'cancelled'
@@ -388,6 +440,15 @@ function Workspace({ base, data, initial }: { base: string; data: Dataset; initi
         ) : (
           <>
             {run?.settings.question && <p className="dq-goal">{run.settings.question}</p>}
+            {run?.recheck && tab === 'overview' && (
+              <Recheck
+                key={run.id}
+                run={run}
+                base={base}
+                busy={busy}
+                update={(r) => setRun((prev) => (prev?.id === r.id ? r : prev))}
+              />
+            )}
             <Panels {...props} />
             {run && tab === 'overview' && <Issues run={run} open={props.finding} />}
           </>
