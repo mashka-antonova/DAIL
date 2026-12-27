@@ -14,9 +14,10 @@ export async function assistant(page, shot) {
   // Keep the real test server in manual mode even when this test clicks Enable.
   const settings = /\/api\/v1\/assistant$/
   let enabled = false
+  let probe = null
   await page.route(settings, (route) => {
     if (route.request().method() === 'POST') enabled = route.request().postDataJSON().enabled
-    return route.fulfill({ json: { enabled, busy: false, probe: null } })
+    return route.fulfill({ json: { enabled, busy: false, probe } })
   })
   const button = (name, where = page) =>
     where.getByRole('button', { name, exact: typeof name === 'string' }).first()
@@ -136,8 +137,29 @@ export async function assistant(page, shot) {
   assert.deepEqual(Object.keys(demo).sort(), ['columns', 'question'])
   await shot('codex-check')
   await click('Отмена', page.locator('.ai-check'))
+  // Replay the pre-fix diagnostic without contacting the account or sending a prompt.
+  probe = 'previous-check'
+  const result = /\/api\/v1\/assistant\/test\/previous-check$/
+  await page.route(result, (route) =>
+    route.fulfill({
+      json: {
+        id: probe,
+        state: 'error',
+        error: 'isolation',
+        sent: 0,
+        info: { cli: 'codex-cli 0.180.0-alpha.5.1', durationMs: 844 },
+        time: '2026-01-02T10:00:00Z',
+      },
+    }),
+  )
   await click('Отключить ИИ')
   await button('Включить ИИ').waitFor()
+  await page.getByText('Вопрос не отправлялся в Codex.').waitFor()
+  const checks = page.locator('.ai-check .ai-row')
+  assert.match(await checks.filter({ hasText: 'Защита при запуске' }).innerText(), /Не подтверждено/)
+  assert.match(await checks.filter({ hasText: 'Вход через ChatGPT' }).innerText(), /Не проверялось/)
+  assert.match(await checks.filter({ hasText: 'Лимит доступен' }).innerText(), /Не проверялось/)
+  await page.unroute(result)
   assert.deepEqual(blocked, [])
   await page.unroute(pattern, deny)
   await page.unroute(settings)

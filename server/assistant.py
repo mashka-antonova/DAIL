@@ -335,8 +335,10 @@ class Assistant:
                         if control.stop.is_set():
                             error = "stopped"
                         state = "cancelled" if error == "stopped" else "error" if error else "done"
-                        if error in ("quota_empty", "quota_unknown"):
+                        if error == "quota_empty":
                             control.info["quota"] = False
+                        elif error == "quota_unknown":
+                            control.info.pop("quota", None)
                         db.execute(
                             "UPDATE assistant_runs SET state=?, info=?, reply=?,error=? WHERE id=?",
                             (

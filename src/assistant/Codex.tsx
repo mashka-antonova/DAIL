@@ -8,6 +8,7 @@ import './assistant.css'
 
 type Config = { enabled: boolean; busy: boolean; probe: string | null; cli?: string; cliError?: string }
 export type Info = {
+  stage?: 'cli' | 'config' | 'auth' | 'isolated' | 'quota' | 'connected' | 'valid'
   cli?: string
   auth?: boolean
   model?: string
@@ -21,6 +22,7 @@ export type Info = {
 }
 export type Status = {
   id: string
+  sent?: number
   state: 'checking' | 'thinking' | 'done' | 'error' | 'cancelled'
   error?: string
   info: Info
@@ -50,6 +52,22 @@ export function failure(code: string, t: T) {
     isolation: t(
       'Не удалось подтвердить запрет на доступ к файлам и инструментам. Отправка заблокирована.',
       'Tool and file isolation could not be verified. Sending is blocked.',
+    ),
+    isolation_notify: t(
+      'В сеансе DAIL осталась активна внешняя команда уведомлений Codex. Отправка заблокирована.',
+      'An external Codex notification command is still active in this session. Sending is blocked.',
+    ),
+    isolation_mcp: t(
+      'Не удалось отключить внешние подключения Codex для этого сеанса. Отправка заблокирована.',
+      'External Codex connections could not be disabled for this session. Sending is blocked.',
+    ),
+    isolation_instructions: t(
+      'В сеанс попали дополнительные инструкции Codex. Отправка заблокирована.',
+      'The session inherited additional Codex instructions. Sending is blocked.',
+    ),
+    isolation_config: t(
+      'Не удалось прочитать настройки Codex для безопасного запуска. Продолжи вручную.',
+      'Could not read the Codex settings needed for a safe startup. Continue manually.',
     ),
     account_changed: t(
       'Во время запроса изменился аккаунт. Проверь вход в Codex.',
@@ -176,6 +194,53 @@ export function Consent({ config }: { config: ReturnType<typeof useConfig> }) {
     </div>
   )
 }
+function CheckSteps({ run }: { run: Status }) {
+  const { t } = useDail()
+  const steps = [
+    ['cli', 'Codex CLI'],
+    ['config', t('Защита при запуске', 'Startup protection')],
+    ['auth', t('Вход через ChatGPT', 'ChatGPT sign-in')],
+    ['isolated', t('Изоляция сеанса', 'Session isolation')],
+    ['quota', t('Лимит доступен', 'Allowance available')],
+    ['connected', t('Соединение', 'Connection')],
+    ['valid', t('Формат ответа', 'Response format')],
+  ] as const
+  // The original diagnostics recorded no stage. An isolation failure before
+  // sign-in was always raised during configuration validation.
+  const stage = run.info.stage ?? (run.error === 'isolation' && !run.info.auth ? 'config' : undefined)
+  const reached = steps.findIndex(([key]) => key === stage)
+  return (
+    <>
+      {steps.map(([key, label], index) => {
+        const value = key === 'config' ? run.info.auth || reached > index || undefined : run.info[key]
+        let result = t('Не подтверждено', 'Unverified')
+        if (typeof value === 'string') result = value
+        else if (value === true) result = t('Да', 'Yes')
+        else if (value === false) result = t('Нет', 'No')
+        else if (running(run)) result = '…'
+        else if (reached >= 0 && index > reached) result = t('Не проверялось', 'Not checked')
+        return (
+          <div className="ai-row" key={key}>
+            {label}
+            <b>{result}</b>
+          </div>
+        )
+      })}
+      {!running(run) && run.sent === 0 && (
+        <strong>{t('Вопрос не отправлялся в Codex.', 'No question was sent to Codex.')}</strong>
+      )}
+      {!running(run) && run.sent === 1 && run.state !== 'done' && (
+        <strong>
+          {t(
+            'Отправка началась и могла израсходовать часть лимита.',
+            'Sending started and may have used part of your allowance.',
+          )}
+        </strong>
+      )}
+    </>
+  )
+}
+
 export function CodexSettings() {
   const { t, state } = useDail()
   const config = useConfig()
@@ -273,27 +338,7 @@ export function CodexSettings() {
                 : t('Проверка не завершена', 'Check incomplete')}
           </b>
           <div>{when(run.time, state.lang)}</div>
-          {[
-            [t('Codex CLI', 'Codex CLI'), run.info.cli],
-            [t('Вход через ChatGPT', 'ChatGPT sign-in'), run.info.auth],
-            [t('Изоляция', 'Isolation'), run.info.isolated],
-            [t('Лимит доступен', 'Allowance available'), run.info.quota],
-            [t('Соединение', 'Connection'), run.info.connected],
-            [t('Формат ответа', 'Response format'), run.info.valid],
-          ].map(([label, value]) => (
-            <div className="ai-row" key={String(label)}>
-              {label}
-              <b>
-                {typeof value === 'string'
-                  ? value
-                  : value
-                    ? t('Да', 'Yes')
-                    : value === false
-                      ? t('Нет', 'No')
-                      : t('Не подтверждено', 'Unverified')}
-              </b>
-            </div>
-          ))}
+          <CheckSteps run={run} />
           <Limits info={run.info} />
           {run.info.durationMs != null && (
             <span>

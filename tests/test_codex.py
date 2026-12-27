@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from server import codex_transport as cli
@@ -54,15 +55,31 @@ class FakePipe:
         reply = {}
         mode = self.mode
         if m == "config/read":
-            features = {
-                k.split("=")[0].split(".")[1]: False
-                for k in cli.OPTIONS
-                if k.startswith("features.")
-            }
+            # Keep this wire fixture independent of the options sent by DAIL.
+            features = dict.fromkeys(
+                [
+                    "hooks",
+                    "shell_tool",
+                    "shell_snapshot",
+                    "view_image",
+                    "apps",
+                    "plugins",
+                    "multi_agent",
+                    "memories",
+                    "remote_control",
+                    "remote_plugin",
+                    "tool_suggest",
+                    "chatgpt_account_switching",
+                ],
+                False,
+            )
             features["code_mode"] = {"enabled": False}
             reply = {
                 "config": {
                     "features": features,
+                    "notify": ["synthetic"] if mode == "notify_command" else [],
+                    "mcp_servers": {"test": {"enabled": mode == "mcp"}},
+                    "developer_instructions": "external" if mode == "prompt" else None,
                     "forced_login_method": "chatgpt",
                     "web_search": "disabled",
                     "sandbox_mode": "read-only",
@@ -70,6 +87,8 @@ class FakePipe:
                     "model_provider": "custom" if mode == "provider" else "openai",
                 }
             }
+            if mode == "mcp_unknown":
+                del reply["config"]["mcp_servers"]
         if m == "modelProvider/list":
             reply = {
                 "defaultProviderId": "openai",
@@ -98,17 +117,23 @@ class FakePipe:
                 and body["ephemeral"]
                 and body["dynamicTools"] == []
                 and body["environments"] == []
+                and body["baseInstructions"].strip()
+                and body["developerInstructions"].strip()
             )
             reply = {
                 "model": "standard",
                 "modelProvider": "openai",
                 "thread": {"id": "t", "ephemeral": True, "modelProvider": "openai"},
                 "isolatedDynamicTools": mode != "isolation",
-                "sandbox": {"type": "readOnly"},
+                "sandbox": {"type": "readOnly", "networkAccess": mode == "network"},
                 "approvalPolicy": "never",
                 "cwd": body["cwd"],
-                "instructionSources": [],
+                "instructionSources": ["external"] if mode == "guide" else [],
             }
+            if mode == "missing_network":
+                del reply["sandbox"]["networkAccess"]
+            if mode == "missing_sources":
+                del reply["instructionSources"]
         if m == "account/rateLimits/read":
             reply = {
                 "ordinaryUsageAllowed": None if mode == "unknown" else True,
@@ -169,6 +194,51 @@ class FakeControl(Control):
 
 
 class Protocol(unittest.TestCase):
+    def test_isolation_overrides_only_apply_to_child(self):
+        with TemporaryDirectory() as folder:
+            config = Path(folder) / "config.toml"
+            original = (
+                'notify = ["local-notifier"]\n'
+                '[mcp_servers.first-tool]\ncommand="local-command"\n'
+                '[mcp_servers.second_2]\nenabled=false\ncommand="other-command"\n'
+            )
+            config.write_text(original, encoding="utf-8")
+            args = cli.server_args("codex", folder, config)
+            self.assertEqual(config.read_text(encoding="utf-8"), original)
+            self.assertIn("notify=[]", args)
+            self.assertIn("mcp_servers.first-tool.enabled=false", args)
+            self.assertIn("mcp_servers.second_2.enabled=false", args)
+            self.assertNotIn("local-notifier", repr(args))
+            self.assertNotIn("local-command", repr(args))
+            self.assertIn("project_doc_max_bytes=0", args)
+
+    def test_invalid_isolation_overrides_are_refused(self):
+        with TemporaryDirectory() as folder:
+            config = Path(folder) / "config.toml"
+            for content in ['[mcp_servers."unsafe.name"]', '[mcp_servers."a=b"]', "[broken"]:
+                config.write_text(content, encoding="utf-8")
+                with (
+                    self.subTest(content=content),
+                    self.assertRaisesRegex(cli.Unavailable, "isolation"),
+                ):
+                    cli.server_args("codex", folder, config)
+
+    def test_config_error_stops_before_account_and_question(self):
+        for mode, code in [
+            ("mcp", "isolation_mcp"),
+            ("mcp_unknown", "isolation_mcp"),
+            ("notify_command", "isolation_notify"),
+            ("prompt", "isolation_instructions"),
+        ]:
+            pipe = FakePipe(mode)
+            ctrl = FakeControl()
+            with self.subTest(mode=mode), self.assertRaisesRegex(cli.Unavailable, code):
+                cli.Session(pipe, Path.cwd(), ctrl).run("private", SCHEMA)
+            self.assertNotIn("account/read", pipe.calls)
+            self.assertEqual(ctrl.info["stage"], "config")
+            self.assertFalse(ctrl.sent)
+            self.assertFalse(pipe.inputs)
+
     def test_strict_output_and_one_send(self):
         pipe = FakePipe()
         ctrl = FakeControl()
@@ -191,6 +261,10 @@ class Protocol(unittest.TestCase):
             ("changed", "account_changed"),
             ("provider", "provider"),
             ("isolation", "isolation"),
+            ("network", "isolation"),
+            ("missing_network", "isolation"),
+            ("guide", "isolation"),
+            ("missing_sources", "isolation"),
         ]:
             with self.subTest(mode=mode):
                 pipe = FakePipe(mode)
