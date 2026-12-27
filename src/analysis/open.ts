@@ -4,6 +4,22 @@ import type { Draft } from './types.ts'
 
 export const requestId = () => crypto.randomUUID().replaceAll('-', '')
 
+// This only chooses whether to prepare a preview. It never authorizes sending.
+export function withAssistant() {
+  try {
+    return sessionStorage.getItem('dail:analysis:local') !== 'yes'
+  } catch {
+    return true
+  }
+}
+export function preferAssistant(enabled: boolean) {
+  try {
+    sessionStorage.setItem('dail:analysis:local', enabled ? 'no' : 'yes')
+  } catch {
+    /* optional */
+  }
+}
+
 // Keep the text out of browser history and URLs.
 let transfer: { table: string; question: string } | undefined
 export function openAnalysis(table: string, question = '') {
@@ -41,7 +57,7 @@ export async function fromHome(
     recordPath(source.projectId, source.datasetId) + '/versions/' + source.versionId + '/questions'
   const next = await post<Draft>(path, {
     question,
-    mode: quick ? 'auto' : 'review',
+    mode: withAssistant() ? 'report' : quick ? 'auto' : 'review',
     epoch: source.epoch,
     requestId: requestId(),
   })

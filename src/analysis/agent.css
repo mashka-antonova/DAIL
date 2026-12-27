@@ -1,0 +1,84 @@
+#dail-solstice .library {
+  .qa-review,
+  .qa-packet,
+  .qa-agent-start {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .qa-review {
+    border-top: 1px solid var(--hair);
+    padding-top: 16px;
+    line-height: 1.55;
+  }
+  .qa-review > strong {
+    font-weight: 600;
+  }
+  .qa-packet {
+    padding: 14px 16px;
+    background: var(--soft);
+    border-radius: 12px;
+    font-size: 14px;
+    gap: 9px;
+  }
+  .qa-review .check {
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .qa-titles {
+    max-height: 92px;
+    overflow: auto;
+    color: var(--mut);
+    font-variant-numeric: tabular-nums;
+  }
+  .qa-review summary {
+    cursor: pointer;
+    color: var(--violet);
+    font-weight: 600;
+  }
+  .qa-review pre {
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    padding: 12px 0;
+  }
+  .qa-review button {
+    min-height: 36px;
+  }
+  .qa-compose .qa-choice {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .qa-compose .qa-choice .check {
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .qa-compose .qa-choice .primary {
+    min-height: 42px;
+  }
+  .qa-caption {
+    font-size: 13px;
+    color: var(--mut);
+    line-height: 1.55;
+  }
+  .qa-card .qa-question {
+    font-size: clamp(20px, 2.1cqw, 26px);
+    overflow-wrap: anywhere;
+  }
+  .qa-review .primary {
+    min-height: 42px;
+  }
+}
+@container (max-width:520px) {
+  #dail-solstice .library :is(.qa-review, .qa-choice, .qa-agent-start) button.primary {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -23,12 +23,13 @@ import {
 import { navigate, useResource } from './library.ts'
 import { Back, Grid, Loading, Notice, ProjectForm } from './shared.tsx'
 import { ImportCsv } from './ImportCsv.tsx'
+import { ManageDialog, type Operation } from './Management.tsx'
 import { Quality } from '../quality/Quality.tsx'
 import { Preparation } from '../versions/Preparation.tsx'
 import { Compare } from '../versions/Compare.tsx'
 import { VersionTools } from '../versions/VersionTools.tsx'
 import { AssistantHost, Ask } from '../assistant/Ask.tsx'
-import { Dictionary } from '../assistant/Context.tsx'
+import { DictionaryPage } from '../assistant/DictionaryPage.tsx'
 import { Study } from '../assistant/Study.tsx'
 import { Analysis, Tabs } from '../analysis/Analysis.tsx'
 import { openAnalysis } from '../analysis/open.ts'
@@ -136,9 +137,10 @@ function CreateProject() {
   )
 }
 
-function SummaryView({ project }: { project: Overview }) {
+function SummaryView({ project, reload }: { project: Overview; reload: () => void }) {
   const { state, t } = useDail()
   const { lang } = state
+  const [dialog, open] = useState<Operation>()
   return (
     <>
       <Back onClick={() => navigate('projects')}>{t('Все проекты', 'All projects')}</Back>
@@ -146,6 +148,18 @@ function SummaryView({ project }: { project: Overview }) {
         <div>
           <p className="minor">{t('Обзор проекта', 'Project overview')}</p>
           <h1>{project.name}</h1>
+          <div className="pm-controls">
+            <button type="button" className="link" onClick={() => open({ kind: 'rename', project })}>
+              {t('Переименовать', 'Rename')}
+            </button>
+            <button
+              type="button"
+              className="pm-remove"
+              onClick={() => open({ kind: 'project', project })}
+            >
+              {t('Удалить проект', 'Delete project')}
+            </button>
+          </div>
         </div>
         <button className="primary" onClick={() => navigate('import/' + project.id)}>
           <Icon>＋</Icon>
@@ -191,10 +205,19 @@ function SummaryView({ project }: { project: Overview }) {
             >
               {t('Анализ', 'Analysis')} →
             </button>
+            <button
+              type="button"
+              className="pm-remove"
+              aria-label={t('Удалить таблицу ', 'Delete table ') + d.name}
+              onClick={() => open({ kind: 'table', project, data: d })}
+            >
+              {t('Удалить', 'Delete')}
+            </button>
           </div>
         ))}
       </section>
       <History project={project} />
+      {dialog && <ManageDialog operation={dialog} close={() => open(undefined)} reload={reload} />}
     </>
   )
 }
@@ -413,7 +436,10 @@ function TableView({
           maxLength={2000}
         />
         <button type="submit" className="primary">
-          {t('Перейти к анализу', 'Open analysis')} <Icon>→</Icon>
+          {question.trim()
+            ? t('Получить ответ', 'Get answer')
+            : t('Перейти к анализу', 'Open analysis')}{' '}
+          <Icon>→</Icon>
         </button>
       </form>
       <VersionTools project={project} data={data} reload={reload} />
@@ -483,7 +509,6 @@ function TableView({
           </form>
         )}
       </div>
-      <Dictionary data={data} />
     </>
   )
 }
@@ -505,7 +530,9 @@ function Project({ id, table }: { id: string; table?: string }) {
   if (data)
     return (
       <AssistantHost data={data} key={data.id + '-' + data.epoch}>
-        {section === 'analysis' ? (
+        {section === 'dictionary' ? (
+          <DictionaryPage project={value} data={data} />
+        ) : section === 'analysis' ? (
           <Analysis project={value} data={data} questionId={runId} />
         ) : section === 'quality' ? (
           <Quality data={data} project={value} />
@@ -520,7 +547,7 @@ function Project({ id, table }: { id: string; table?: string }) {
         )}
       </AssistantHost>
     )
-  return <SummaryView project={value} />
+  return <SummaryView project={value} reload={refresh} />
 }
 
 export function ProjectArea() {

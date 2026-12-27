@@ -1,0 +1,209 @@
+#dail-solstice .library {
+  .dp-panel,
+  .dp-grain,
+  .dp-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    font-size: 15px;
+    line-height: 1.5;
+    min-width: 0;
+    & > * {
+      min-width: 0;
+    }
+  }
+  .dp-panel {
+    background: linear-gradient(
+      165deg,
+      color-mix(in srgb, var(--haze) 32%, var(--cardx)),
+      var(--cardx) 50%
+    );
+  }
+  .dp-panel > .dp-grain {
+    padding-top: 16px;
+    border-top: 1px solid var(--hair);
+  }
+  .dp-grain {
+    container: grain / inline-size;
+    font-variant-numeric: lining-nums tabular-nums;
+    details {
+      font-size: 13px;
+      color: var(--mut);
+    }
+    details p {
+      margin-top: 6px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--violet);
+    }
+  }
+  .dp-conclusion {
+    display: grid;
+    gap: 6px;
+    max-width: 84ch;
+    & > p:first-of-type {
+      font-size: 17px;
+      line-height: 1.5;
+    }
+  }
+  .dp-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: end;
+    background: var(--soft);
+    border-radius: 12px;
+    gap: 15px;
+    margin: 0;
+    padding: 14px 17px;
+    dt {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    dd {
+      margin: 4px 0 0;
+      font: 400 clamp(20px, 3cqw, 27px)/1.15 var(--roman);
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+  }
+  .dp-fields {
+    container: dictionary / inline-size;
+    input[type='search'] {
+      width: min(100%, 260px);
+    }
+  }
+  .dp-list {
+    font-size: 14px;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .dp-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 92px;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 0;
+    & > * {
+      min-width: 0;
+    }
+    h3 {
+      font: 600 14px/1.45 var(--font);
+      white-space: pre-wrap;
+    }
+    small {
+      color: var(--mut);
+      font-size: 12px;
+    }
+    .dp-tag {
+      color: var(--violet);
+    }
+    button {
+      justify-self: end;
+      max-width: 100%;
+      padding-inline: 5px;
+      text-align: center;
+    }
+  }
+  .dp-list[data-profile='true'] .dp-line {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(72px, 10%) minmax(78px, 11%) 92px;
+  }
+  .dp-entry {
+    border-top: 1px solid var(--hair);
+  }
+  .dp-caption {
+    padding: 3px 0 9px;
+    align-items: end;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--mut);
+  }
+  .dp-caption span:nth-child(n + 3),
+  .dp-number {
+    text-align: right;
+  }
+  .dp-number small {
+    display: none;
+  }
+  .dp-editor {
+    padding: 18px;
+    background: var(--soft);
+    margin-bottom: 15px;
+    border-radius: 12px;
+    .dict-stack {
+      max-width: 700px;
+    }
+    .dict-meta {
+      padding: 0;
+    }
+    .dp-properties summary {
+      cursor: pointer;
+      color: var(--violet);
+      font-weight: 600;
+      font-size: 13px;
+      padding-block: 4px;
+    }
+    .dp-properties .dict-stack {
+      padding: 12px 0;
+    }
+    .dict-stack .outline {
+      color: var(--ctaText);
+      background: var(--cta);
+    }
+  }
+}
+@container grain (max-width: 610px) {
+  #dail-solstice .library .dp-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+    gap: 12px;
+  }
+}
+@container grain (max-width: 295px) {
+  #dail-solstice .library .dp-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    & > div {
+      display: flex;
+      gap: 6px 12px;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    dd {
+      font-size: 18px;
+      margin: 0;
+    }
+  }
+}
+@container dictionary (max-width: 690px) {
+  #dail-solstice .library .dp-list {
+    .dp-caption {
+      display: none;
+    }
+    .dp-entry .dp-line {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      button {
+        grid-column: 2;
+        grid-row: 1;
+      }
+      & > div:nth-child(2),
+      .dp-number {
+        grid-column: 1 / -1;
+      }
+      .dp-number {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 6px;
+        align-items: baseline;
+      }
+      .dp-number small {
+        display: inline;
+      }
+    }
+    .dp-editor {
+      padding: 11px;
+    }
+  }
+}

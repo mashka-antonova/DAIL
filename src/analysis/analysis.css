@@ -43,8 +43,7 @@
   .qa-card,
   .qa-history,
   .qa-ai-body,
-  .qa-advisor,
-  .qa-suggestion {
+  .qa-advisor {
     min-width: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -215,11 +214,7 @@
     color: var(--mut);
     font-size: 12px;
   }
-  .qa-suggestion {
-    margin-top: 8px;
-  }
-  .qa-ai-body,
-  .qa-suggestion {
+  .qa-ai-body {
     gap: 12px;
     border: 1px solid var(--hair);
     padding: 14px;
@@ -278,28 +273,29 @@
     .qa-table-question {
       padding: 10px;
     }
-  }
-  @container (max-width:530px) {
     .qa-tabs {
       display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       align-items: stretch;
       gap: 4px;
       border: 0;
     }
     .qa-tabs button {
-      grid-column: span 2;
       min-height: 39px;
       text-align: center;
       border: 1px solid var(--hair);
       border-radius: 9px;
     }
-    .qa-tabs button:nth-last-child(-n + 2) {
-      grid-column: span 3;
-    }
     .qa-tabs button[aria-current] {
       background: var(--haze);
     }
+  }
+  @container (max-width:410px) {
+    .qa-tabs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (max-width:530px) {
     .qa-table-question {
       grid-template-columns: minmax(0, 1fr);
     }

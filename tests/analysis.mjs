@@ -38,6 +38,17 @@ export async function analysis(page, shot) {
   await page.locator('.qa-chips button').first().waitFor()
   await shot('analysis-empty')
   const question = 'Сумма выручки по регионам'
+  const grain = 'Что представляет собой одна строка из таблицы?'
+  await box.fill(grain)
+  await box.press('Enter')
+  await button('Включить ИИ и отправить').waitFor()
+  await shot('report-confirm')
+  assert.equal(sent, 0)
+  await click('Посчитать без ИИ')
+  await page.locator('.qa-report .dp-grain').waitFor()
+  await shot('grain-local')
+  await click(/Новый вопрос/)
+  await page.getByLabel('С помощником ИИ').uncheck()
   await box.fill(question)
   await box.press('Enter')
   await total.waitFor()
@@ -91,90 +102,106 @@ export async function analysis(page, shot) {
   await page.getByLabel(/Подтверждаю выбранный расчёт/).check()
   assert.ok(await button(/^Выполнить расчёт/).isEnabled())
   await box.fill('Сумма выручки по регионам')
-  await click(/Спросить ИИ/)
-  await page.locator('.qa-ai-body').waitFor()
-  await button('Включить ИИ').waitFor()
-  await click('Продолжить вручную')
-  await page.locator('.qa-builder').waitFor()
-  // Use the real local privacy preview and DuckDB, with a browser-only fixture for AI.
-  const config = /\/api\/v1\/assistant$/
-  const agent = /\/agent-runs(?:\?task=.*|\/fixture\/decision)?$/
-  const runs = []
-  await page.route(config, (route) =>
-    route.fulfill({ json: { enabled: true, busy: false, probe: null } }),
-  )
-  await page.route(agent, (route) => {
-    const request = route.request()
-    if (request.method() === 'GET')
-      return route.fulfill({ json: { used: runs.length, limit: 2, runs } })
-    if (request.url().endsWith('/decision')) {
-      runs[0].decision = 'accepted'
-      return route.fulfill({ json: { saved: true } })
-    }
-    const { context, token, purpose } = request.postDataJSON()
-    assert.match(token, /^[a-f0-9]{32}$/)
-    assert.equal(purpose, 'query')
-    assert.match(context.question, /column_03/)
-    assert.doesNotMatch(context.question, /Выручка|Регион|Восток|Запад/i)
-    runs.push({
-      id: 'fixture',
-      state: 'done',
-      time: new Date().toISOString(),
-      sent: 1,
-      purpose,
-      question: context.question,
-      info: {},
-      reply: {
-        kind: 'query',
-        plan: [],
-        facts: [],
-        hypotheses: [],
-        limitations: [],
-        checks: [],
-        future: [],
-        clarification: '',
-        query: {
-          metric: 'sum',
-          measure: 'c2',
-          group: 'c1',
-          period: 'none',
-          sort: 'desc',
-          limit: 10,
-          filters: [],
-        },
-      },
-    })
-    return route.fulfill({ json: { id: 'fixture' } })
-  })
+  await page.getByLabel('С помощником ИИ').check()
+  await click(/^Получить ответ/)
+  await button('Включить ИИ и отправить').waitFor()
+  await page.getByLabel('Передать названия столбцов').uncheck()
+  await page.locator('.qa-packet pre').filter({ hasNotText: 'Выручка' }).waitFor({ state: 'attached' })
+  assert.equal(sent, 0)
+  await click('Изменить вопрос')
+  await box.fill('Как различаются продажи?')
+  await box.press('Enter')
+  await button('Включить ИИ и отправить').waitFor()
+  assert.match(await page.locator('.qa-titles').innerText(), /Выручка/)
+  assert.equal(sent, 0)
+  // Only the transport is a fixture in tests.report_server. The client
+  // still obtains a consent token and the worker runs real DuckDB queries.
+  await page.unroute(guard)
+  const count = (request) => {
+    if (request.method() === 'POST' && guard.test(request.url())) sent++
+  }
+  page.on('request', count)
+  await click('Включить ИИ и отправить')
+  await page.locator('.qa-highlights').waitFor()
+  assert.deepEqual(await total.allInnerTexts(), ['255,5', '51,1'])
+  assert.equal(sent, 1)
+  await shot('report-metrics')
+  await page.setViewportSize({ width: 390, height: 810 })
+  await shot('report-metrics-mobile')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await click(/^Запад/, page.locator('.qa-extra'))
+  await page.locator('.qa-source tbody th').nth(1).waitFor()
+  assert.deepEqual(await page.locator('.qa-source tbody th').allTextContents(), ['2', '5'])
+  await page.keyboard.press('Escape')
+  const download = page.waitForEvent('download')
+  await click('Скачать отчёт')
+  const file = await readFile(await (await download).path(), 'utf8')
+  assert.match(file, /255,5/)
+  assert.match(file, /51,1/)
+  assert.doesNotMatch(file, /<script/i)
   await page.reload()
-  await click(/Подставить описание с метками/)
-  await click('Показать запрос')
-  await button('Отправить в Codex').waitFor()
-  assert.equal(runs.length, 0)
-  await click('Отправить в Codex')
-  await click(/^Проверить параметры/)
-  assert.equal(await total.count(), 0)
-  await page.locator('.qa-builder').waitFor()
-  await shot('analysis-proposal')
-  await click(/^Выполнить расчёт/)
-  await total.filter({ hasText: '255,5' }).waitFor()
-  assert.equal(runs.length, 1)
+  await page.locator('.qa-highlights').waitFor()
+  assert.equal(sent, 1)
   await click(/Обсудить ответ с ИИ/)
   await click('Показать запрос')
   await page.getByText(/Разбивка скрыта из-за малых групп/).waitFor()
   await click('Отменить отправку')
-  assert.equal(runs.length, 1)
-  await page.unroute(agent)
-  await page.unroute(config)
+  assert.equal(sent, 1)
+  await box.fill('Где лучше?')
+  await box.press('Enter')
+  await click('Подтвердить и отправить')
+  await page.getByText('Сравнить выручку или количество продаж?').waitFor()
+  await click('Изменить вопрос')
+  await box.fill(grain)
+  await box.press('Enter')
+  await click('Подтвердить и отправить')
+  await page
+    .locator('.qa-report .dp-conclusion')
+    .getByText(/Вероятно, строка описывает продажу/)
+    .waitFor()
+  await shot('report-grain')
+  await click('Открыть словарь данных')
+  await page.locator('.dp-grain').waitFor()
+  assert.equal(sent, 3)
+  await click('Описать с ИИ')
+  await click('Подтвердить и отправить')
+  await page.locator('.qa-review').waitFor({ state: 'detached' })
+  await page
+    .locator('.dp-conclusion')
+    .getByText(/Вероятно, строка описывает продажу/)
+    .waitFor()
+  await shot('dictionary-agent')
+  await page.reload()
+  await page.locator('.dp-grain').waitFor()
+  assert.equal(sent, 4)
+  await click('Анализ', page.locator('.qa-tabs'))
+  await page.getByLabel('С помощником ИИ').uncheck()
+  page.off('request', count)
+  sent = 0
+  await page.route(guard, (route) => {
+    sent++
+    return route.abort()
+  })
   const picker = page.getByLabel('Таблица для анализа')
   const other = await picker.locator('option').filter({ hasText: 'Покупки.csv' }).getAttribute('value')
   await picker.selectOption(other)
   await page.locator('.qa-history .caption').waitFor()
   assert.equal(await page.locator('.qa-list button').count(), 0)
   await click('Таблица', page.locator('.qa-tabs'))
+  await click('Спросить DAIL')
+  const panel = page.locator('dialog.ai-panel')
+  await panel.getByLabel('Вопрос помощнику').fill(grain)
+  await click('Получить отчёт', panel)
+  await button('Подтвердить и отправить').waitFor()
+  assert.equal(sent, 0)
+  await click('Посчитать без ИИ')
+  await page.locator('.qa-report .dp-grain').waitFor()
+  await page.getByLabel('С помощником ИИ').uncheck()
+  await click('Таблица', page.locator('.qa-tabs'))
   await page.locator('.qa-table-question input').fill(question)
-  await click('Перейти к анализу')
-  assert.equal(await box.inputValue(), question)
+  await click('Получить ответ', page.locator('.qa-table-question'))
+  await total.waitFor()
+  assert.equal(await total.innerText(), '255,5')
   await click('Главная')
   await click('Выбрать таблицу')
   await click(/^Выбрать/, page.locator('.ai-picker'))

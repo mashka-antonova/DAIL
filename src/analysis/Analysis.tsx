@@ -4,24 +4,32 @@ import { get, post, problem, when, type Dataset, type Overview, type Issue } fro
 import { navigate, useResource } from '../projects/library.ts'
 import { Back, Loading, Notice } from '../projects/shared.tsx'
 import { baseFor } from '../assistant/Ask.tsx'
-import { useEntries, Dictionary } from '../assistant/Context.tsx'
+import { useEntries } from '../assistant/Context.tsx'
 import { Builder, describe, starters } from './fields.tsx'
-import { Answer } from './Answer.tsx'
+import { Report } from './Report.tsx'
+import { AgentReview } from './AgentReview.tsx'
 import { Advisor } from './Advisor.tsx'
 import { blankSpec, type Draft, type Spec } from './types.ts'
-import { requestId, takeText } from './open.ts'
+import { requestId, takeText, withAssistant, preferAssistant } from './open.ts'
 import './analysis.css'
 
 type Item = { id: string; question: string; time: string; ready: number }
 type Props = { data: Dataset; project: Overview; questionId?: string }
 
-export function Tabs({ table, active }: { table: string; active: 'table' | 'analysis' }) {
+export function Tabs({
+  table,
+  active,
+}: {
+  table: string
+  active: 'table' | 'analysis' | 'dictionary'
+}) {
   const { t } = useDail()
   const areas = [
     ['table', t('Таблица', 'Table')],
     ['quality', t('Качество данных', 'Data quality')],
     ['prepare', t('Подготовка', 'Preparation')],
     ['analysis', t('Анализ', 'Analysis')],
+    ['dictionary', t('Словарь данных', 'Data dictionary')],
     ['study', t('Исследования', 'Investigations')],
   ]
   return (
@@ -68,36 +76,44 @@ export function Analysis({ data, project, questionId }: Props) {
   const [params, change] = useState<Spec>()
   const [dismissed, dismiss] = useState(false)
   const [follow, tie] = useState(true)
+  const [agent, enable] = useState(withAssistant)
+  const [editing, edit] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const editor = useRef<HTMLDivElement>(null)
   const busy = !!pending
   const loaded = entry?.result
-  const spec =
-    params ?? (!dismissed && entry && !loaded && entry.source !== 'ai' ? entry.spec : undefined)
+  const review = entry && !loaded && (entry.source === 'report' || entry.source === 'ai')
+  const spec = params ?? (!dismissed && entry && !loaded && !review ? entry.spec : undefined)
   const previous = history.value?.find((h) => h.id === entry?.previousId)
   const route = table + '/analysis'
   const link = (key: string) => route + '/' + key + '/' + data.versionId
   useEffect(() => {
     const draft = takeText(table)
-    if (draft && !questionId) write(draft)
+    if (draft && !questionId) {
+      write(draft)
+      void ask(agent ? 'report' : 'auto', draft)
+    }
   }, [table, questionId])
   function choose(s: Spec) {
     change(s)
     requestAnimationFrame(() => editor.current?.scrollIntoView({ block: 'nearest' }))
   }
-  async function ask(mode: 'auto' | 'manual' | 'ai') {
-    if (busy || (!text.trim() && mode !== 'manual')) return
+  async function ask(mode: 'auto' | 'manual' | 'report', transferred?: string) {
+    const question = (transferred ?? text).trim()
+    if (busy || (!question && mode !== 'manual')) return
     const id = requestId()
     wait(id)
     warn(undefined)
     try {
       const run = mode === 'manual' && entry && !entry.result
-      const title = mode === 'manual' && spec ? describe(data, spec, t) : text.trim()
+      const title = mode === 'manual' && spec ? describe(data, spec, t) : question
       const body = {
         requestId: id,
         epoch: data.epoch,
         ...(mode === 'manual' ? { spec } : {}),
-        ...(!run ? { mode, question: title, previousId: loaded && follow ? entry.id : null } : {}),
+        ...(!run
+          ? { mode, question: title, previousId: loaded && !loaded.grain && follow ? entry.id : null }
+          : {}),
       }
       const answer = await post<Draft>(run ? path + '/' + entry.id + '/run' : path, body)
       if (location.hash !== '#' + library.path) return
@@ -121,7 +137,7 @@ export function Analysis({ data, project, questionId }: Props) {
     box.current?.focus()
   }
   const hints =
-    loaded && follow && entry.spec.metric !== 'rows'
+    loaded && !loaded.grain && follow && entry.spec.metric !== 'rows'
       ? [
           ...(entry.spec.measure && entry.spec.metric !== 'distinct' && entry.spec.metric !== 'avg'
             ? [t('А теперь среднее', 'Now average')]
@@ -138,14 +154,31 @@ export function Analysis({ data, project, questionId }: Props) {
             .map((f) => t('А теперь по «' + f.name + '»', 'Now by «' + f.name + '»')),
         ]
       : []
-  const examples = hints.length ? hints : starters(fields.value?.fields ?? [], t)
+  const examples = hints.length
+    ? hints
+    : [
+        t('Что означает одна строка?', 'What does one row represent?'),
+        ...(agent
+          ? [
+              t('Какие показатели описывают эти данные?', 'Which metrics describe this data?'),
+              (fields.value?.fields ?? []).some((f) => f.suggestedRole === 'time')
+                ? t('Что изменилось со временем?', 'What changed over time?')
+                : t('Чем различаются группы?', 'How do the groups differ?'),
+            ]
+          : starters(fields.value?.fields ?? [], t).slice(0, 3)),
+      ]
   const workspace = (
     <div className="qa-work">
       {entry && (
         <article className="paper qa-card">
           <div className="qa-actions">
             <span className="minor">
-              {data.version} · {loaded ? t('Результат', 'Result') : t('Вопрос', 'Question')}
+              {data.version} ·{' '}
+              {loaded
+                ? loaded.runId
+                  ? t('Отчёт с ИИ', 'Assisted report')
+                  : t('Отчёт', 'Report')
+                : t('Вопрос', 'Question')}
             </span>
             <span className="qa-fill" />
             <span className="caption">{when(entry.time, state.lang)}</span>
@@ -159,8 +192,8 @@ export function Analysis({ data, project, questionId }: Props) {
               ← {previous.question}
             </button>
           )}
-          <h2>{entry.question}</h2>
-          {!loaded && /^\s*(почему|из-за чего|why\b)/i.test(entry.question) && (
+          <h2 className="qa-question">{entry.question}</h2>
+          {!loaded && !review && /^\s*(почему|из-за чего|why\b)/i.test(entry.question) && (
             <p>
               {t(
                 'Для начала сравни показатель по периодам или группам. Разница подскажет, где искать причину, но сама по себе её не докажет.',
@@ -170,37 +203,49 @@ export function Analysis({ data, project, questionId }: Props) {
           )}
           {loaded && (
             <>
-              <Answer data={data} entry={{ ...entry, result: loaded }} path={path} />
+              <Report data={data} entry={{ ...entry, result: loaded }} path={path} />
               <div className="qa-actions">
-                <button
-                  type="button"
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => choose(entry.spec)}
-                >
-                  {t('Изменить расчёт', 'Adjust calculation')}
-                </button>
+                {!loaded.grain && (
+                  <button
+                    type="button"
+                    className="outline"
+                    disabled={busy}
+                    onClick={() => choose(entry.spec)}
+                  >
+                    {t('Изменить расчёт', 'Adjust calculation')}
+                  </button>
+                )}
                 <button type="button" className="link" onClick={() => box.current?.focus()}>
                   {t('Уточнить вопрос', 'Ask a follow-up')} ↓
                 </button>
               </div>
             </>
           )}
-          {!loaded && entry.source === 'ai' && (
-            <p>
-              {t(
-                'Проверь предложение ИИ и задай условия отбора на компьютере.',
-                'Review the AI suggestion and enter filter values locally.',
-              )}
-            </p>
+          {review && !editing && !params && (
+            <AgentReview
+              data={data}
+              draft={entry}
+              onResult={(answer) => {
+                set(answer)
+                history.refresh()
+                document.querySelector('.qa-work')?.scrollIntoView({ block: 'start' })
+              }}
+              onEdit={() => {
+                write(entry.question)
+                edit(true)
+                requestAnimationFrame(() => box.current?.focus())
+              }}
+              onManual={() => choose(entry.spec)}
+            />
           )}
-          <Advisor
-            key={entry.id + String(!!loaded)}
-            data={data}
-            entry={entry}
-            edit={choose}
-            initial={!loaded && entry.source === 'ai'}
-          />
+          {loaded && !loaded.grain && (
+            <Advisor key={entry.id} data={data} entry={{ ...entry, result: loaded }} />
+          )}
+          {!loaded && !review && (
+            <button className="link" type="button" onClick={() => void ask('report', entry.question)}>
+              {t('Разобрать вопрос с помощником', 'Ask the assistant to investigate')}
+            </button>
+          )}
         </article>
       )}
       <div ref={editor}>
@@ -242,40 +287,98 @@ export function Analysis({ data, project, questionId }: Props) {
           </button>
         </div>
       )}
-      <section className="paper qa-compose">
-        <h2>
-          {loaded
-            ? t('Что ещё узнать?', 'What else would you like to know?')
-            : entry
-              ? t('Уточни вопрос', 'Refine your question')
-              : t('Что хочешь узнать из данных?', 'What would you like to know?')}
-        </h2>
-        {loaded && (
-          <label className="check">
-            <input type="checkbox" checked={follow} onChange={(e) => tie(e.target.checked)} />
-            {t(
-              'Учитывать прошлый расчёт в уточнениях «А теперь…»',
-              'Use this calculation for follow-ups starting with “Now…”',
-            )}
-          </label>
-        )}
-        <textarea
-          ref={box}
-          aria-label={t('Вопрос по таблице', 'Question about the table')}
-          maxLength={2000}
-          rows={3}
-          value={text}
-          disabled={busy}
-          onChange={(e) => write(e.target.value)}
-          placeholder={examples[0] ?? t('Введи вопрос', 'Ask a question')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              void ask('auto')
-            }
-          }}
-        />
-        <div className="qa-actions">
+      {(!review || editing) && (
+        <section className="paper qa-compose">
+          <h2>
+            {loaded
+              ? t('Что ещё узнать?', 'What else would you like to know?')
+              : entry
+                ? t('Уточни вопрос', 'Refine your question')
+                : t('Что хочешь узнать из данных?', 'What would you like to know?')}
+          </h2>
+          {loaded && !loaded.grain && (
+            <label className="check">
+              <input type="checkbox" checked={follow} onChange={(e) => tie(e.target.checked)} />
+              {t(
+                'Учитывать прошлый расчёт в уточнениях «А теперь…»',
+                'Use this calculation for follow-ups starting with “Now…”',
+              )}
+            </label>
+          )}
+          <textarea
+            ref={box}
+            aria-label={t('Вопрос по таблице', 'Question about the table')}
+            maxLength={2000}
+            rows={3}
+            value={text}
+            disabled={busy}
+            onChange={(e) => write(e.target.value)}
+            placeholder={examples[0] ?? t('Введи вопрос', 'Ask a question')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void ask(agent ? 'report' : 'auto')
+              }
+            }}
+          />
+          <div className="qa-choice">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={agent}
+                disabled={busy}
+                onChange={(e) => {
+                  enable(e.target.checked)
+                  preferAssistant(e.target.checked)
+                }}
+              />
+              {t('С помощником ИИ', 'Use AI assistant')}
+            </label>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !text.trim()}
+              onClick={() => void ask(agent ? 'report' : 'auto')}
+            >
+              {t('Получить ответ', 'Get answer')} →
+            </button>
+          </div>
+          <p className="qa-caption">
+            {agent
+              ? t(
+                  'Можно не знать названия столбцов. Перед отправкой ты увидишь запрос к Codex.',
+                  'No field names required. You will review the Codex request before sending.',
+                )
+              : t(
+                  'Расчёт на компьютере без отправки в Codex.',
+                  'Calculate on this computer without sending anything to Codex.',
+                )}
+          </p>
+          <div className="qa-chips">
+            {examples.map((q) => (
+              <button type="button" key={q} onClick={() => suggest(q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {(!review || editing) && (
+        <details className="qa-columns">
+          <summary>
+            {t('Столбцы таблицы', 'Table fields')} · {data.columns.length}
+          </summary>
+          <div className="qa-chips">
+            {data.columns.map((f, i) => (
+              <button
+                type="button"
+                key={i}
+                onClick={() => suggest((text.trim() + ' «' + f + '» ').trimStart())}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             className="link"
@@ -284,55 +387,8 @@ export function Analysis({ data, project, questionId }: Props) {
           >
             {t('Выбрать параметры', 'Choose settings')}
           </button>
-          <span className="qa-fill" />
-          <button
-            type="button"
-            className="ai-ask"
-            disabled={busy || !text.trim()}
-            onClick={() => void ask('ai')}
-          >
-            ✧ {t('Спросить ИИ', 'Ask AI')}
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || !text.trim()}
-            onClick={() => void ask('auto')}
-          >
-            {t('Получить ответ', 'Get answer')} →
-          </button>
-        </div>
-        <p className="caption">
-          {t(
-            'Enter — расчёт на компьютере. Отправка в ИИ только после подтверждения.',
-            'Enter runs locally. Sending to AI requires confirmation.',
-          )}
-        </p>
-        <div className="qa-chips">
-          {examples.map((q) => (
-            <button type="button" key={q} onClick={() => suggest(q)}>
-              {q}
-            </button>
-          ))}
-        </div>
-      </section>
-      <details className="qa-columns">
-        <summary>
-          {t('Столбцы таблицы', 'Table fields')} · {data.columns.length}
-        </summary>
-        <div className="qa-chips">
-          {data.columns.map((f, i) => (
-            <button
-              type="button"
-              key={i}
-              onClick={() => suggest((text.trim() + ' «' + f + '» ').trimStart())}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
-      </details>
-      <Dictionary data={data} />
+        </details>
+      )}
     </div>
   )
   return (

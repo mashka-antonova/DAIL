@@ -87,9 +87,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json()
 }
 export const get = <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal })
-export const post = <T>(path: string, body: object) =>
+export const post = <T>(path: string, body: object, signal?: AbortSignal) =>
   request<T>(path, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
@@ -227,6 +228,10 @@ export function describe(error: Issue, t: T) {
     project_missing: t(
       'Проект не найден. Открой список проектов.',
       'Project not found. Open the project list.',
+    ),
+    project_changed: t(
+      'Проект изменился в другой вкладке. Обнови страницу и проверь свой выбор.',
+      'Another tab changed the project. Refresh and check your selection.',
     ),
     table_missing: t(
       'В этом проекте такой таблицы нет. Вернись к обзору.',

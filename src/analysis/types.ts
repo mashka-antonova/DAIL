@@ -1,4 +1,5 @@
 import type { T } from '../core/demo.ts'
+import type { Grain } from './grain.ts'
 
 export const metrics = ['count', 'distinct', 'sum', 'avg', 'median', 'min', 'max', 'rows'] as const
 export const periods = ['none', 'day', 'month', 'quarter', 'year'] as const
@@ -34,6 +35,13 @@ export const blankSpec: Spec = {
   filters: [],
 }
 export type Result = {
+  runId?: string
+  grain?: Grain
+  report?: {
+    explanation: string
+    limitation: string
+    more: { spec: Spec; result: Result }[]
+  }
   total: number
   matched: number
   valid: number

@@ -232,6 +232,11 @@ def _filters(text, columns):
     return core, entries
 
 
+def follows_previous(question):
+    text = question.strip().casefold()
+    return bool(_FOLLOW.match(text) or _GROUP.match(text))
+
+
 def infer(data, question, fields, previous=None):
     """Infer a plan for the current table. A non-empty reason requires confirmation."""
     spec = {
@@ -245,7 +250,7 @@ def infer(data, question, fields, previous=None):
     }
     columns = _Columns(data["columns"], fields)
     text = re.sub(r"^what is\s+", "", question.strip().rstrip("?!., "), flags=re.IGNORECASE)
-    follow = previous and (_FOLLOW.match(text.casefold()) or _GROUP.match(text.casefold()))
+    follow = previous and follows_previous(text)
     if follow:
         spec.update({key: previous[key] for key in spec if key in previous})
     clear = re.search(

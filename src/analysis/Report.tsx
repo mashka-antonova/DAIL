@@ -1,0 +1,291 @@
+import { GrainReport } from '../assistant/DictionaryPage.tsx'
+import { locale, translate, type Language } from '../core/demo.ts'
+import { when, type Dataset } from '../projects/api.ts'
+import { navigate } from '../projects/library.ts'
+import { Icon, useDail } from '../ui.tsx'
+import { Answer, answerDetails, groupName } from './Answer.tsx'
+import { describe, fieldName } from './fields.tsx'
+import { type Entry } from './types.ts'
+import './report.css'
+
+type Props = { data: Dataset; entry: Entry; path: string }
+
+export function Report({ data, entry, path }: Props) {
+  const {
+    t,
+    library,
+    state: { lang },
+  } = useDail()
+  const { grain, report } = entry.result
+  const extra = report?.more.map((part) => ({ ...entry, ...part })) ?? []
+  const target = (i: number) => 'qa-' + entry.id + '-' + i
+  function go(i: number) {
+    const node = document.getElementById(target(i))
+    node?.focus({ preventScroll: true })
+    node?.scrollIntoView({ block: 'start' })
+  }
+  return (
+    <div className="qa-report">
+      {grain ? (
+        <GrainReport data={data} grain={grain} />
+      ) : (
+        <>
+          <Answer data={data} entry={entry} path={path}>
+            {!!extra.length && (
+              <div className="qa-highlights">
+                {extra.map((item, i) => {
+                  const { total, summary } = answerDetails(data, item, lang, t)
+                  return (
+                    <button key={i} type="button" onClick={() => go(i)} aria-controls={target(i)}>
+                      <span>
+                        {describe(data, item.spec, t)}
+                        {item.spec.group && summary && <small>{summary}</small>}
+                      </span>
+                      <b>{total}</b>
+                      <Icon>↓</Icon>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+            {report && (
+              <div className="qa-explanation">
+                <p>{report.explanation}</p>
+                {report.limitation && <p className="caption">{report.limitation}</p>}
+              </div>
+            )}
+          </Answer>
+          {extra.map((part, i) => (
+            <section
+              className="qa-extra"
+              id={target(i)}
+              key={target(i)}
+              tabIndex={-1}
+              aria-label={describe(data, part.spec, t)}
+            >
+              <Answer data={data} entry={part} path={path} step={i + 1} />
+            </section>
+          ))}
+        </>
+      )}
+      <div className="qa-actions">
+        <button
+          type="button"
+          className="outline qa-download"
+          title="HTML"
+          onClick={() => download(data, entry, lang)}
+        >
+          {t('Скачать отчёт', 'Download report')} <Icon>↓</Icon>
+        </button>
+        {grain && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => navigate('project/' + library.id + '/' + data.id + '/dictionary')}
+          >
+            {t('Открыть словарь данных', 'Open data dictionary')} <Icon>→</Icon>
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// A standalone, printable document built only from the saved result.
+// Untrusted questions, model text, field names and labels are text nodes.
+// No record fetch, SQL, external fonts, scripts or clickable user-supplied links.
+function download(data: Dataset, entry: Entry, lang: Language) {
+  const t = translate(lang)
+  const n = (value: number) => value.toLocaleString(locale(lang))
+  const doc = document.implementation.createHTMLDocument('DAIL')
+  doc.documentElement.lang = lang
+  function append(parent: Element, tag: string, text = '', className = '') {
+    const node = doc.createElement(tag)
+    node.textContent = text
+    if (className) node.className = className
+    parent.append(node)
+    return node
+  }
+  append(doc.head, 'meta').setAttribute('charset', 'utf-8')
+  const policy = append(doc.head, 'meta')
+  policy.setAttribute('http-equiv', 'Content-Security-Policy')
+  policy.setAttribute(
+    'content',
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+  )
+  const viewport = append(doc.head, 'meta')
+  viewport.setAttribute('name', 'viewport')
+  viewport.setAttribute('content', 'width=device-width, initial-scale=1')
+  append(doc.head, 'style', printStyles)
+
+  const page = doc.body
+  const { grain, report } = entry.result
+  append(page, 'strong', 'DAIL')
+  append(page, 'small', [data.name, data.version, when(entry.time, lang)].join(' · '))
+  append(
+    page,
+    'h1',
+    entry.question ||
+      (grain ? t('Структура таблицы', 'Table structure') : describe(data, entry.spec, t)),
+  )
+  if (grain) {
+    const { ai, keys, rows, columns, missing, fields } = grain
+    const names = (ids: string[]) => ids.map((id) => '«' + fieldName(data, id) + '»')
+    append(
+      page,
+      'strong',
+      ai ? t('Предположение ИИ', 'AI hypothesis') : t('Предположение DAIL', 'DAIL hypothesis'),
+    )
+    append(page, 'p', ai?.hypothesis ?? grain.hypothesis[lang])
+    if (ai?.limitation) append(page, 'p', ai.limitation)
+    const evidence = names(ai?.evidence ?? grain.evidence)
+    if (evidence.length) append(page, 'small', t('Основание', 'Evidence') + ' · ' + evidence.join(', '))
+    append(page, 'h2', t('Проверка по всем строкам', 'Checks across all rows'))
+    append(
+      page,
+      'p',
+      [
+        t('Строк', 'Rows') + ' · ' + n(rows),
+        t('Столбцов', 'Columns') + ' · ' + n(columns),
+        t('Пустых ячеек', 'Empty cells') + ' · ' + n(missing) + t(' из ', ' of ') + n(rows * columns),
+        t('Заполнено', 'Filled') + ' · ' + n(rows * columns - missing),
+      ].join('   /   '),
+    )
+    if (keys.length)
+      append(
+        page,
+        'p',
+        t('Без пропусков и повторов', 'Complete and unique') +
+          ' · ' +
+          keys.map((ids) => names(ids).join(' + ')).join(', '),
+      )
+    else if (rows > 1)
+      append(
+        page,
+        'p',
+        t(
+          'Среди проверенных полей и сочетаний не найдено уникального ключа.',
+          'No unique key was found among the fields and combinations tested.',
+        ),
+      )
+    append(
+      page,
+      'small',
+      t(
+        'Уникальность в одной версии не доказывает смысл записи. Пустые и пробельные ячейки считаются пропусками.',
+        'Uniqueness in a single version does not prove what a record means. Empty or whitespace-only cells are missing.',
+      ),
+    )
+    append(page, 'h2', t('Словарь данных', 'Data dictionary'))
+    for (const f of fields) {
+      const row = append(page, 'section')
+      append(row, 'b', f.name)
+      const suggested = ai?.descriptions[f.columnId]
+      const text = f.fromCard ? f.description[lang] : (suggested ?? f.description[lang])
+      const source = f.fromCard
+        ? t('Из словаря', 'From dictionary')
+        : suggested
+          ? t('Предположение ИИ', 'AI hypothesis')
+          : t('Подсказка DAIL', 'DAIL suggestion')
+      append(row, 'p', source + ' · ' + text)
+      append(
+        row,
+        'small',
+        t('Пустых', 'Empty') +
+          ' · ' +
+          n(f.missing) +
+          '   /   ' +
+          t('Разных непустых значений', 'Distinct nonempty values') +
+          ' · ' +
+          n(f.distinct),
+      )
+    }
+  } else {
+    const steps = [entry, ...(report?.more.map((part) => ({ ...entry, ...part })) ?? [])]
+    for (const item of steps) {
+      const { spec, result: r } = item
+      const { n: value, total, summary, scope } = answerDetails(data, item, lang, t)
+      const block = append(page, 'article')
+      append(block, 'h2', describe(data, spec, t))
+      append(block, 'strong', total, 'total')
+      if (summary) append(block, 'p', summary)
+      if (scope) append(block, 'small', scope)
+      if (item === entry && report) {
+        append(block, 'p', report.explanation)
+        if (report.limitation) append(block, 'small', report.limitation)
+      }
+      if (r.missing || r.invalid)
+        append(
+          block,
+          'small',
+          t('Пропуски', 'Missing') +
+            ' · ' +
+            n(r.missing) +
+            '   /   ' +
+            t('Не удалось прочитать как число', 'Non-numeric') +
+            ' · ' +
+            n(r.invalid),
+        )
+      if (r.invalidDates)
+        append(block, 'small', t('Без даты', 'No valid date') + ' · ' + n(r.invalidDates))
+      if (r.precisionWarning)
+        append(block, 'small', t('Часть чисел округлена.', 'Some values are rounded.'))
+      if (!r.groups.length) continue
+      if (r.groups.length < r.groupCount)
+        append(
+          block,
+          'p',
+          t('Показано групп ', 'Showing ') +
+            n(r.groups.length) +
+            t(' из ', ' of ') +
+            n(r.groupCount) +
+            t('. Итог учитывает все группы.', ' groups. The total includes all groups.'),
+        )
+      const chart = append(block, 'div', '', 'chart')
+      const values = r.groups.map((g) => g.value ?? 0)
+      const low = Math.min(0, ...values)
+      const scale = 100 / (Math.max(0, ...values) - low || 1)
+      for (const group of r.groups) {
+        const row = append(chart, 'div', '', 'group')
+        const label = append(row, 'span', groupName(group, spec.period, t))
+        if (spec.measure)
+          append(
+            label,
+            'small',
+            t('В расчёте ', 'Used ') + n(group.valid) + t(' из ', ' of ') + n(group.count),
+          )
+        const track = append(row, 'div', '', 'track')
+        if (low < 0) append(track, 'i', '', 'zero').style.left = -low * scale + '%'
+        const amount = group.value ?? 0
+        const bar = append(track, 'i', '', amount < 0 ? 'negative' : '')
+        bar.style.left = (Math.min(0, amount) - low) * scale + '%'
+        bar.style.width = Math.abs(amount) * scale + '%'
+        append(row, 'b', value(group.value))
+      }
+    }
+  }
+  const link = document.createElement('a')
+  link.download = 'DAIL-' + data.version + '-' + entry.id.slice(0, 8) + '.html'
+  link.href = URL.createObjectURL(
+    new Blob(['<!doctype html>\n', doc.documentElement.outerHTML], { type: 'text/html;charset=utf-8' }),
+  )
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+const printStyles = `
+body{max-width:900px;margin:auto;padding:clamp(16px,5vw,56px);font:16px/1.5 system-ui,sans-serif;
+color:#33261f;background:#fffaf3;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+h1,h2,.total{font:normal clamp(27px,4vw,36px)/1.2 Georgia,serif}
+h2{font-size:23px;margin:1.2em 0 .45em}
+strong{color:#7140bf} .total{font-size:36px}
+small{display:block;color:#625248} p{margin:.5em 0}
+section,.group{break-inside:avoid;border-top:1px solid #e6ded2;padding:.65em 0}
+.chart{margin-top:16px;display:grid;grid-template-columns:30% minmax(0,1fr) max-content;gap:12px}
+.group{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center}
+.group b{text-align:right} .group span{white-space:pre-wrap}
+.track{height:13px;border-radius:4px;background:#eee6db;position:relative}
+i{border-radius:4px;background:#7547be;position:absolute;inset-block:0}
+.negative{background:#d66129}.zero{width:1px;background:#625248;inset-block:-3px}
+@media(max-width:640px){.chart{grid-template-columns:1fr}.group{gap:4px}.group b{text-align:left}}
+@media print{body{padding:0;background:white;print-color-adjust:exact}h1,h2{break-after:avoid}}`

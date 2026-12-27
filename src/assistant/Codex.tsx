@@ -95,6 +95,15 @@ export function failure(code: string, t: T) {
       'Out of date. Open the current version and review its settings.',
     ),
     interrupted: t('Сеанс прерван при остановке DAIL.', 'Session interrupted when DAIL stopped.'),
+    analysis_busy: t(
+      'DAIL уже выполняет расчёт. Дождись его завершения.',
+      'Another calculation is running. Wait for it to finish.',
+    ),
+    analysis_failed: t(
+      'Не удалось посчитать выбранные показатели. Попробуй упростить вопрос.',
+      'The calculation failed. Try a simpler question.',
+    ),
+    storage: t('Не удалось прочитать данные на компьютере.', 'Could not read the local data.'),
     invalid_reply: t(
       'Ответ не соответствует допустимому формату.',
       'The response did not match the expected format.',

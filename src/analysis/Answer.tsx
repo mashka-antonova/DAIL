@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { locale, type T } from '../core/demo.ts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { locale, type Language, type T } from '../core/demo.ts'
 import { useDail, Icon } from '../ui.tsx'
 import { get, pageSize, type Dataset } from '../projects/api.ts'
 import { useResource } from '../projects/library.ts'
@@ -8,7 +8,7 @@ import { Pages } from '../quality/Charts.tsx'
 import { metricLabel, opLabel, periodLabel, type Entry, type Result, type Spec } from './types.ts'
 import './answer.css'
 
-type Props = { data: Dataset; entry: Entry; path: string }
+type Props = { data: Dataset; entry: Entry; path: string; step?: number; children?: ReactNode }
 type Group = Result['groups'][number]
 type RowPage = { total: number; rows: { id: number; cells: string[] }[] }
 type Format = (v: number | null) => string
@@ -17,7 +17,7 @@ function field(data: Dataset, id: string | null) {
   return id ? (data.columns[Number(id.slice(1))] ?? id) : ''
 }
 
-function groupName(g: Group, period: Spec['period'], t: T) {
+export function groupName(g: Group, period: Spec['period'], t: T) {
   if (g.label === null)
     return period === 'none' ? t('∅ Без значения', '∅ Missing') : t('∅ Без даты', '∅ No valid date')
   return g.label.replace(/^\s+|\s+$/gu, (s) => '␣'.repeat(s.length)) + (g.truncated ? '…' : '')
@@ -33,6 +33,25 @@ function insight({ spec, result: r }: Entry, t: T, n: Format, ratio: Format) {
         )
   if (r.value === null && spec.metric !== 'rows')
     return t('В выбранных записях нет чисел для расчёта.', 'No usable numbers in the selected records.')
+  if (!spec.group) {
+    if (spec.metric === 'count' || spec.metric === 'rows')
+      return spec.filters.length
+        ? t('Доля от всех записей', 'Share of all records') + ' · ' + ratio(r.matched / r.total)
+        : t(
+            'Каждая строка учтена отдельно, включая повторы.',
+            'Every row is counted, including repeats.',
+          )
+    if (spec.metric === 'distinct')
+      return r.valid === 0
+        ? t('Все значения пустые.', 'All values are empty.')
+        : r.valid === r.distinct
+          ? t('Среди заполненных значений нет повторов.', 'All nonempty values are unique.')
+          : t('Повторных вхождений сверх первого', 'Occurrences after the first') +
+            ' · ' +
+            n(r.valid - r.distinct)
+    if (r.distinct === 1) return t('Все учтённые числа одинаковы.', 'All included numbers are equal.')
+    return t('Разных чисел в расчёте', 'Distinct numbers used') + ' · ' + n(r.distinct)
+  }
   // The database puts unresolved group labels last, regardless of the metric.
   const present = r.groups.filter((g) => g.value !== null && g.label !== null)
   const first = present[0]
@@ -121,7 +140,7 @@ function download(entry: Entry, labels: string[], ru: boolean, version: string) 
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-function Records({ data, entry, path, bucket }: Props & { bucket?: number }) {
+function Records({ data, entry, path, bucket, step }: Props & { bucket?: number }) {
   const { t, state } = useDail()
   const [offset, move] = useState(0)
   const [spaces, setSpaces] = useState(false)
@@ -131,6 +150,7 @@ function Records({ data, entry, path, bucket }: Props & { bucket?: number }) {
     entry.id +
     '/records?page=' +
     (offset / pageSize + 1) +
+    (step ? '&step=' + step : '') +
     (bucket === undefined ? '' : '&bucket=' + bucket)
   const { value, error, refresh } = useResource<RowPage>(url, (signal) => get(url, signal))
   const numeric = numericColumns(value?.rows.map((r) => r.cells) ?? [])
@@ -434,15 +454,20 @@ export function Answer(props: Props) {
   return <AnswerBody key={props.entry.id} {...props} />
 }
 
-function AnswerBody(props: Props) {
-  const { data, entry } = props
+export function answerDetails(data: Dataset, entry: Entry, lang: Language, t: T) {
   const { spec, result: r } = entry
-  const { state, t } = useDail()
-  const [bucket, open] = useState<number | null>()
-  const language = locale(state.lang)
+  const language = locale(lang)
   const format = new Intl.NumberFormat(language, { maximumSignificantDigits: 12 })
+  const average = new Intl.NumberFormat(language, { maximumFractionDigits: 2 })
+  const small = new Intl.NumberFormat(language, { maximumSignificantDigits: 3 })
   const n: Format = (v) =>
-    v == null ? '—' : Number.isSafeInteger(v) ? (v || 0).toLocaleString(language) : format.format(v)
+    v == null
+      ? '—'
+      : Number.isSafeInteger(v)
+        ? (v || 0).toLocaleString(language)
+        : spec.metric === 'avg'
+          ? (Math.abs(v) < 0.1 ? small : average).format(v)
+          : format.format(v)
   const ratio: Format = (v) =>
     v == null
       ? '—'
@@ -456,6 +481,28 @@ function AnswerBody(props: Props) {
   const title = rows
     ? t('Найдено записей', 'Records found')
     : [metricLabel(spec.metric, t), field(data, spec.measure)].filter(Boolean).join(' · ')
+  const scope = [
+    spec.filters.length > 0
+      ? t('Отобрано записей', 'Matching records') +
+        ' · ' +
+        n(r.matched) +
+        t(' из ', ' of ') +
+        n(r.total)
+      : spec.measure && t('Всего записей', 'Total records') + ' · ' + n(r.total),
+    spec.measure && r.valid !== r.matched && t('В расчёте', 'Used') + ' · ' + n(r.valid),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return { n, summary, total, title, scope }
+}
+
+function AnswerBody(props: Props) {
+  const { data, entry } = props
+  const { spec, result: r } = entry
+  const { state, t } = useDail()
+  const [bucket, open] = useState<number | null>()
+  const { n, summary, total, title, scope } = answerDetails(data, entry, state.lang, t)
+  const rows = spec.metric === 'rows'
   return (
     <section className="qa-answer" aria-label={t('Ответ по данным', 'Answer from your data')}>
       <div className={total.length > 10 ? 'qa-top qa-top-wide' : 'qa-top'}>
@@ -470,16 +517,7 @@ function AnswerBody(props: Props) {
         </div>
         <div className="qa-summary">
           {summary && <p>{summary}</p>}
-          <span className="caption">
-            {spec.filters.length > 0
-              ? t('Отобрано записей', 'Matching records') +
-                ' · ' +
-                n(r.matched) +
-                t(' из ', ' of ') +
-                n(r.total)
-              : t('Всего записей', 'Total records') + ' · ' + n(r.total)}
-            {spec.measure && r.valid !== r.matched && ' · ' + t('В расчёте', 'Used') + ' ' + n(r.valid)}
-          </span>
+          {scope && <span className="caption">{scope}</span>}
         </div>
       </div>
       {!!spec.filters.length && (
@@ -522,6 +560,7 @@ function AnswerBody(props: Props) {
           )}
         </div>
       )}
+      {props.children}
       {r.groups.length > 0 && <Breakdown data={data} entry={entry} open={open} n={n} />}
       {r.matched > 0 &&
         (rows ? (

@@ -10,6 +10,7 @@ from pydantic import Field, ValidationError
 from . import query_engine, query_parse
 from .audit_store import Cancelled
 from .catalog import new_id, timestamp
+from .grain import asks_grain, inspect_grain
 from .import_csv import Problem
 from .investigations import Job
 from .transforms import Strict
@@ -19,16 +20,19 @@ from .versions import require_current
 class Question(Strict):
     epoch: int = Field(ge=0)
     question: str = Field(max_length=2000)
-    mode: Literal["auto", "manual", "ai", "review"] = "auto"
+    mode: Literal["auto", "manual", "ai", "review", "report", "dictionary", "dictionary_ai"] = "auto"
     spec: dict | None = None
     previousId: str | None = Field(None, pattern=r"^q[0-9a-f]{32}$")
     requestId: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
-class Run(Strict):
+class Local(Strict):
     epoch: int = Field(ge=0)
-    spec: dict
     requestId: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+class Run(Local):
+    spec: dict
 
 
 def encode(value):
@@ -83,7 +87,7 @@ class Questions:
             "status": "done" if row["result"] else "idle",
         }
 
-    def calculate(self, data, spec, request_id):
+    def calculate(self, data, spec, request_id, plan=None, control=None):
         job = Job()
         token = (*scope(data), request_id)
         with self.lock:
@@ -91,7 +95,28 @@ class Questions:
                 raise Problem("analysis_busy", 409)
             self.current = (token, job)
         try:
+            job.check()
+            if control:
+                control.calculation = job
+                control.check(True)
             result = query_engine.execute(self.catalog, data, spec, job)
+            if plan and plan["kind"] == "structure":
+                fields = self.context.dictionary.get(data, self.context.audit(data))["fields"]
+                profile = inspect_grain(self.catalog, data, fields, job)
+                if plan.get("ai"):
+                    profile["ai"] = plan["ai"]
+                result["grain"] = profile
+            elif plan:
+                result["report"] = {
+                    "explanation": plan["explanation"],
+                    "limitation": plan["limitation"],
+                    "more": [],
+                }
+                for step in plan["specs"][1:]:
+                    job.check()
+                    result["report"]["more"].append({
+                        "spec": step, "result": query_engine.execute(self.catalog, data, step, job)
+                    })
             job.check()
             return result
         except Problem:
@@ -103,6 +128,8 @@ class Questions:
                 raise Problem("analysis_cancelled", 409) from None
             raise Problem("analysis_failed", 422) from None
         finally:
+            if control:
+                control.calculation = None
             with self.lock:
                 self.current = None
 
@@ -125,8 +152,11 @@ class Questions:
             if parent and not parent["result"]:
                 raise Problem("invalid")
         reason = None
+        structure = body.mode.startswith("dictionary") or asks_grain(question)
         if body.mode == "manual":
             spec = query_engine.validate(data, body.spec)
+        elif structure:
+            spec = query_engine.validate(data, {"metric": "count"})
         else:
             fields = self.context.dictionary.get(data, self.context.audit(data))["fields"]
             spec, reason = query_parse.infer(
@@ -138,8 +168,10 @@ class Questions:
                 except (Problem, ValidationError):
                     reason = "ambiguous"
         result = None
-        if not reason and body.mode in {"auto", "manual"}:
-            result = self.calculate(data, spec, body.requestId)
+        if not reason and (body.mode in {"auto", "manual", "dictionary"} or
+                           (body.mode == "review" and structure)):
+            plan = {"kind": "structure"} if structure and body.mode != "manual" else None
+            result = self.calculate(data, spec, body.requestId, plan)
         key = "q" + new_id()
         with self.catalog.connection() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -164,20 +196,50 @@ class Questions:
     def run(self, data, key, body):
         with self.catalog.connection() as db:
             require_current(db, data, body.epoch)
-            if load(db, data, key)["result"]:
+            row = load(db, data, key)
+            if row["result"]:
                 raise Problem("analysis_done", 409)
-        spec = query_engine.validate(data, body.spec)
-        result = self.calculate(data, spec, body.requestId)
+        plan = None
+        if isinstance(body, Run):
+            spec = query_engine.validate(data, body.spec)
+        elif row["source"].startswith("dictionary") or asks_grain(row["question"]):
+            spec = query_engine.validate(data, {"metric": "count"})
+            plan = {"kind": "structure"}
+        else:
+            if row["reason"]:
+                raise Problem("invalid")
+            spec = query_engine.validate(data, row["spec"])
+        result = self.calculate(data, spec, body.requestId, plan)
         with self.catalog.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             require_current(db, data, body.epoch)
-            if not db.execute(
-                """UPDATE questions SET spec=?, result=?, reason=NULL, time=?
-                WHERE id=? AND result IS NULL""",
-                (encode(spec), encode(result), timestamp(), key),
-            ).rowcount:
+            if not self.finish(db, key, spec, result):
                 raise Problem("analysis_done", 409)
             return load(db, data, key)
+
+    @staticmethod
+    def finish(db, key, spec, result):
+        return db.execute(
+            """UPDATE questions SET spec=?, result=?, reason=NULL, time=?
+            WHERE id=? AND result IS NULL""",
+            (encode(spec), encode(result), timestamp(), key),
+        ).rowcount
+
+    def report(self, control, plan):
+        data = control.data
+        if plan["kind"] == "metrics" and control.job["payload"].get("previous", {}).get("filtered"):
+            item = self.get(data, control.job["task"])
+            prior = self.get(data, item["previousId"])["spec"]["filters"]
+            for step in plan["specs"]:
+                extra = [f for f in step["filters"] if f not in prior]
+                step["filters"] = prior + extra
+                if len(step["filters"]) > 4:
+                    raise Problem("analysis_failed")
+        spec = (query_engine.validate(data, {"metric": "count"})
+                if plan["kind"] == "structure" else plan["specs"][0])
+        result = self.calculate(data, spec, control.id, plan, control)
+        result["runId"] = control.id
+        return spec, result
 
     def router(self):
         routes = APIRouter(
@@ -196,7 +258,8 @@ class Questions:
                     dict(r)
                     for r in db.execute(
                         """SELECT id,time,question,previousId,result IS NOT NULL AS ready
-                 FROM questions WHERE projectId=? AND dataset=? AND versionId=? ORDER BY time DESC,rowid DESC""",
+                 FROM questions WHERE projectId=? AND dataset=? AND versionId=?
+                 AND source NOT IN ('dictionary','dictionary_ai') ORDER BY time DESC,rowid DESC""",
                         scope(data),
                     )
                 ]
@@ -205,12 +268,26 @@ class Questions:
         def start(body: Question, data=selected):
             return self.start(data, body)
 
+        @routes.get("/dictionary")
+        def latest_dictionary(data=selected):
+            with self.catalog.connection() as db:
+                row = db.execute(
+                    """SELECT id FROM questions WHERE projectId=? AND dataset=? AND versionId=?
+                    AND json_type(result,'$.grain')='object'
+                    ORDER BY time DESC,rowid DESC LIMIT 1""", scope(data)
+                ).fetchone()
+                return load(db, data, row[0]) if row else None
+
         @routes.get("/{key}")
         def read(key: str, data=selected):
             return self.get(data, key)
 
         @routes.post("/{key}/run")
         def run(key: str, body: Run, data=selected):
+            return self.run(data, key, body)
+
+        @routes.post("/{key}/local")
+        def local(key: str, body: Local, data=selected):
             return self.run(data, key, body)
 
         @routes.post("/{request_id}/stop")
@@ -222,10 +299,17 @@ class Questions:
             key: str,
             page: int = Query(1, ge=1, le=20001),
             bucket: int | None = Query(None, ge=0, le=99),
+            step: int = Query(0, ge=0, le=3),
             data=selected,
         ):
             item = self.get(data, key)
             result = item["result"]
+            if step:
+                more = (result or {}).get("report", {}).get("more", [])
+                if step > len(more):
+                    raise Problem("invalid")
+                item = more[step - 1]
+                result = item["result"]
             if not result or (bucket is not None and bucket >= len(result["groups"])):
                 raise Problem("invalid")
             return query_engine.records(self.catalog, data, item["spec"], bucket, page)

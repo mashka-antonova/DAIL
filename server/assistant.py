@@ -18,6 +18,7 @@ from .catalog import new_id, timestamp
 from .codex_transport import Unavailable, require
 from .import_csv import Problem
 from .query_advice import QUERY_SCHEMA, query_prompt, read_query
+from .report_agent import REPORT_SCHEMA, read_report, report_prompt
 from .versions import require_current
 
 V = "/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}"
@@ -34,7 +35,8 @@ def fingerprint(data):
 
 class Preview(Strict):
     context: ContextRequest
-    purpose: Literal["plan", "explain", "query"]
+    purpose: Literal["plan", "explain", "query", "report"]
+    titles: bool = False
 
 
 class Send(Preview):
@@ -81,6 +83,13 @@ class Control:
         self.info = {}
         self.sent = False
         self.checked = 0
+        self.calculation = None
+
+    def cancel(self):
+        self.stop.set()
+        job = self.calculation
+        if job:
+            job.stop()
 
     def remaining(self):
         return max(0.01, 60 - (time.monotonic() - self.start))
@@ -174,7 +183,7 @@ class Assistant:
                 self.cli = None
                 self.pending.clear()
                 if self.active:
-                    self.active.stop.set()
+                    self.active.cancel()
             return self.settings()
 
     def settings(self):
@@ -212,7 +221,12 @@ class Assistant:
         with self.catalog.connection() as db:
             require_current(db, data, data["epoch"])
         task = self.target(data, c.taskId)
-        if c.section == "analysis":
+        if body.purpose == "report":
+            if c.section != "analysis" or task["revision"] != 1:
+                raise Problem("preview_stale", 409)
+        elif body.titles:
+            raise Problem("invalid")
+        elif c.section == "analysis":
             if body.purpose != ("query" if task["revision"] == 1 else "explain"):
                 if isinstance(body, Send):
                     raise Problem("preview_stale", 409)
@@ -221,19 +235,23 @@ class Assistant:
             raise Problem("invalid")
         if task["status"] == "running":
             raise Problem("assistant_busy", 409)
-        result = self.context.build(data, c)
+        result = (
+            self.context.report(data, c, body.titles)
+            if body.purpose == "report" else self.context.build(data, c)
+        )
         if result["blocked"]:
             return result, None
-        is_query = body.purpose == "query"
-        schema = QUERY_SCHEMA if is_query else SCHEMA
-        text = (
-            query_prompt(result["payload"]) if is_query else prompt(result["payload"], body.purpose)
-        )
+        if body.purpose == "report":
+            schema, text = REPORT_SCHEMA, report_prompt(result["payload"])
+        elif body.purpose == "query":
+            schema, text = QUERY_SCHEMA, query_prompt(result["payload"])
+        else:
+            schema, text = SCHEMA, prompt(result["payload"], body.purpose)
         if len(text.encode()) > 64000:
             raise Problem("size_limit")
         stamp = task_key(task)
         signature = fingerprint(
-            [data["id"], data["versionId"], c.model_dump(), stamp, text, schema]
+            [data["id"], data["versionId"], c.model_dump(), body.titles, stamp, text, schema]
         )
         job = {
             "task": c.taskId,
@@ -318,25 +336,33 @@ class Assistant:
     def worker(self, control):
         job = control.job
         error = reply = None
+        report = None
         try:
             raw = codex_transport.invoke(control, job["text"], job.get("schema", SCHEMA))
             control.check(True)
-            reply = (
-                read_query(raw, job["payload"], control.data)
-                if job["purpose"] == "query"
-                else validate_reply(
+            if job["purpose"] == "report":
+                plan = read_report(raw, job["payload"], control.data)
+                if plan["kind"] == "clarification":
+                    reply = plan
+                else:
+                    report = self.context.questions.report(control, plan)
+                    control.check(True)
+                    reply = {"kind": "report"}
+            elif job["purpose"] == "query":
+                reply = read_query(raw, job["payload"], control.data)
+            else:
+                reply = validate_reply(
                     raw,
                     job["payload"],
                     job["purpose"],
                     self.studies if control.data else None,
                     control.data,
                 )
-            )
             control.info["valid"] = True
         except Unavailable as e:
             error = str(e)
-        except Problem:
-            error = "version_changed"
+        except Problem as exc:
+            error = exc.code if exc.code in ("analysis_busy", "analysis_failed", "storage") else "version_changed"
         except subprocess.TimeoutExpired:
             error = "timeout"
         except OSError:
@@ -356,6 +382,8 @@ class Assistant:
                                 error = "version_changed"
                         if control.stop.is_set():
                             error = "stopped"
+                        if report and not error and not self.context.questions.finish(db, job["task"], *report):
+                            error = "version_changed"
                         state = "cancelled" if error == "stopped" else "error" if error else "done"
                         if error == "quota_empty":
                             control.info["quota"] = False
@@ -383,7 +411,7 @@ class Assistant:
             if not row:
                 raise Problem("not_found", 404)
             if stop and self.active and self.active.id == key:
-                self.active.stop.set()
+                self.active.cancel()
             return unpack(row)
 
     def history(self, data, task):
@@ -405,7 +433,7 @@ class Assistant:
     def decide(self, data, key, body):
         with self.lock:
             row = self.read(data, key)
-            if row["state"] != "done" or row["decision"]:
+            if row["purpose"] == "report" or row["state"] != "done" or row["decision"]:
                 raise Problem("invalid", 409)
             task = self.target(data, row["task"])
             if (

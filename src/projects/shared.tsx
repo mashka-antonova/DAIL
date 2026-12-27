@@ -131,9 +131,17 @@ export function Grid({
   )
 }
 
-export function Back({ onClick, children }: { onClick: () => void; children: string }) {
+export function Back({
+  onClick,
+  children,
+  disabled,
+}: {
+  onClick: () => void
+  children: string
+  disabled?: boolean
+}) {
   return (
-    <button type="button" className="link back" onClick={onClick}>
+    <button type="button" className="link back" disabled={disabled} onClick={onClick}>
       <Icon>←</Icon>
       {children}
     </button>

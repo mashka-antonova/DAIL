@@ -112,7 +112,23 @@ class Catalog:
 
     def keep(self, token: str, folder: Path, project_id: str | None, meta: dict):
         with self.lock:
+            if project_id:
+                # The project may have been deleted during a long upload.
+                with self.connection() as db:
+                    self._project(db, project_id)
             self.pending[token] = Draft(folder, project_id, meta, time.monotonic() + 1800)
+
+    def forget_drafts(self, project_id: str):
+        pending = False
+        with self.lock:
+            for token, draft in list(self.pending.items()):
+                if draft.project_id == project_id:
+                    try:
+                        self.discard(token)
+                    except OSError:
+                        self.pending[token] = Draft(draft.folder, project_id, draft.meta, 0)
+                        pending = True
+        return pending
 
     def discard(self, token: str):
         with self.lock:
@@ -182,6 +198,7 @@ class Catalog:
 
     def project(self, project_id: str):
         with self.connection() as db:
+            db.execute("BEGIN")
             project = self._project(db, project_id)
             records = db.execute(
                 "SELECT * FROM datasets WHERE projectId=? ORDER BY createdAt DESC", (project_id,)
@@ -192,6 +209,7 @@ class Catalog:
         self, project_id: str, dataset_id: str | None, actor: str | None, offset: int, limit: int
     ):
         with self.connection() as db:
+            db.execute("BEGIN")
             self._project(db, project_id)
             if (
                 dataset_id
@@ -225,6 +243,7 @@ class Catalog:
 
     def dataset(self, project_id: str, dataset_id: str, version_id: int | None = None):
         with self.connection() as db:
+            db.execute("BEGIN")
             row = db.execute(
                 "SELECT * FROM datasets WHERE id=? AND projectId=?", (dataset_id, project_id)
             ).fetchone()

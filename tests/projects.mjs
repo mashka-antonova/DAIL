@@ -13,6 +13,8 @@ import { versions } from './versions.mjs'
 import { study, studyPages } from './study.mjs'
 import { assistant } from './assistant.mjs'
 import { analysis } from './analysis.mjs'
+import { dictionary } from './dictionary.mjs'
+import { management } from './management.mjs'
 import { checkLayout } from './layout.mjs'
 
 const channel = process.env.DAIL_BROWSER || 'chrome'
@@ -42,7 +44,7 @@ async function start() {
       '-X',
       'utf8',
       '-m',
-      'server',
+      'tests.report_server',
       '--port',
       String(port),
       '--data-dir',
@@ -176,6 +178,7 @@ try {
   await shot('table')
   assert.equal(await page.getByRole('button', { name: /Сравнить версии/ }).count(), 0)
   assert.equal(await page.locator('.data-view tbody tr:first-child [data-number]').count(), 4)
+  await dictionary(page, shot)
   await quality(page, shot)
   await study(page, shot)
   await click(/^Обзор проекта/)
@@ -294,6 +297,7 @@ try {
   await assistant(page, shot)
   await analysis(page, shot)
   await checkAmounts()
+  await management(page, shot)
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')

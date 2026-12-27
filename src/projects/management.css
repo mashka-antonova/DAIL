@@ -1,0 +1,59 @@
+#dail-solstice .library {
+  .pm-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px 14px;
+    flex-wrap: wrap;
+  }
+  .pm-remove {
+    color: var(--mut);
+    padding: 6px 4px;
+    min-height: 34px;
+  }
+  .pm-remove:is(:hover, :focus-visible) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--pop);
+    text-underline-offset: 4px;
+  }
+  .dataset-list .qa-overview {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .pm-dialog .dialog-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+  .pm-dialog .actions {
+    justify-content: flex-end;
+  }
+  .pm-target {
+    display: grid;
+    gap: 5px;
+    background: var(--soft);
+    border-radius: 9px;
+    padding: 12px 14px;
+  }
+  .pm-confirm.primary {
+    color: #281535;
+    background: var(--pop);
+  }
+  .pm-confirm.primary:hover {
+    background: color-mix(in srgb, var(--pop) 85%, white);
+  }
+  @container (max-width:570px) {
+    .dataset-list .qa-overview {
+      grid-template-columns: auto minmax(0, 1fr);
+      justify-items: start;
+      gap: 0 14px;
+      padding-bottom: 12px;
+    }
+    .dataset-list .qa-overview button.dataset-entry {
+      grid-column: 1 / -1;
+      padding-block: 12px 9px;
+    }
+    .pm-remove {
+      min-height: 39px;
+    }
+  }
+}

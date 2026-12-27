@@ -254,14 +254,14 @@ export function OtherPage() {
               </ol>
               <p>
                 {t(
-                  'Для пошагового плана и протокола открой «Исследования». Вопросы по каждой версии хранятся в «Анализе».',
-                  'Open Investigations for a step-by-step plan and report. Analysis keeps questions for each version.',
+                  'В «Словаре данных» можно узнать, что означает одна строка и какие поля её описывают. Для пошагового плана открой «Исследования». Вопросы и отчёты по каждой версии хранятся в «Анализе».',
+                  'Open Data dictionary to understand what a row represents and what its fields mean. Use Investigations for a step-by-step plan. Analysis keeps questions and reports for each version.',
                 )}
               </p>
               <p>
                 {t(
-                  '«Получить ответ» запускает расчёт на компьютере. «Спросить ИИ» позволяет проверить и подтвердить запрос перед отправкой в Codex.',
-                  'Get answer runs a local calculation. Ask AI lets you review and confirm a request before sending it to Codex.',
+                  'Нажми «Получить ответ». С помощником ты проверишь запрос к Codex, а затем увидишь отчёт. Для расчёта на компьютере без отправки сними отметку «С помощником ИИ».',
+                  'Choose Get answer. Review the Codex request to get an assisted report. Clear Use AI assistant to calculate locally without sending anything.',
                 )}
               </p>
               <div className="bar">

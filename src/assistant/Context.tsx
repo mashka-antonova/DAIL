@@ -51,7 +51,7 @@ export type Field = {
   revision: number
   card: Card
 }
-type Entries = { fields: Field[]; sample: number; audited: boolean; epoch: number }
+export type Entries = { fields: Field[]; sample: number; audited: boolean; epoch: number }
 type DictProps = { data: Dataset; columnId?: string | null }
 
 export function useEntries(data: Dataset, open = true) {
@@ -74,7 +74,7 @@ export function Dictionary(props: DictProps) {
         (error ? (
           <Notice error={error} retry={refresh} />
         ) : value ? (
-          <Editor
+          <DictionaryEditor
             key={path + '/' + columnId}
             path={path}
             entries={value}
@@ -89,23 +89,45 @@ export function Dictionary(props: DictProps) {
   )
 }
 
-function Editor({
+type SingleField = {
+  suggestion?: { text: string; semantic: Card['semantic']; ai: boolean }
+  onSaved: (field: Field) => void
+  onDraft: (description?: string) => void
+}
+
+export function DictionaryEditor({
   data,
   entries,
   path,
   columnId,
   refresh,
-}: DictProps & { entries: Entries; path: string; refresh: () => void }) {
+  single,
+}: DictProps & { entries: Entries; path: string; refresh: () => void; single?: SingleField }) {
   const { t, state } = useDail()
   const [current, select] = useState(columnId)
   const [fields, setFields] = useState(entries.fields)
   const field = fields.find((f) => f.columnId === current) ?? fields[0]!
-  const [drafts, draft] = useState<Record<string, Card | undefined>>({})
+  const suggestion = single?.suggestion
+  // Only an untouched entry can start with a suggestion. Never replace a draft on a rerun.
+  const [drafts, draft] = useState<Record<string, Card | undefined>>(() =>
+    suggestion && !field.revision
+      ? {
+          [field.columnId]: {
+            ...field.card,
+            description: suggestion.text,
+            semantic: suggestion.semantic,
+            share: false,
+          },
+        }
+      : {},
+  )
   const [saved, mark] = useState<string>()
   const [busy, working] = useState(false)
   const [error, fail] = useState<Issue>()
   const id = field.columnId
   const card = drafts[id] ?? field.card
+  const onDraft = single?.onDraft
+  useEffect(() => onDraft?.(drafts[id]?.description), [drafts, id, onDraft])
   const [roleRu, roleEn] = roles[field.suggestedRole]
   const role = t(roleRu, roleEn)
   const edit = (values: Partial<Card>) => {
@@ -122,9 +144,9 @@ function Editor({
         epoch: entries.epoch,
         card,
       })
-      setFields(
-        fields.map((f) => (f.columnId === id ? { ...field, revision: result.revision, card } : f)),
-      )
+      const updated = { ...field, revision: result.revision, card }
+      setFields(fields.map((f) => (f.columnId === id ? updated : f)))
+      single?.onSaved(updated)
       draft({ ...drafts, [id]: undefined })
       mark(id)
       window.dispatchEvent(new CustomEvent('dail-dictionary-updated', { detail: path }))
@@ -134,26 +156,8 @@ function Editor({
       working(false)
     }
   }
-  return (
-    <div className="dict-stack">
-      <p className="dict-note">
-        {t(
-          'Опиши только нужные столбцы. Словарь общий для всех версий этой таблицы, включая переименованные поля.',
-          'Describe only the fields you need. This dictionary follows the same columns across versions and renames.',
-        )}
-      </p>
-      <label>
-        {t('Столбец словаря', 'Dictionary field')}
-        <select value={id} disabled={busy} onChange={(e) => select(e.target.value)}>
-          {fields.map((f) => (
-            <option key={f.columnId} value={f.columnId}>
-              {f.name}
-              {f.card.label ? ' · ' + f.card.label : ''} · {f.alias}
-              {drafts[f.columnId] ? ' *' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
+  const properties = (
+    <>
       <dl className="dict-meta">
         <div>
           <dt>{t('Исходное название', 'Source name')}</dt>
@@ -198,70 +202,6 @@ function Editor({
           onChange={(e) => edit({ label: e.target.value })}
         />
       </label>
-      <label>
-        {t('Смысловой тип', 'Semantic type')}
-        <select
-          disabled={busy}
-          value={card.semantic}
-          onChange={(e) => edit({ semantic: e.target.value as Card['semantic'] })}
-        >
-          {Object.entries(semantics).map(([key, [ru, en]]) => (
-            <option key={key} value={key}>
-              {t(ru, en)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {field.suggestion !== 'unknown' && (
-        <p className="dict-note">
-          {t('Предположение DAIL', 'DAIL suggestion')} ·{' '}
-          {t(semantics[field.suggestion][0], semantics[field.suggestion][1])} · {role}{' '}
-          {(field.suggestion !== card.semantic || !card.role) && (
-            <button
-              className="link"
-              disabled={busy}
-              type="button"
-              onClick={() => edit({ semantic: field.suggestion, role: card.role || role })}
-            >
-              {t('Использовать', 'Use suggestion')}
-            </button>
-          )}
-        </p>
-      )}
-      <label>
-        {t('Что означает столбец', 'What this column means')}
-        <textarea
-          value={card.description}
-          disabled={busy}
-          maxLength={500}
-          rows={2}
-          placeholder={t(
-            'Например, сумма продажи товара',
-            'For example, the sale amount for a product',
-          )}
-          onChange={(e) => edit({ description: e.target.value })}
-        />
-      </label>
-      {(card.semantic === 'quantity' || field.suggestion === 'quantity') && !card.description && (
-        <div className="dict-line">
-          <span>{t('Что здесь посчитано?', 'What is counted here?')}</span>
-          {[
-            t('Количество товаров', 'Items purchased'),
-            t('Количество заказов', 'Order count'),
-            t('Количество дней', 'Day count'),
-          ].map((text) => (
-            <button
-              key={text}
-              className="link"
-              type="button"
-              disabled={busy}
-              onClick={() => edit({ description: text })}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
-      )}
       <div className="dict-pair">
         <label>
           {t('Единица измерения', 'Unit')}
@@ -282,6 +222,122 @@ function Editor({
           />
         </label>
       </div>
+    </>
+  )
+  return (
+    <div className="dict-stack">
+      {!single && (
+        <>
+          <p className="dict-note">
+            {t(
+              'Опиши только нужные столбцы. Словарь общий для всех версий этой таблицы, включая переименованные поля.',
+              'Describe only the fields you need. This dictionary follows the same columns across versions and renames.',
+            )}
+          </p>
+          <label>
+            {t('Столбец словаря', 'Dictionary field')}
+            <select value={id} disabled={busy} onChange={(e) => select(e.target.value)}>
+              {fields.map((f) => (
+                <option key={f.columnId} value={f.columnId}>
+                  {f.name}
+                  {f.card.label ? ' · ' + f.card.label : ''} · {f.alias}
+                  {drafts[f.columnId] ? ' *' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
+      <label>
+        {t('Что означает столбец', 'What this column means')}
+        <textarea
+          value={card.description}
+          disabled={busy}
+          maxLength={500}
+          rows={2}
+          placeholder={t(
+            'Например, сумма продажи товара',
+            'For example, the sale amount for a product',
+          )}
+          onChange={(e) => edit({ description: e.target.value })}
+        />
+      </label>
+      {suggestion && suggestion.text !== card.description && (
+        <div className="dict-caution">
+          <b>
+            {suggestion.ai
+              ? t('Предложение ИИ', 'AI suggestion')
+              : t('Предложение DAIL', 'DAIL suggestion')}
+          </b>
+          <p>{suggestion.text}</p>
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => edit({ description: suggestion.text, share: false })}
+          >
+            {t('Подставить в черновик', 'Use in draft')}
+          </button>
+        </div>
+      )}
+      {(card.semantic === 'quantity' || field.suggestion === 'quantity') && !card.description && (
+        <div className="dict-line">
+          <span>{t('Что здесь посчитано?', 'What is counted here?')}</span>
+          {[
+            t('Количество товаров', 'Items purchased'),
+            t('Количество заказов', 'Order count'),
+            t('Количество дней', 'Day count'),
+          ].map((text) => (
+            <button
+              key={text}
+              className="link"
+              type="button"
+              disabled={busy}
+              onClick={() => edit({ description: text })}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+      <label>
+        {t('Смысловой тип', 'Semantic type')}
+        <select
+          disabled={busy}
+          value={card.semantic}
+          onChange={(e) => edit({ semantic: e.target.value as Card['semantic'] })}
+        >
+          {Object.entries(semantics).map(([key, [ru, en]]) => (
+            <option key={key} value={key}>
+              {t(ru, en)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!suggestion && field.suggestion !== 'unknown' && (
+        <p className="dict-note">
+          {t('Предположение DAIL', 'DAIL suggestion')} ·{' '}
+          {t(semantics[field.suggestion][0], semantics[field.suggestion][1])} · {role}{' '}
+          {(field.suggestion !== card.semantic || !card.role) && (
+            <button
+              className="link"
+              disabled={busy}
+              type="button"
+              onClick={() => edit({ semantic: field.suggestion, role: card.role || role })}
+            >
+              {t('Использовать', 'Use suggestion')}
+            </button>
+          )}
+        </p>
+      )}
+      {single ? (
+        <details className="dp-properties">
+          <summary>{t('Название, единица измерения и роль', 'Name, unit and role')}</summary>
+          <div className="dict-stack">{properties}</div>
+        </details>
+      ) : (
+        properties
+      )}
       <label className="dict-check">
         <input
           type="checkbox"
@@ -336,7 +392,7 @@ function Editor({
           </button>
         )}
       </div>
-      {Object.values(drafts).some(Boolean) && (
+      {!single && Object.values(drafts).some(Boolean) && (
         <p className="dict-note">
           {t(
             'Несохранённые поля отмечены звёздочкой. Сохрани их перед закрытием.',

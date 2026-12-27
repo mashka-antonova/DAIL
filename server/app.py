@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
-from . import distributions, version_api
+from . import distributions, management, version_api
 from .assistant import Assistant
 from .assistant_context import Context
 from .audit_api import router
@@ -60,6 +60,7 @@ MESSAGES = {
     "storage": "Could not read or write local data.",
     "not_found": "Resource unavailable.",
     "project_name": "Enter a project name.",
+    "project_changed": "Project changed. Reopen it before trying again.",
     "project_missing": "Project unavailable.",
     "table_missing": "Table unavailable in this project.",
     "one_column": "Confirm the one-column table.",
@@ -125,6 +126,7 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             await asyncio.sleep(60)
             await run_in_threadpool(catalog.expire)
             await run_in_threadpool(versions.cleanup)
+            await run_in_threadpool(management.cleanup, catalog)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -150,6 +152,7 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     app.include_router(context.router())
     app.include_router(context.questions.router())
     app.include_router(assistant.router())
+    app.include_router(management.router(catalog, context.questions))
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):

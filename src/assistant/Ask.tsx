@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useDail } from '../ui.tsx'
+import { Icon, useDail } from '../ui.tsx'
 import { get, post, recordPath, problem, when, type Dataset, type Issue } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
@@ -7,7 +7,7 @@ import { Consent, Limits, failure, running, useConfig, type Status } from './Cod
 import { ContextForm, Dictionary, factText, type SharedFact, type SendBody } from './Context.tsx'
 import { columnOf, methodOf, nameOf, type Action, type Task, type TaskSummary } from './studies.ts'
 import type { Spec } from '../analysis/types.ts'
-import { openAnalysis } from '../analysis/open.ts'
+import { openAnalysis, preferAssistant } from '../analysis/open.ts'
 
 type Scope = {
   section: 'table' | 'quality' | 'finding' | 'comparison' | 'preparation' | 'study' | 'dictionary'
@@ -24,7 +24,7 @@ type Scope = {
   missing?: boolean
 }
 type Answer = {
-  kind: 'plan' | 'clarification' | 'explanation' | 'query'
+  kind: 'plan' | 'clarification' | 'explanation' | 'query' | 'report'
   query?: Spec
   plan: Action[]
   clarification: string
@@ -37,7 +37,7 @@ type Answer = {
 type Run = Status & {
   task: string
   question: string
-  purpose: 'plan' | 'explain' | 'query'
+  purpose: 'plan' | 'explain' | 'query' | 'report'
   reply: Answer | null
   stale: boolean
   decision: 'accepted' | 'rejected' | null
@@ -240,7 +240,15 @@ export function Message({
       <small>
         {when(run.time, state.lang)} · {data.version} ·{' '}
         {run.sent ? 'Codex' : t('Без отправки', 'Not sent')}
-        {a && !run.stale && !a.clarification && ' · ' + t('Ответ готов', 'Answer ready')}
+        {a &&
+          !run.stale &&
+          !a.clarification &&
+          ' · ' +
+            (a.query
+              ? t('Расчёт предложен', 'Calculation suggested')
+              : a.plan?.length
+                ? t('План предложен', 'Plan suggested')
+                : t('Ответ готов', 'Answer ready'))}
       </small>
       <p className="ai-question">{local(run.question)}</p>
       {run.stale && (
@@ -403,6 +411,7 @@ function Conversation({
   const [purpose, choose] = useState<'plan' | 'explain'>(
     scope.purpose ?? (scope.section === 'table' ? 'plan' : 'explain'),
   )
+  const [research, advanced] = useState(scope.section !== 'table')
   const [form, show] = useState(false)
   const [busy, work] = useState(false)
   const [error, warn] = useState<Issue>()
@@ -506,6 +515,12 @@ function Conversation({
     })
   }
   const title = scope.detail ?? section
+  function report() {
+    if (busy || !question.trim()) return
+    preferAssistant(true)
+    close()
+    openAnalysis(table, question)
+  }
   return (
     <div className="ai-body">
       <div className="ai-place">
@@ -523,231 +538,305 @@ function Conversation({
           </span>
         )}
       </div>
-      <div className="ai-row ai-task">
-        <label className="ai-select">
-          {t('Задача', 'Task')}
-          <select
-            value={task}
-            disabled={busy || active || form}
-            onChange={(e) => {
-              change(e.target.value)
-              edit('')
+      {!research && (
+        <>
+          <label>
+            {t('Вопрос помощнику', 'Question for the assistant')}
+            <textarea
+              ref={input}
+              rows={4}
+              maxLength={2000}
+              placeholder={t(
+                'Например, что означает одна строка?',
+                'For example, what does one row represent?',
+              )}
+              value={question}
+              onChange={(e) => edit(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  report()
+                }
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="primary"
+            disabled={!question.trim() || busy}
+            onClick={report}
+          >
+            {t('Получить отчёт', 'Get report')} <Icon>→</Icon>
+          </button>
+          <small>
+            {t(
+              'Я подберу показатели. Перед отправкой ты увидишь, что получит Codex.',
+              'I’ll select the metrics. Review the Codex request before sending.',
+            )}
+          </small>
+          <div className="ai-prompts">
+            {[t('Что означает одна строка?', 'What does one row represent?'), ...prompts].map(
+              (item) => (
+                <button type="button" key={item} onClick={() => edit(item)}>
+                  {item}
+                </button>
+              ),
+            )}
+          </div>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              close()
+              navigate(table + '/dictionary')
             }}
           >
-            <option value="">{t('Новая задача', 'New task')}</option>
-            {tasks.value?.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.question || when(v.updatedAt, state.lang)}
-              </option>
-            ))}
-          </select>
-        </label>
+            {t('Открыть словарь данных', 'Open data dictionary')} <Icon>→</Icon>
+          </button>
+        </>
+      )}
+      {scope.section === 'table' && (
         <button
           type="button"
-          className="link"
           disabled={busy || active || form}
-          onClick={() => {
-            change('')
-            edit('')
-          }}
-        >
-          {t('Новая задача', 'New task')} ＋
-        </button>
-      </div>
-      {selected && (
-        <button type="button" className="link" onClick={local}>
-          {t('Открыть исследование', 'Open research')} ↗
-        </button>
-      )}
-      {tasks.error && <Notice error={tasks.error} retry={tasks.refresh} />}
-      {log.error && <Notice error={log.error} retry={log.refresh} />}
-      <Consent config={config} />
-      {enabled && (
-        <div className="ai-budget">
-          <span>{t('Запросы к ИИ в этой задаче', 'AI calls for this task')}</span>
-          <b>
-            {log.value?.used ?? 0} / {log.value?.limit ?? 2}
-          </b>
-        </div>
-      )}
-      {error && <Notice error={error} />}
-      {log.value?.runs.map((r) => (
-        <Message
-          key={r.id}
-          run={r}
-          data={data}
-          onClarify={
-            r === latest && !r.stale && !active && !busy && !form && !question && !full
-              ? () => {
-                  choose(r.purpose === 'query' ? 'plan' : r.purpose)
-                  edit(r.question + '\n')
-                  input.current?.focus()
-                }
-              : undefined
-          }
-          onDecision={(accept) =>
-            void request(async () => {
-              await post(root + '/agent-runs/' + r.id + '/decision', { accept })
-              window.dispatchEvent(new Event('dail:study'))
-              window.dispatchEvent(new Event('dail:log'))
-              if (accept && r.reply?.plan.length) localAfterDecision()
-            })
-          }
-        />
-      ))}
-      {cached && (
-        <p role="status">
-          {t(
-            'Использован сохранённый ответ. Новый запрос не понадобился.',
-            'Reused saved answer. No new call was needed.',
-          )}
-        </p>
-      )}
-      {active && latest ? (
-        <button
-          type="button"
           className="outline"
-          onClick={() =>
-            void request(async () => {
-              await post(root + '/agent-runs/' + latest.id + '/stop', {})
-              log.refresh()
-            })
-          }
+          aria-expanded={research}
+          onClick={() => advanced(!research)}
         >
-          {t('Остановить запрос', 'Stop request')}
+          {research
+            ? t('К вопросу по таблице', 'Back to table question')
+            : t('План и история исследований', 'Plans and investigation history')}
         </button>
-      ) : (
+      )}
+      {research && (
         <>
-          {full && enabled && (
-            <div className="ai-check">
-              <b>{t('Лимит запросов для этой задачи исчерпан', 'Task request limit reached')}</b>
-              <p>
-                {t(
-                  'Можно продолжить вручную или закрыть помощника.',
-                  'Continue manually or close the assistant.',
-                )}
-              </p>
-              <button
-                className="outline"
-                disabled={busy}
-                onClick={() =>
-                  void request(async () => {
-                    await post(studies + '/' + task + '/extend', {})
-                    log.refresh()
-                  })
-                }
+          <div className="ai-row ai-task">
+            <label className="ai-select">
+              {t('Задача', 'Task')}
+              <select
+                value={task}
+                disabled={busy || active || form}
+                onChange={(e) => {
+                  change(e.target.value)
+                  edit('')
+                }}
               >
-                {t('Разрешить ещё одно обращение', 'Allow one more call')}
-              </button>
+                <option value="">{t('Новая задача', 'New task')}</option>
+                {tasks.value?.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.question || when(v.updatedAt, state.lang)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="link"
+              disabled={busy || active || form}
+              onClick={() => {
+                change('')
+                edit('')
+              }}
+            >
+              {t('Новая задача', 'New task')} ＋
+            </button>
+          </div>
+          {selected && (
+            <button type="button" className="link" onClick={local}>
+              {t('Открыть исследование', 'Open research')} ↗
+            </button>
+          )}
+          {tasks.error && <Notice error={tasks.error} retry={tasks.refresh} />}
+          {log.error && <Notice error={log.error} retry={log.refresh} />}
+          <Consent config={config} />
+          {enabled && (
+            <div className="ai-budget">
+              <span>{t('Запросы к ИИ в этой задаче', 'AI calls for this task')}</span>
+              <b>
+                {log.value?.used ?? 0} / {log.value?.limit ?? 2}
+              </b>
             </div>
           )}
-          {form && enabled && !full ? (
-            <ContextForm
+          {error && <Notice error={error} />}
+          {log.value?.runs.map((r) => (
+            <Message
+              key={r.id}
+              run={r}
               data={data}
-              taskId={task}
-              question={question}
-              onQuestion={edit}
-              purpose={purpose}
-              section={scope.section}
-              columnId={column || undefined}
-              auditId={scope.auditId}
-              findingId={scope.findingId}
-              beforeId={scope.beforeId}
-              afterId={scope.afterId}
-              onCancel={() => show(false)}
-              onSend={send}
-              busy={busy}
+              onClarify={
+                r === latest && !r.stale && !active && !busy && !form && !question && !full
+                  ? () => {
+                      choose(r.purpose === 'explain' ? 'explain' : 'plan')
+                      edit(r.question + '\n')
+                      input.current?.focus()
+                    }
+                  : undefined
+              }
+              onDecision={(accept) =>
+                void request(async () => {
+                  await post(root + '/agent-runs/' + r.id + '/decision', { accept })
+                  window.dispatchEvent(new Event('dail:study'))
+                  window.dispatchEvent(new Event('dail:log'))
+                  if (accept && r.reply?.plan.length) localAfterDecision()
+                })
+              }
             />
+          ))}
+          {cached && (
+            <p role="status">
+              {t(
+                'Использован сохранённый ответ. Новый запрос не понадобился.',
+                'Reused saved answer. No new call was needed.',
+              )}
+            </p>
+          )}
+          {active && latest ? (
+            <button
+              type="button"
+              className="outline"
+              onClick={() =>
+                void request(async () => {
+                  await post(root + '/agent-runs/' + latest.id + '/stop', {})
+                  log.refresh()
+                })
+              }
+            >
+              {t('Остановить запрос', 'Stop request')}
+            </button>
           ) : (
             <>
-              <div className="ai-prompts">
-                {prompts.map((item) => (
-                  <button type="button" key={item} onClick={() => edit(item)}>
-                    {item}
-                  </button>
-                ))}
-              </div>
-              <label>
-                {t('Столбец для вопроса', 'Question column')}
-                <select value={column} onChange={(e) => pick(e.target.value)}>
-                  <option value="">{t('Вся таблица', 'Whole table')}</option>
-                  {data.columns.map((name, i) => (
-                    <option key={i} value={'c' + i}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Dictionary data={data} columnId={column || undefined} />
-              <label>
-                {t('Вопрос помощнику', 'Question for the assistant')}
-                <textarea
-                  ref={input}
-                  maxLength={2000}
-                  value={question}
-                  rows={3}
-                  onChange={(e) => edit(e.target.value)}
-                  placeholder={t('Что хочешь выяснить?', 'What would you like to find out?')}
-                />
-              </label>
-              {enabled && (
-                <div className="ai-row">
+              {full && enabled && (
+                <div className="ai-check">
+                  <b>{t('Лимит запросов для этой задачи исчерпан', 'Task request limit reached')}</b>
+                  <p>
+                    {t(
+                      'Можно продолжить вручную или закрыть помощника.',
+                      'Continue manually or close the assistant.',
+                    )}
+                  </p>
                   <button
-                    type="button"
-                    aria-pressed={purpose === 'plan'}
-                    onClick={() => choose('plan')}
-                  >
-                    {t('Составить план', 'Build a plan')}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={purpose === 'explain'}
-                    onClick={() => choose('explain')}
-                  >
-                    {t('Объяснить результат', 'Explain results')}
-                  </button>
-                </div>
-              )}
-              <div className="ai-row ai-actions">
-                <button
-                  type="button"
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    close()
-                    openAnalysis(table, question)
-                  }}
-                >
-                  {t('Перейти к анализу', 'Open analysis')} →
-                </button>
-                <button className="outline" type="button" disabled={busy} onClick={local}>
-                  {task
-                    ? t('К этапам', 'View steps')
-                    : t('Создать исследование', 'Create an investigation')}
-                </button>
-                {enabled && (
-                  <button
-                    className="primary"
-                    type="button"
-                    disabled={busy || !question.trim() || !!full}
+                    className="outline"
+                    disabled={busy}
                     onClick={() =>
                       void request(async () => {
-                        await ensure()
-                        show(true)
+                        await post(studies + '/' + task + '/extend', {})
+                        log.refresh()
                       })
                     }
                   >
-                    {t('Что увидит помощник', 'What the assistant will see')} →
+                    {t('Разрешить ещё одно обращение', 'Allow one more call')}
                   </button>
-                )}
-              </div>
-              {!enabled && (
-                <small>
-                  {t(
-                    'Для расчёта открой «Анализ». В «Исследованиях» проверяй данные по шагам.',
-                    'Use Analysis for a calculation or Investigations for a step-by-step check.',
+                </div>
+              )}
+              {form && enabled && !full ? (
+                <ContextForm
+                  data={data}
+                  taskId={task}
+                  question={question}
+                  onQuestion={edit}
+                  purpose={purpose}
+                  section={scope.section}
+                  columnId={column || undefined}
+                  auditId={scope.auditId}
+                  findingId={scope.findingId}
+                  beforeId={scope.beforeId}
+                  afterId={scope.afterId}
+                  onCancel={() => show(false)}
+                  onSend={send}
+                  busy={busy}
+                />
+              ) : (
+                <>
+                  <div className="ai-prompts">
+                    {prompts.map((item) => (
+                      <button type="button" key={item} onClick={() => edit(item)}>
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                  <label>
+                    {t('Столбец для вопроса', 'Question column')}
+                    <select value={column} onChange={(e) => pick(e.target.value)}>
+                      <option value="">{t('Вся таблица', 'Whole table')}</option>
+                      {data.columns.map((name, i) => (
+                        <option key={i} value={'c' + i}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Dictionary data={data} columnId={column || undefined} />
+                  <label>
+                    {t('Вопрос помощнику', 'Question for the assistant')}
+                    <textarea
+                      ref={input}
+                      maxLength={2000}
+                      value={question}
+                      rows={3}
+                      onChange={(e) => edit(e.target.value)}
+                      placeholder={t('Что хочешь выяснить?', 'What would you like to find out?')}
+                    />
+                  </label>
+                  {enabled && (
+                    <div className="ai-row">
+                      <button
+                        type="button"
+                        aria-pressed={purpose === 'plan'}
+                        onClick={() => choose('plan')}
+                      >
+                        {t('Составить план', 'Build a plan')}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={purpose === 'explain'}
+                        onClick={() => choose('explain')}
+                      >
+                        {t('Объяснить результат', 'Explain results')}
+                      </button>
+                    </div>
                   )}
-                </small>
+                  <div className="ai-row ai-actions">
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        close()
+                        openAnalysis(table, question)
+                      }}
+                    >
+                      {t('Перейти к анализу', 'Open analysis')} →
+                    </button>
+                    <button className="outline" type="button" disabled={busy} onClick={local}>
+                      {task
+                        ? t('К этапам', 'View steps')
+                        : t('Создать исследование', 'Create an investigation')}
+                    </button>
+                    {enabled && (
+                      <button
+                        className="primary"
+                        type="button"
+                        disabled={busy || !question.trim() || !!full}
+                        onClick={() =>
+                          void request(async () => {
+                            await ensure()
+                            show(true)
+                          })
+                        }
+                      >
+                        {t('Что увидит помощник', 'What the assistant will see')} →
+                      </button>
+                    )}
+                  </div>
+                  {!enabled && (
+                    <small>
+                      {t(
+                        'Для расчёта открой «Анализ». В «Исследованиях» проверяй данные по шагам.',
+                        'Use Analysis for a calculation or Investigations for a step-by-step check.',
+                      )}
+                    </small>
+                  )}
+                </>
               )}
             </>
           )}

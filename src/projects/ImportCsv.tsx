@@ -150,7 +150,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
   const chooseButton = () => picker.current?.click()
   return (
     <>
-      <Back onClick={leave}>
+      <Back onClick={leave} disabled={saving}>
         {scope ? t('Обзор проекта', 'Project overview') : t('На главную', 'Home')}
       </Back>
       <div className="project-head">

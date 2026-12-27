@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+
+export async function management(page, shot) {
+  const button = (name, root = page) =>
+    root.getByRole('button', { name, exact: typeof name === 'string' }).first()
+  const click = (name, root) => button(name, root).click()
+  const modal = page.getByRole('dialog')
+  const original = 'Список филиалов'
+  const renamed = 'Магазины по регионам'
+  const title = page.getByRole('heading', { name: renamed, exact: true })
+  const file = (name) =>
+    page.locator('input[type=file]').setInputFiles({
+      name,
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Код;Адрес\n001;Пример\n002;Тест'),
+    })
+  await click('Добавить данные')
+  await file('Оставить.csv')
+  await page.getByLabel('Название проекта').fill(original)
+  await click('Сохранить таблицу')
+  await page.locator('.data-view table').waitFor()
+  await click(/^Обзор проекта/)
+  await click('Добавить данные')
+  await file('Филиалы.csv')
+  await click('Сохранить таблицу')
+  await page.locator('.data-view table').waitFor()
+  await click(/^Обзор проекта/)
+  await click('Переименовать')
+  const field = modal.getByLabel('Название проекта')
+  assert.equal(await field.inputValue(), original)
+  await field.fill('   ')
+  assert.ok(await button('Сохранить название', modal).isDisabled())
+  await field.fill(renamed)
+  await shot('rename-project')
+  await field.press('Enter')
+  await title.waitFor()
+  await page.reload()
+  await title.waitFor()
+  const rows = page.locator('.dataset-list .dataset-entry')
+  assert.equal(await rows.count(), 2)
+  await click('Удалить таблицу Филиалы.csv')
+  await click('Отмена', modal)
+  assert.equal(await rows.count(), 2)
+  await page.setViewportSize({ width: 320, height: 710 })
+  await click('Удалить таблицу Филиалы.csv')
+  await modal.getByText('Филиалы.csv', { exact: true }).waitFor()
+  await shot('delete-table-mobile')
+  await click('Удалить навсегда', modal)
+  await button('Удалить таблицу Филиалы.csv').waitFor({ state: 'detached' })
+  await button('Удалить таблицу Оставить.csv').waitFor()
+  assert.equal(await rows.count(), 1)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await click('Удалить проект')
+  await page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'hidden' })
+  await click('Удалить проект')
+  await modal.waitFor()
+  assert.match(await modal.innerText(), /Таблиц · 1/)
+  await shot('delete-project')
+  await click('Удалить навсегда', modal)
+  await page.locator('.project-items .entry, .empty-project').first().waitFor()
+  assert.equal(await page.locator('.project-items').getByText(renamed).count(), 0)
+  await click('На главную')
+  await page.locator('.landing').waitFor()
+  console.log('Renaming, cancellation, table deletion, project deletion and reload passed.')
+}

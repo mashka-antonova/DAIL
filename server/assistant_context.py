@@ -19,8 +19,10 @@ from pydantic import Field
 
 from .audit_engine import ALGORITHM
 from .dictionary import Dictionary, Update, alias
+from .grain import asks_grain
 from .import_csv import BATCH_ROWS, Problem
 from .questions import Questions
+from .query_parse import follows_previous
 from .reports import private
 from .transforms import Column, Strict, difference
 from .versions import require_current
@@ -596,6 +598,53 @@ class Context:
             # Even a client ignoring the warning must not get a sendable copy.
             columns = [{"id": c["id"], "type": c["type"]} for c in columns]
         return columns, "" if blocked else question, replacement
+
+    def report(self, data, body, titles):
+        """Only this explicitly reviewed report flow may include ordinary headings."""
+        if body.section != "analysis" or not body.taskId or set(body.groups) - {"size"}:
+            raise Problem("invalid")
+        entry = self.questions.get(data, body.taskId)
+        if entry["result"] or entry["source"] not in {"report", "dictionary_ai", "ai", "auto", "review"}:
+            raise Problem("preview_stale", 409)
+        if body.question != entry["question"]:
+            raise Problem("invalid")
+        result = self.build(data, body)
+        if result["replacement"]:
+            result = self.build(data, body.model_copy(update={"question": result["replacement"]}))
+        if result["blocked"]:
+            return result
+        payload = result["payload"]
+        structure = entry["source"] == "dictionary_ai" or asks_grain(entry["question"])
+        payload["task"] = "structure" if structure else "analysis"
+        if titles:
+            forbidden, _ = self.names(data)
+            for col in payload["columns"]:
+                i = int(col["id"][7:]) - 1
+                title = normal(data["columns"][i])
+                if (
+                    i not in data["sensitiveColumns"]
+                    and re.fullmatch(r"[^\W\d_][\w .()%-]{0,79}", title)
+                    and not risky(title, set(), forbidden)
+                    and not re.search(
+                        r"passw|secret|token|key\b|phone|mobile|e.?mail|address|passport|"
+                        r"full.?name|first.?name|last.?name|birth|login|password|person|"
+                        r"фамили|имя|отчеств|фио|почт|телефон|адрес|рождени|паспорт|парол|снилс|инн",
+                        title, re.I,
+                    )
+                ):
+                    col["title"] = title
+        if entry["previousId"] and not structure and follows_previous(entry["question"]):
+            parent = self.questions.get(data, entry["previousId"])
+            s = parent["spec"]
+            if not parent["result"].get("grain"):
+                allowed = {c["id"] for c in payload["columns"]}
+                refs = {k: alias(int(s[k][1:])) for k in ("group", "measure") if s[k]}
+                if set(refs.values()) <= allowed:
+                    payload["previous"] = {
+                        "metric": s["metric"], "period": s["period"],
+                        "filtered": bool(s["filters"]), **refs,
+                    }
+        return result
 
     def build(self, data, body: ContextRequest):
         with self.catalog.connection() as db:
