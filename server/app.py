@@ -16,6 +16,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
+from .audit_api import router
+from .audit_store import Audits
 from .catalog import Catalog, clean_preview, new_id
 from .import_csv import (
     DEFAULT_LIMITS,
@@ -30,6 +32,11 @@ INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 API = "/api/v1"
 
 MESSAGES = {
+    "audit_key": "Choose key columns.",
+    "audit_constant": "Choose fields expected to be constant.",
+    "audit_normalize": "Select comparison rules.",
+    "audit_busy": "Another audit is in progress.",
+    "audit_changed": "The current plan was updated in another window.",
     "origin": "Open the local DAIL application.",
     "invalid": "Check the request fields.",
     "storage": "Could not read or write local data.",
@@ -86,6 +93,7 @@ class Confirmation(BaseModel):
 
 def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     catalog = Catalog(root)
+    audits = Audits(catalog)
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
     import_slot = asyncio.Semaphore(1)
@@ -105,9 +113,11 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             janitor.cancel()
             with suppress(asyncio.CancelledError):
                 await janitor
+            await run_in_threadpool(audits.shutdown)
             catalog.expire(close=True)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.include_router(router(audits))
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
@@ -124,14 +134,15 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             return failure("origin", 403)
         if changing and headers.get("content-type", "").startswith("application/json"):
             size = headers.get("content-length", "")
-            if not size.isdecimal() or int(size) > 32768:
+            maximum = 2_097_152 if "/versions/1/audits" in request.url.path else 32768
+            if not size.isdecimal() or int(size) > maximum:
                 return failure("invalid", 413)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-            "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            "connect-src 'self'; img-src data:; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         return response
 

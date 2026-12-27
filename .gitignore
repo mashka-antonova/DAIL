@@ -9,9 +9,11 @@ __pycache__/
 .pytest_cache/
 *.sqlite3*
 *.parquet
-# Local exports are private. Only the synthetic example belongs to the project.
+*.duckdb*
+# Local exports are private. Only the named synthetic examples belong to the project.
 *.csv
 !src/data/coupons_demo.csv
+!tests/fixtures/quality_sample.csv
 
 # Local settings and credentials
 .env

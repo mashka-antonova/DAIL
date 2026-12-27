@@ -73,6 +73,7 @@ const args = ['-E', '-X', 'utf8', '-B', '-m']
 if (task === 'test')
   run(python, [...args, 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py', '-v'])
 else if (task === 'bench') run(python, [...args, 'tests.bench_csv'])
+else if (task === 'quality') run(python, [...args, 'tests.bench_quality'])
 else if (task === 'start') run(python, [...args, 'server', '--open', ...process.argv.slice(3)])
 else if (task === 'serve') run(python, [...args, 'server', ...process.argv.slice(3)])
 else if (task !== 'setup') throw new Error('Unknown DAIL task')
