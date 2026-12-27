@@ -433,6 +433,10 @@ class Session:
     def identify(self):
         check = account_identity(self.rpc("account/read", refreshToken=False))
         require(not self.owner or check == self.owner, "account_changed")
+        # A reviewed report may span two independently isolated CLI processes.
+        # Bind them to the same login without persisting its identity.
+        require(getattr(self.control, "account", None) in (None, check), "account_changed")
+        self.control.account = check
         self.owner = check
         self.info["auth"] = True
 

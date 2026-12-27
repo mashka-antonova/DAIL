@@ -5,8 +5,8 @@ import { navigate } from '../projects/library.ts'
 import { Icon, useDail } from '../ui.tsx'
 import { Answer, answerDetails, groupName } from './Answer.tsx'
 import { describe, fieldName } from './fields.tsx'
+import { Findings, findings } from './Findings.tsx'
 import { type Entry } from './types.ts'
-import './report.css'
 
 type Props = { data: Dataset; entry: Entry; path: string }
 
@@ -16,7 +16,7 @@ export function Report({ data, entry, path }: Props) {
     library,
     state: { lang },
   } = useDail()
-  const { grain, report } = entry.result
+  const { grain, report, checksOnly, insight } = entry.result
   const extra = report?.more.map((part) => ({ ...entry, ...part })) ?? []
   const target = (i: number) => 'qa-' + entry.id + '-' + i
   function go(i: number) {
@@ -26,9 +26,9 @@ export function Report({ data, entry, path }: Props) {
   }
   return (
     <div className="qa-report">
-      {grain ? (
-        <GrainReport data={data} grain={grain} />
-      ) : (
+      <Findings data={data} result={entry.result} />
+      {grain && <GrainReport data={data} grain={grain} interpreted={!!insight?.answer} />}
+      {!grain && !checksOnly && (
         <>
           <Answer data={data} entry={entry} path={path}>
             {!!extra.length && (
@@ -48,7 +48,7 @@ export function Report({ data, entry, path }: Props) {
                 })}
               </div>
             )}
-            {report && (
+            {report && !insight?.answer && (
               <div className="qa-explanation">
                 <p>{report.explanation}</p>
                 {report.limitation && <p className="caption">{report.limitation}</p>}
@@ -119,7 +119,7 @@ function download(data: Dataset, entry: Entry, lang: Language) {
   append(doc.head, 'style', printStyles)
 
   const page = doc.body
-  const { grain, report } = entry.result
+  const { grain, report, checksOnly, insight } = entry.result
   append(page, 'strong', 'DAIL')
   append(page, 'small', [data.name, data.version, when(entry.time, lang)].join(' · '))
   append(
@@ -128,18 +128,41 @@ function download(data: Dataset, entry: Entry, lang: Language) {
     entry.question ||
       (grain ? t('Структура таблицы', 'Table structure') : describe(data, entry.spec, t)),
   )
+  const { checks, warning, title, basis, checked } = findings(data, entry.result, lang)
+  if (warning) append(page, 'p', warning)
+  else if (insight?.answer) {
+    append(page, 'strong', title)
+    append(page, 'p', insight.answer)
+    if (insight.limitation) append(page, 'small', insight.limitation)
+    if (insight.evidence.length) {
+      append(page, 'h2', basis)
+      const list = append(page, 'ul')
+      for (const line of insight.evidence) append(list, 'li', line)
+    }
+  }
+  if (checks.length) {
+    append(page, 'h2', checked)
+    for (const check of checks) {
+      const row = append(page, 'section')
+      append(row, 'b', check.title + ' · ' + check.value)
+      append(row, 'small', check.detail)
+    }
+  }
   if (grain) {
     const { ai, keys, rows, columns, missing, fields } = grain
     const names = (ids: string[]) => ids.map((id) => '«' + fieldName(data, id) + '»')
-    append(
-      page,
-      'strong',
-      ai ? t('Предположение ИИ', 'AI hypothesis') : t('Предположение DAIL', 'DAIL hypothesis'),
-    )
-    append(page, 'p', ai?.hypothesis ?? grain.hypothesis[lang])
-    if (ai?.limitation) append(page, 'p', ai.limitation)
-    const evidence = names(ai?.evidence ?? grain.evidence)
-    if (evidence.length) append(page, 'small', t('Основание', 'Evidence') + ' · ' + evidence.join(', '))
+    if (!insight?.answer) {
+      append(
+        page,
+        'strong',
+        ai ? t('Предположение ИИ', 'AI hypothesis') : t('Предположение DAIL', 'DAIL hypothesis'),
+      )
+      append(page, 'p', ai?.hypothesis ?? grain.hypothesis[lang])
+      if (ai?.limitation) append(page, 'p', ai.limitation)
+      const evidence = names(ai?.evidence ?? grain.evidence)
+      if (evidence.length)
+        append(page, 'small', t('Основание', 'Evidence') + ' · ' + evidence.join(', '))
+    }
     append(page, 'h2', t('Проверка по всем строкам', 'Checks across all rows'))
     append(
       page,
@@ -200,7 +223,7 @@ function download(data: Dataset, entry: Entry, lang: Language) {
           n(f.distinct),
       )
     }
-  } else {
+  } else if (!checksOnly) {
     const steps = [entry, ...(report?.more.map((part) => ({ ...entry, ...part })) ?? [])]
     for (const item of steps) {
       const { spec, result: r } = item
@@ -210,7 +233,7 @@ function download(data: Dataset, entry: Entry, lang: Language) {
       append(block, 'strong', total, 'total')
       if (summary) append(block, 'p', summary)
       if (scope) append(block, 'small', scope)
-      if (item === entry && report) {
+      if (item === entry && report && !insight?.answer) {
         append(block, 'p', report.explanation)
         if (report.limitation) append(block, 'small', report.limitation)
       }

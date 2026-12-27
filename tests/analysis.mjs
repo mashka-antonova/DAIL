@@ -11,6 +11,8 @@ export async function analysis(page, shot) {
   const total = page.locator('.qa-total')
   const box = page.locator('.qa-compose textarea')
   const values = page.locator('.qa-bars button b')
+  const interpret = page.getByLabel('Получить вывод ИИ по результатам')
+  const insight = page.locator('.qa-insight-answer')
   const guard = /\/(?:agent-runs|assistant\/test)$/
   let sent = 0
   await page.route(guard, (route) => {
@@ -117,14 +119,39 @@ export async function analysis(page, shot) {
   // Only the transport is a fixture in tests.report_server. The client
   // still obtains a consent token and the worker runs real DuckDB queries.
   await page.unroute(guard)
+  let submission
   const count = (request) => {
-    if (request.method() === 'POST' && guard.test(request.url())) sent++
+    if (request.method() === 'POST' && guard.test(request.url())) {
+      sent++
+      submission = request
+    }
+  }
+  async function checkLastRun(allowed, calls) {
+    const body = submission.postDataJSON()
+    assert.equal(body.interpret, allowed)
+    const history = await page.request.get(submission.url(), {
+      params: { task: body.context.taskId },
+    })
+    assert.equal(history.status(), 200)
+    const { runs, used } = await history.json()
+    assert.equal(used, calls)
+    assert.deepEqual(
+      runs.map((r) => [r.state, r.sent]),
+      [['done', calls]],
+    )
   }
   page.on('request', count)
+  assert.ok(await interpret.isChecked())
+  const packet = page.locator('.qa-packet pre')
+  assert.match(await packet.textContent(), /Шаблон второго запроса/)
+  await interpret.uncheck()
+  await packet.filter({ hasNotText: 'Шаблон второго запроса' }).waitFor({ state: 'attached' })
   await click('Включить ИИ и отправить')
   await page.locator('.qa-highlights').waitFor()
   assert.deepEqual(await total.allInnerTexts(), ['255,5', '51,1'])
   assert.equal(sent, 1)
+  assert.equal(await insight.count(), 0)
+  await checkLastRun(false, 1)
   await shot('report-metrics')
   await page.setViewportSize({ width: 390, height: 810 })
   await shot('report-metrics-mobile')
@@ -147,33 +174,75 @@ export async function analysis(page, shot) {
   await page.getByText(/Разбивка скрыта из-за малых групп/).waitFor()
   await click('Отменить отправку')
   assert.equal(sent, 1)
+  // One confirmation authorizes a plan and a conclusion grounded in the local result.
+  await box.fill('Какая общая выручка и есть ли полные повторы?')
+  await box.press('Enter')
+  await button('Подтвердить и отправить').waitFor()
+  assert.ok(await interpret.isChecked())
+  assert.equal(sent, 1)
+  await click('Подтвердить и отправить')
+  const summary = /Сумма составляет 255,5\. Полных повторов — 0\./
+  await insight.filter({ hasText: summary }).waitFor()
+  assert.equal(sent, 2)
+  await checkLastRun(true, 2)
+  await page.locator('.qa-insight details > summary').click()
+  assert.match(await page.locator('.qa-evidence li').first().innerText(), /255,5/)
+  const check = page.locator('.qa-checks > div').first()
+  assert.match(await check.innerText(), /Полные повторы строк/)
+  assert.match(await check.innerText(), /0 из 5/)
+  await shot('report-insight')
+  await page.setViewportSize({ width: 390, height: 810 })
+  await shot('report-insight-mobile')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  const reportDownload = page.waitForEvent('download')
+  await click('Скачать отчёт')
+  const html = await readFile(await (await reportDownload).path(), 'utf8')
+  assert.match(html, summary)
+  assert.match(html, /Полные повторы строк/)
+  assert.match(html, /Сопоставь итог с журналом продаж/)
+  assert.doesNotMatch(html, /<script|\[\[f\d+\]\]/i)
+  await page.reload()
+  await insight.filter({ hasText: summary }).waitFor()
+  assert.equal(sent, 2)
+  await checkLastRun(true, 2)
+  // An ungrounded conclusion leaves the checks accessible, without a bogus default count.
+  await box.fill('Есть ли лишние дубли строк?')
+  await box.press('Enter')
+  await click('Подтвердить и отправить')
+  await page
+    .locator('.qa-fallback')
+    .filter({ hasText: /не смог подтвердить/ })
+    .waitFor()
+  assert.match(await check.innerText(), /0 из 5/)
+  assert.equal(await total.count(), 0)
+  assert.doesNotMatch(await page.locator('.qa-report').innerText(), /Неверный вывод|f99999/)
+  await checkLastRun(true, 2)
+  assert.equal(sent, 3)
   await box.fill('Где лучше?')
   await box.press('Enter')
   await click('Подтвердить и отправить')
   await page.getByText('Сравнить выручку или количество продаж?').waitFor()
+  await checkLastRun(true, 1)
   await click('Изменить вопрос')
   await box.fill(grain)
   await box.press('Enter')
   await click('Подтвердить и отправить')
-  await page
-    .locator('.qa-report .dp-conclusion')
-    .getByText(/Вероятно, строка описывает продажу/)
-    .waitFor()
+  const conclusion = /Вероятно, это записи о продажах/
+  await insight.filter({ hasText: conclusion }).waitFor()
+  await checkLastRun(true, 2)
   await shot('report-grain')
   await click('Открыть словарь данных')
   await page.locator('.dp-grain').waitFor()
-  assert.equal(sent, 3)
+  assert.equal(sent, 5)
   await click('Описать с ИИ')
   await click('Подтвердить и отправить')
   await page.locator('.qa-review').waitFor({ state: 'detached' })
-  await page
-    .locator('.dp-conclusion')
-    .getByText(/Вероятно, строка описывает продажу/)
-    .waitFor()
+  await insight.filter({ hasText: conclusion }).waitFor()
+  await checkLastRun(true, 2)
   await shot('dictionary-agent')
   await page.reload()
   await page.locator('.dp-grain').waitFor()
-  assert.equal(sent, 4)
+  assert.equal(sent, 6)
   await click('Анализ', page.locator('.qa-tabs'))
   await page.getByLabel('С помощником ИИ').uncheck()
   page.off('request', count)

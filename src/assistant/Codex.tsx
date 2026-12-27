@@ -8,6 +8,7 @@ import './assistant.css'
 
 type Config = { enabled: boolean; busy: boolean; probe: string | null; cli?: string; cliError?: string }
 export type Info = {
+  phase?: 'planning' | 'calculating' | 'interpreting'
   stage?: 'cli' | 'config' | 'auth' | 'isolated' | 'quota' | 'connected' | 'valid'
   cli?: string
   auth?: boolean
@@ -196,8 +197,8 @@ export function Consent({ config }: { config: ReturnType<typeof useConfig> }) {
       {config.value?.cliError && <p role="alert">{failure(config.value.cliError, t)}</p>}
       <p>
         {t(
-          'Каждый запрос требует подтверждения и расходует лимит ChatGPT. Когда лимит закончится, возможен расход купленных кредитов. Проверка не резервирует лимит.',
-          'Each request requires confirmation and uses your ChatGPT allowance. Purchased credits may apply if it runs out. A check does not reserve your allowance.',
+          'Для отчёта можно подтвердить сразу два запроса к ИИ. Каждый расходует лимит ChatGPT. Когда лимит закончится, возможен расход купленных кредитов. Проверка не резервирует лимит.',
+          'You can approve two AI requests together for a report. Each uses your ChatGPT allowance. Purchased credits may apply if it runs out. A check does not reserve your allowance.',
         )}
       </p>
       {(issue || config.error) && <Notice error={(issue ?? config.error)!} />}

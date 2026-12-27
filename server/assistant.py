@@ -17,8 +17,9 @@ from .assistant_reply import SCHEMA, Strict, prompt, sample, validate_reply
 from .catalog import new_id, timestamp
 from .codex_transport import Unavailable, require
 from .import_csv import Problem
+from .interpretation import INSTRUCTIONS, INTERPRETATION_SCHEMA, evidence_for
 from .query_advice import QUERY_SCHEMA, query_prompt, read_query
-from .report_agent import REPORT_SCHEMA, read_report, report_prompt
+from .report_agent import RESEARCH_SCHEMA, REPORT_SCHEMA, read_report, report_prompt
 from .versions import require_current
 
 V = "/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}"
@@ -37,6 +38,7 @@ class Preview(Strict):
     context: ContextRequest
     purpose: Literal["plan", "explain", "query", "report"]
     titles: bool = False
+    interpret: bool = False
 
 
 class Send(Preview):
@@ -79,9 +81,11 @@ class Control:
     def __init__(self, owner, key, data, job):
         self.owner, self.id, self.data, self.job = owner, key, data, job
         self.stop = threading.Event()
-        self.start = time.monotonic()
+        self.started = self.start = time.monotonic()
         self.info = {}
-        self.sent = False
+        self.sent = 0
+        self.account = None
+        self.turn = 1
         self.checked = 0
         self.calculation = None
 
@@ -90,6 +94,12 @@ class Control:
         job = self.calculation
         if job:
             job.stop()
+
+    def phase(self, phase):
+        self.check(True)
+        self.info["phase"] = phase
+        with self.owner.catalog.connection() as db:
+            db.execute("UPDATE assistant_runs SET info=? WHERE id=?", (dump(self.info), self.id))
 
     def remaining(self):
         return max(0.01, 60 - (time.monotonic() - self.start))
@@ -125,12 +135,15 @@ class Control:
             if self.data:
                 require_current(db, self.data, self.data["epoch"])
             require(not self.stop.is_set() and self.owner.enabled, "stopped")
-            require(not self.sent, "budget")
+            require(self.sent + 1 == self.turn <= self.job.get("turns", 1), "budget")
+            if self.data:
+                budget = self.owner.budget(db, self.job["task"])
+                require(budget["used"] < budget["limit"], "budget")
             db.execute(
-                "UPDATE assistant_runs SET state='thinking',sent=1,info=? WHERE id=?",
-                (dump(self.info), self.id),
+                "UPDATE assistant_runs SET state='thinking',sent=?,info=? WHERE id=?",
+                (self.turn, dump(self.info), self.id),
             )
-            self.sent = True
+            self.sent = self.turn
 
 
 class Assistant:
@@ -224,7 +237,7 @@ class Assistant:
         if body.purpose == "report":
             if c.section != "analysis" or task["revision"] != 1:
                 raise Problem("preview_stale", 409)
-        elif body.titles:
+        elif body.titles or body.interpret:
             raise Problem("invalid")
         elif c.section == "analysis":
             if body.purpose != ("query" if task["revision"] == 1 else "explain"):
@@ -242,7 +255,8 @@ class Assistant:
         if result["blocked"]:
             return result, None
         if body.purpose == "report":
-            schema, text = REPORT_SCHEMA, report_prompt(result["payload"])
+            schema = RESEARCH_SCHEMA if body.interpret else REPORT_SCHEMA
+            text = report_prompt(result["payload"], body.interpret)
         elif body.purpose == "query":
             schema, text = QUERY_SCHEMA, query_prompt(result["payload"])
         else:
@@ -250,9 +264,10 @@ class Assistant:
         if len(text.encode()) > 64000:
             raise Problem("size_limit")
         stamp = task_key(task)
-        signature = fingerprint(
-            [data["id"], data["versionId"], c.model_dump(), body.titles, stamp, text, schema]
-        )
+        consent = [data["id"], data["versionId"], c.model_dump(), body.titles, stamp, text, schema]
+        if body.interpret:
+            consent.extend([INTERPRETATION_SCHEMA, "aggregate-evidence-v1"])
+        signature = fingerprint(consent)
         job = {
             "task": c.taskId,
             "revision": task["revision"],
@@ -266,6 +281,7 @@ class Assistant:
             "purpose": body.purpose,
             "text": text,
             "payload": result["payload"],
+            "turns": 2 if body.interpret else 1,
         }
         return result, job
 
@@ -274,6 +290,7 @@ class Assistant:
         return {
             **result,
             "prompt": job["text"] if job else "",
+            **({"interpretationPrompt": INSTRUCTIONS} if job and body.interpret else {}),
             "token": self.token(fingerprint([job["signature"], data["epoch"]])) if job else "",
         }
 
@@ -307,7 +324,7 @@ class Assistant:
                 if match:
                     return {"id": match[0], "cached": True}
                 budget = self.budget(db, job["task"])
-                if budget["used"] >= budget["limit"]:
+                if budget["used"] + job["turns"] > budget["limit"]:
                     raise Problem("assistant_budget", 409)
             key = new_id()
             db.execute(
@@ -333,20 +350,60 @@ class Assistant:
             self.pool.submit(self.worker, self.active)
             return {"id": key, "cached": False}
 
+    def interpret(self, control, report):
+        _, result = report
+        evidence = evidence_for(self.context, control, *report)
+        prompt = evidence.prompt()
+        fallback = "withheld"
+        if prompt and len(prompt.encode()) <= 64000:
+            control.phase("interpreting")
+            first = control.info
+            control.info = {"phase": "interpreting"}
+            control.turn = 2
+            control.start = time.monotonic()
+            try:
+                raw = codex_transport.invoke(control, prompt, INTERPRETATION_SCHEMA)
+                control.check(True)
+                result["insight"] = evidence.read(raw)
+                return
+            except Unavailable as exc:
+                fallback = str(exc)
+                if fallback in ("stopped", "version_changed"):
+                    raise
+            except subprocess.TimeoutExpired:
+                fallback = "timeout"
+            except OSError:
+                fallback = "disconnected"
+            except (KeyError, ValueError, TypeError, AttributeError):
+                fallback = "protocol"
+            finally:
+                # The CLI token counter starts at zero in each isolated session.
+                if "tokens" in first:
+                    control.info["tokens"] = first["tokens"] + control.info.get("tokens", 0)
+                control.info["planningModel"] = first.get("model")
+        result["insight"] = {"answer": "", "limitation": "", "evidence": [], "fallback": fallback}
+        control.info["interpretationError"] = fallback
+
     def worker(self, control):
         job = control.job
         error = reply = None
         report = None
         try:
+            if job["purpose"] == "report":
+                control.phase("planning")
             raw = codex_transport.invoke(control, job["text"], job.get("schema", SCHEMA))
             control.check(True)
             if job["purpose"] == "report":
-                plan = read_report(raw, job["payload"], control.data)
+                interpret = job["turns"] == 2
+                plan = read_report(raw, job["payload"], control.data, interpret)
                 if plan["kind"] == "clarification":
                     reply = plan
                 else:
+                    control.phase("calculating")
                     report = self.context.questions.report(control, plan)
                     control.check(True)
+                    if interpret:
+                        self.interpret(control, report)
                     reply = {"kind": "report"}
             elif job["purpose"] == "query":
                 reply = read_query(raw, job["payload"], control.data)
@@ -370,7 +427,7 @@ class Assistant:
         except Exception:  # noqa: BLE001 - never expose subprocess or private payload details
             error = "protocol"
         finally:
-            control.info["durationMs"] = round(1000 * (time.monotonic() - control.start))
+            control.info["durationMs"] = round(1000 * (time.monotonic() - control.started))
             with self.lock:
                 try:
                     with self.catalog.connection() as db:
@@ -385,9 +442,10 @@ class Assistant:
                         if report and not error and not self.context.questions.finish(db, job["task"], *report):
                             error = "version_changed"
                         state = "cancelled" if error == "stopped" else "error" if error else "done"
-                        if error == "quota_empty":
+                        quota_error = error or control.info.get("interpretationError")
+                        if quota_error == "quota_empty":
                             control.info["quota"] = False
-                        elif error == "quota_unknown":
+                        elif quota_error == "quota_unknown":
                             control.info.pop("quota", None)
                         db.execute(
                             "UPDATE assistant_runs SET state=?, info=?, reply=?,error=? WHERE id=?",

@@ -17,7 +17,11 @@ export function describe(data: Dataset, spec: Spec, t: T) {
     spec.group &&
       (spec.period === 'none' ? t('по полю ', 'by ') : periodLabel(spec.period, t) + ' · ') +
         name(spec.group),
-    ...spec.filters.map((f) => [name(f.column), opLabel(f.op, t), f.value].join(' ')),
+    ...spec.filters.map((f) =>
+      f.column === spec.measure && f.op === 'filled'
+        ? t('без пропусков', 'non-empty values only')
+        : [name(f.column), opLabel(f.op, t), f.value].filter(Boolean).join(' '),
+    ),
   ]
     .filter(Boolean)
     .join(' · ')

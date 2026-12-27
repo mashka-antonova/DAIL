@@ -13,6 +13,7 @@ from .catalog import new_id, timestamp
 from .grain import asks_grain, inspect_grain
 from .import_csv import Problem
 from .investigations import Job
+from .report_checks import run_checks
 from .transforms import Strict
 from .versions import require_current
 
@@ -100,6 +101,8 @@ class Questions:
                 control.calculation = job
                 control.check(True)
             result = query_engine.execute(self.catalog, data, spec, job)
+            if plan and plan.get("checks"):
+                result["checks"] = run_checks(self.catalog, data, plan["checks"], job)
             if plan and plan["kind"] == "structure":
                 fields = self.context.dictionary.get(data, self.context.audit(data))["fields"]
                 profile = inspect_grain(self.catalog, data, fields, job)
@@ -107,6 +110,8 @@ class Questions:
                     profile["ai"] = plan["ai"]
                 result["grain"] = profile
             elif plan:
+                if not plan["specs"]:
+                    result["checksOnly"] = True
                 result["report"] = {
                     "explanation": plan["explanation"],
                     "limitation": plan["limitation"],
@@ -235,8 +240,8 @@ class Questions:
                 step["filters"] = prior + extra
                 if len(step["filters"]) > 4:
                     raise Problem("analysis_failed")
-        spec = (query_engine.validate(data, {"metric": "count"})
-                if plan["kind"] == "structure" else plan["specs"][0])
+        spec = (plan["specs"][0] if plan.get("specs")
+                else query_engine.validate(data, {"metric": "count"}))
         result = self.calculate(data, spec, control.id, plan, control)
         result["runId"] = control.id
         return spec, result

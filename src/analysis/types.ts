@@ -36,6 +36,20 @@ export const blankSpec: Spec = {
 }
 export type Result = {
   runId?: string
+  insight?: {
+    answer: string
+    limitation: string
+    evidence: string[]
+    fallback?: string
+  }
+  checksOnly?: boolean
+  checks?: {
+    kind: 'duplicates' | 'coverage' | 'uniqueness'
+    columns: string[]
+    total: number
+    matched: number
+    distinct: number | null
+  }[]
   grain?: Grain
   report?: {
     explanation: string

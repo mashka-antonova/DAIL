@@ -4,8 +4,7 @@ import { get, post, problem, type Dataset, type Issue } from '../projects/api.ts
 import { useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
 import { baseFor } from '../assistant/Ask.tsx'
-import type { Grain } from './grain.ts'
-import type { Draft } from './types.ts'
+import type { Draft, Result } from './types.ts'
 import { requestId } from './open.ts'
 import { AgentReview } from './AgentReview.tsx'
 
@@ -14,7 +13,7 @@ export function DictionaryAgent({
   onResult,
 }: {
   data: Dataset
-  onResult: (grain: Grain) => void
+  onResult: (result: Result) => void
 }) {
   const { library, t } = useDail()
   const path = baseFor(library.id!, data) + '/questions'
@@ -25,7 +24,7 @@ export function DictionaryAgent({
   const [fresh, store] = useState<Draft>()
   const answer = fresh ?? saved.value
   useEffect(() => {
-    if (answer?.result?.grain) onResult(answer.result.grain)
+    if (answer?.result?.grain) onResult(answer.result)
   }, [answer, onResult])
   function done(entry: Draft) {
     store(entry)

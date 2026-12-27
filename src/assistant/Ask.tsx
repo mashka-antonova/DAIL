@@ -570,8 +570,8 @@ function Conversation({
           </button>
           <small>
             {t(
-              'Я подберу показатели. Перед отправкой ты увидишь, что получит Codex.',
-              'I’ll select the metrics. Review the Codex request before sending.',
+              'Я подберу проверки и объясню результаты. Ты увидишь, какие данные получит Codex.',
+              'I’ll select checks and explain the results. You can review what data Codex will receive.',
             )}
           </small>
           <div className="ai-prompts">

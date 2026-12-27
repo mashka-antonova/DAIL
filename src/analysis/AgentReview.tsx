@@ -12,6 +12,7 @@ import './agent.css'
 type Preview = {
   blocked: boolean
   prompt: string
+  interpretationPrompt?: string
   token: string
   payload: {
     question: string
@@ -51,12 +52,16 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
   const latest = log.value?.runs.filter((r) => r.purpose === 'report').at(-1)
   const active = running(latest)
   const [titles, share] = useState(true)
+  const [explain, setExplain] = useState(true)
+  const remaining = log.value ? log.value.limit - log.value.used : 0
+  const interpret = explain && remaining >= 2
   const [busy, wait] = useState('')
   const [error, warn] = useState<Issue>()
   const [cli, issue] = useState('')
   const body = {
     purpose: 'report',
     titles,
+    interpret,
     context: {
       taskId: draft.id,
       section: 'analysis',
@@ -69,7 +74,7 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
   const done = latest?.state === 'done' && latest.reply?.kind === 'report'
   const clarification = latest?.reply?.clarification
   const preview = useResource<Preview>(
-    !active && !done && !clarification ? JSON.stringify(body) : '',
+    log.value && !active && !done && !clarification ? JSON.stringify(body) : '',
     (s) => post<Preview>(base + '/agent-preview', body, s),
   )
   const p = preview.value
@@ -140,7 +145,6 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
       </button>
     </div>
   )
-  const full = log.value && log.value.used >= log.value.limit
   if (done)
     return ready.error ? (
       <Notice error={ready.error} retry={ready.refresh} />
@@ -161,14 +165,21 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
         <strong>
           {!active
             ? t('Проверяю данные…', 'Checking data…')
-            : latest?.state === 'checking'
-              ? t('Проверяю подключение…', 'Checking connection…')
-              : t(
-                  'Помощник выбирает показатели. DAIL проверит их по таблице…',
-                  'Selecting metrics and checking them against your table…',
-                )}
+            : latest?.info.phase === 'interpreting'
+              ? t(
+                  'Помощник изучает результаты и готовит ответ…',
+                  'Interpreting results and writing your answer…',
+                )
+              : latest?.info.phase === 'calculating'
+                ? t(
+                    'DAIL проверяет данные и считает показатели…',
+                    'Checking the data and calculating metrics…',
+                  )
+                : latest?.state === 'checking'
+                  ? t('Проверяю подключение…', 'Checking connection…')
+                  : t('Помощник выбирает проверки и показатели…', 'Selecting checks and metrics…')}
         </strong>
-        <div>
+        <div className="qa-actions">
           <button
             type="button"
             className="outline"
@@ -180,6 +191,11 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
           >
             {t('Остановить', 'Stop')}
           </button>
+          {active && log.value && (
+            <small className="caption">
+              {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {log.value.limit}
+            </small>
+          )}
         </div>
         {actionError && <Notice error={actionError} />}
       </div>
@@ -219,15 +235,20 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
       ) : (
         <>
           <strong>
-            {p.payload.task === 'structure'
+            {interpret
               ? t(
-                  'Помощник опишет поля и предложит, что означает строка. DAIL проверит пропуски и уникальность.',
-                  'The assistant will describe the fields and suggest what each row means. DAIL checks missing values and uniqueness.',
+                  'Помощник выберет проверки и объяснит результат. DAIL проведёт расчёты на компьютере.',
+                  'The assistant will select checks, DAIL will run them locally, and the assistant will explain the results.',
                 )
-              : t(
-                  'Помощник выберет показатели. DAIL посчитает их по этой версии и откроет отчёт.',
-                  'The assistant will select metrics. DAIL will calculate them on this version and open your report.',
-                )}
+              : p.payload.task === 'structure'
+                ? t(
+                    'Помощник опишет поля и предложит, что означает строка. DAIL проверит пропуски и уникальность.',
+                    'The assistant will describe the fields and suggest what each row means. DAIL checks missing values and uniqueness.',
+                  )
+                : t(
+                    'Помощник выберет показатели. DAIL посчитает их по этой версии и откроет отчёт.',
+                    'The assistant will select metrics. DAIL will calculate them on this version and open your report.',
+                  )}
           </strong>
           <div className="qa-packet">
             <p>
@@ -264,19 +285,66 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
               {titles && ' · ' + shared.length + t(' из ', ' of ') + fields.length}
             </label>
             {shared.length > 0 && <div className="qa-titles">{shared.join(' · ')}</div>}
+            {remaining >= 2 && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  className="qa-interpret"
+                  checked={interpret}
+                  disabled={!!busy}
+                  onChange={(e) => setExplain(e.target.checked)}
+                />
+                {t('Получить вывод ИИ по результатам', 'Get AI interpretation of results')}
+              </label>
+            )}
+            {interpret ? (
+              <p>
+                {t(
+                  'Во втором запросе Codex получит те же сведения и обезличенные итоги, например доли, суммы или средние. Названия групп, значения фильтров и итоги по группам, где меньше пяти строк, останутся на компьютере.',
+                  'A second request includes the same information and aggregate results such as shares, sums or averages. Group names, filter values and results for groups under five rows stay on this computer.',
+                )}
+              </p>
+            ) : (
+              remaining > 0 && (
+                <p>
+                  {remaining === 1 &&
+                    t(
+                      'По этому вопросу остался один запрос. ',
+                      'One request remains for this question. ',
+                    )}
+                  {t(
+                    'Результаты расчётов останутся на компьютере. ИИ не будет их объяснять.',
+                    'Calculation results stay local without AI interpretation.',
+                  )}
+                </p>
+              )
+            )}
             <details>
-              <summary>{t('Что именно получит Codex', 'Exact request to Codex')}</summary>
-              <pre tabIndex={0}>{p.prompt}</pre>
+              <summary>{t('Что получит Codex', 'What Codex will receive')}</summary>
+              <pre tabIndex={0}>
+                {p.prompt}
+                {interpret &&
+                  p.interpretationPrompt &&
+                  '\n\n' +
+                    t('Шаблон второго запроса', 'Second request template') +
+                    '\n' +
+                    p.interpretationPrompt}
+              </pre>
             </details>
           </div>
           <p className="caption">
+            {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {log.value.limit}.{' '}
+            {remaining > 0 &&
+              (interpret
+                ? t('Ты подтверждаешь до двух запросов. ', 'You approve up to two requests. ')
+                : t('Ты подтверждаешь один запрос. ', 'You approve one request. '))}
             {t(
-              'Один запрос расходует лимит ChatGPT. Если лимит закончится, возможен расход купленных кредитов.',
-              'One request uses your ChatGPT allowance. Purchased credits may apply if it runs out.',
+              'Каждый расходует лимит ChatGPT. Если лимит закончится, возможен расход купленных кредитов.',
+              'Each uses your ChatGPT allowance. Purchased credits may apply if it runs out.',
             )}
           </p>
           <div className="qa-actions">
-            {full ? (
+            {remaining <= 0 ? (
               <button
                 type="button"
                 className="outline"

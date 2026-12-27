@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useDail } from '../ui.tsx'
 import { Tabs } from '../analysis/Analysis.tsx'
 import { DictionaryAgent } from '../analysis/DictionaryAgent.tsx'
+import { Findings } from '../analysis/Findings.tsx'
+import type { Result } from '../analysis/types.ts'
 import type { Grain, GrainField } from '../analysis/grain.ts'
 import { get, problem, type Dataset, type Issue, type Overview } from '../projects/api.ts'
 import { navigate } from '../projects/library.ts'
@@ -55,7 +57,8 @@ export function DictionaryPage({ data, project }: Props) {
 function Workspace({ data }: { data: Dataset }) {
   const { t } = useDail()
   const { value, path, error, refresh } = useEntries(data)
-  const [grain, setGrain] = useState<Grain>()
+  const [result, setResult] = useState<Result>()
+  const grain = result?.grain
   return (
     <>
       <section className="paper dp-panel">
@@ -68,8 +71,9 @@ function Workspace({ data }: { data: Dataset }) {
             )}
           </p>
         )}
-        <DictionaryAgent data={data} onResult={setGrain} />
-        {grain && <GrainReport grain={grain} data={data} />}
+        <DictionaryAgent data={data} onResult={setResult} />
+        {result && <Findings data={data} result={result} />}
+        {grain && <GrainReport grain={grain} data={data} interpreted={!!result?.insight?.answer} />}
       </section>
       {error ? (
         <Notice error={error} retry={refresh} />
@@ -82,7 +86,15 @@ function Workspace({ data }: { data: Dataset }) {
   )
 }
 
-export function GrainReport({ data, grain }: { data: Dataset; grain: Grain }) {
+export function GrainReport({
+  data,
+  grain,
+  interpreted,
+}: {
+  data: Dataset
+  grain: Grain
+  interpreted: boolean
+}) {
   const {
     t,
     state: { lang },
@@ -103,19 +115,21 @@ export function GrainReport({ data, grain }: { data: Dataset; grain: Grain }) {
             : pct(filledPct)) + '%'
   return (
     <section className="dp-grain">
-      <div role="status" className="dp-conclusion">
-        <span className="minor">
-          {ai ? t('Предположение ИИ', 'AI hypothesis') : t('Предположение DAIL', 'DAIL hypothesis')}
-        </span>
-        <p lang={ai?.language ?? lang}>{ai?.hypothesis ?? grain.hypothesis[lang]}</p>
-        {ai?.limitation && <p lang={ai.language}>{ai.limitation}</p>}
-        {!!evidence.length && (
-          <p className="caption">
-            {t('Поля, на которых основан вывод', 'Fields behind this interpretation')} ·{' '}
-            {names(evidence).join(', ')}
-          </p>
-        )}
-      </div>
+      {!interpreted && (
+        <div role="status" className="dp-conclusion">
+          <span className="minor">
+            {ai ? t('Предположение ИИ', 'AI hypothesis') : t('Предположение DAIL', 'DAIL hypothesis')}
+          </span>
+          <p lang={ai?.language ?? lang}>{ai?.hypothesis ?? grain.hypothesis[lang]}</p>
+          {ai?.limitation && <p lang={ai.language}>{ai.limitation}</p>}
+          {!!evidence.length && (
+            <p className="caption">
+              {t('Поля, на которых основан вывод', 'Fields behind this interpretation')} ·{' '}
+              {names(evidence).join(', ')}
+            </p>
+          )}
+        </div>
+      )}
       <dl className="dp-metrics">
         <div>
           <dt>{t('Строк', 'Rows')}</dt>

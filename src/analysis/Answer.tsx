@@ -422,6 +422,11 @@ function Method({ entry, data }: Pick<Props, 'entry' | 'data'>) {
             'Сумму чисел делим на количество распознанных чисел.',
             'The sum is divided by the number of valid numeric values.',
           )}
+        {spec.metric === 'median' &&
+          t(
+            'Числа упорядочиваем и берём значение посередине. Если чисел чётное количество, берём среднее двух центральных.',
+            'We sort the numbers and take the middle value. For an even count, we average the two middle values.',
+          )}
         {r.groupCount > r.groups.length &&
           t(
             ' Итог по выборке учитывает и группы за пределами графика.',
@@ -465,7 +470,7 @@ export function answerDetails(data: Dataset, entry: Entry, lang: Language, t: T)
       ? '—'
       : Number.isSafeInteger(v)
         ? (v || 0).toLocaleString(language)
-        : spec.metric === 'avg'
+        : spec.metric === 'avg' || spec.metric === 'median'
           ? (Math.abs(v) < 0.1 ? small : average).format(v)
           : format.format(v)
   const ratio: Format = (v) =>

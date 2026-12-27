@@ -82,6 +82,7 @@ export function Analysis({ data, project, questionId }: Props) {
   const editor = useRef<HTMLDivElement>(null)
   const busy = !!pending
   const loaded = entry?.result
+  const hasCalculation = loaded && !loaded.grain && !loaded.checksOnly
   const review = entry && !loaded && (entry.source === 'report' || entry.source === 'ai')
   const spec = params ?? (!dismissed && entry && !loaded && !review ? entry.spec : undefined)
   const previous = history.value?.find((h) => h.id === entry?.previousId)
@@ -112,7 +113,7 @@ export function Analysis({ data, project, questionId }: Props) {
         epoch: data.epoch,
         ...(mode === 'manual' ? { spec } : {}),
         ...(!run
-          ? { mode, question: title, previousId: loaded && !loaded.grain && follow ? entry.id : null }
+          ? { mode, question: title, previousId: hasCalculation && follow ? entry.id : null }
           : {}),
       }
       const answer = await post<Draft>(run ? path + '/' + entry.id + '/run' : path, body)
@@ -137,7 +138,7 @@ export function Analysis({ data, project, questionId }: Props) {
     box.current?.focus()
   }
   const hints =
-    loaded && !loaded.grain && follow && entry.spec.metric !== 'rows'
+    hasCalculation && follow && entry.spec.metric !== 'rows'
       ? [
           ...(entry.spec.measure && entry.spec.metric !== 'distinct' && entry.spec.metric !== 'avg'
             ? [t('А теперь среднее', 'Now average')]
@@ -160,7 +161,7 @@ export function Analysis({ data, project, questionId }: Props) {
         t('Что означает одна строка?', 'What does one row represent?'),
         ...(agent
           ? [
-              t('Какие показатели описывают эти данные?', 'Which metrics describe this data?'),
+              t('Есть ли полностью одинаковые строки?', 'Are there exact duplicate rows?'),
               (fields.value?.fields ?? []).some((f) => f.suggestedRole === 'time')
                 ? t('Что изменилось со временем?', 'What changed over time?')
                 : t('Чем различаются группы?', 'How do the groups differ?'),
@@ -205,7 +206,7 @@ export function Analysis({ data, project, questionId }: Props) {
             <>
               <Report data={data} entry={{ ...entry, result: loaded }} path={path} />
               <div className="qa-actions">
-                {!loaded.grain && (
+                {hasCalculation && (
                   <button
                     type="button"
                     className="outline"
@@ -238,7 +239,7 @@ export function Analysis({ data, project, questionId }: Props) {
               onManual={() => choose(entry.spec)}
             />
           )}
-          {loaded && !loaded.grain && (
+          {hasCalculation && (
             <Advisor key={entry.id} data={data} entry={{ ...entry, result: loaded }} />
           )}
           {!loaded && !review && (
@@ -296,7 +297,7 @@ export function Analysis({ data, project, questionId }: Props) {
                 ? t('Уточни вопрос', 'Refine your question')
                 : t('Что хочешь узнать из данных?', 'What would you like to know?')}
           </h2>
-          {loaded && !loaded.grain && (
+          {hasCalculation && (
             <label className="check">
               <input type="checkbox" checked={follow} onChange={(e) => tie(e.target.checked)} />
               {t(
@@ -346,8 +347,8 @@ export function Analysis({ data, project, questionId }: Props) {
           <p className="qa-caption">
             {agent
               ? t(
-                  'Можно не знать названия столбцов. Перед отправкой ты увидишь запрос к Codex.',
-                  'No field names required. You will review the Codex request before sending.',
+                  'Можно не знать названия столбцов. Помощник сам выберет проверки и объяснит результаты после твоего подтверждения.',
+                  'No field names required. Once you confirm, the assistant will choose checks and explain the results.',
                 )
               : t(
                   'Расчёт на компьютере без отправки в Codex.',
