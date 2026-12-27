@@ -12,6 +12,7 @@ import { quality, qualitySample } from './quality.mjs'
 import { versions } from './versions.mjs'
 import { study, studyPages } from './study.mjs'
 import { assistant } from './assistant.mjs'
+import { analysis } from './analysis.mjs'
 
 const folder = fileURLToPath(new URL('../.checks/projects/', import.meta.url))
 await mkdir(folder, { recursive: true })
@@ -287,6 +288,7 @@ try {
   await qualitySample(page, shot)
   await versions(page, shot, sample)
   await assistant(page, shot)
+  await analysis(page, shot)
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')

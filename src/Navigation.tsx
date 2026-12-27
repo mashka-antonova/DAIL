@@ -3,6 +3,7 @@ import { status, type Page } from './core/state.ts'
 import { stageName } from './core/words.ts'
 import type { T } from './core/demo.ts'
 import { Icon, now, useDail, useStudy } from './ui.tsx'
+import { navigate } from './projects/library.ts'
 
 export const statusLabel = (key: ReturnType<typeof status>, t: T) =>
   ({
@@ -49,7 +50,14 @@ function Plan() {
 export function Navigation() {
   const { state, send, t, library } = useDail()
   const [open, setOpen] = useState(false)
-  const pageShown = library.screen ? (library.screen === 'import' ? 'sources' : 'projects') : state.page
+  const pageShown =
+    library.path.split('/')[3] === 'analysis'
+      ? 'analysis'
+      : library.screen
+        ? library.screen === 'import'
+          ? 'sources'
+          : 'projects'
+        : state.page
   const study = pageShown === 'study' && state.mode === 'research'
   const go = (page: Page, icon: string, label: string) => (
     <button
@@ -95,6 +103,16 @@ export function Navigation() {
         {!study && (
           <>
             {go('projects', '▤', t('Проекты', 'Projects'))}
+            {library.screen === 'project' && library.id && library.table && (
+              <button
+                type="button"
+                onClick={() => navigate('project/' + library.id + '/' + library.table + '/analysis')}
+                aria-current={library.path.split('/')[3] === 'analysis' ? 'page' : undefined}
+              >
+                <Icon>▥</Icon>
+                {t('Анализ данных', 'Data analysis')}
+              </button>
+            )}
             {go('sources', '◫', t('Источники', 'Data sources'))}
           </>
         )}

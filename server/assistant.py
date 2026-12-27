@@ -17,6 +17,7 @@ from .assistant_reply import SCHEMA, Strict, prompt, sample, validate_reply
 from .catalog import new_id, timestamp
 from .codex_transport import Unavailable, require
 from .import_csv import Problem
+from .query_advice import QUERY_SCHEMA, query_prompt, read_query
 from .versions import require_current
 
 V = "/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}"
@@ -33,7 +34,7 @@ def fingerprint(data):
 
 class Preview(Strict):
     context: ContextRequest
-    purpose: Literal["plan", "explain"]
+    purpose: Literal["plan", "explain", "query"]
 
 
 class Send(Preview):
@@ -96,7 +97,7 @@ class Control:
                 current["epoch"] == data["epoch"] and current["versionId"] == data["versionId"],
                 "version_changed",
             )
-            task = self.owner.studies.get(data, self.job["task"])
+            task = self.owner.target(data, self.job["task"])
             require(
                 task["active"]
                 and task["status"] not in ("running", "stale")
@@ -199,24 +200,40 @@ class Assistant:
             self.pending[key] = (signature, now + 600)
             return key
 
+    def target(self, data, key):
+        if key.startswith("q"):
+            return self.context.questions.target(data, key)
+        return self.studies.get(data, key)
+
     def prepare(self, data, body):
         c = body.context
         if not c.taskId:
             raise Problem("invalid")
         with self.catalog.connection() as db:
             require_current(db, data, data["epoch"])
-        task = self.studies.get(data, c.taskId)
+        task = self.target(data, c.taskId)
+        if c.section == "analysis":
+            if body.purpose != ("query" if task["revision"] == 1 else "explain"):
+                if isinstance(body, Send):
+                    raise Problem("preview_stale", 409)
+                raise Problem("invalid")
+        elif body.purpose == "query":
+            raise Problem("invalid")
         if task["status"] == "running":
             raise Problem("assistant_busy", 409)
         result = self.context.build(data, c)
         if result["blocked"]:
             return result, None
-        text = prompt(result["payload"], body.purpose)
+        is_query = body.purpose == "query"
+        schema = QUERY_SCHEMA if is_query else SCHEMA
+        text = (
+            query_prompt(result["payload"]) if is_query else prompt(result["payload"], body.purpose)
+        )
         if len(text.encode()) > 64000:
             raise Problem("size_limit")
         stamp = task_key(task)
         signature = fingerprint(
-            [data["id"], data["versionId"], c.model_dump(), stamp, text, SCHEMA]
+            [data["id"], data["versionId"], c.model_dump(), stamp, text, schema]
         )
         job = {
             "task": c.taskId,
@@ -224,6 +241,7 @@ class Assistant:
             "stamp": stamp,
             "signature": signature,
             "review": body,
+            "schema": schema,
             "section": c.section,
             "auditId": c.auditId,
             "question": c.question,
@@ -301,14 +319,18 @@ class Assistant:
         job = control.job
         error = reply = None
         try:
-            raw = codex_transport.invoke(control, job["text"], SCHEMA)
+            raw = codex_transport.invoke(control, job["text"], job.get("schema", SCHEMA))
             control.check(True)
-            reply = validate_reply(
-                raw,
-                job["payload"],
-                job["purpose"],
-                self.studies if control.data else None,
-                control.data,
+            reply = (
+                read_query(raw, job["payload"], control.data)
+                if job["purpose"] == "query"
+                else validate_reply(
+                    raw,
+                    job["payload"],
+                    job["purpose"],
+                    self.studies if control.data else None,
+                    control.data,
+                )
             )
             control.info["valid"] = True
         except Unavailable as e:
@@ -365,7 +387,7 @@ class Assistant:
             return unpack(row)
 
     def history(self, data, task):
-        target = self.studies.get(data, task)
+        target = self.target(data, task)
         stamp = task_key(target)
         with self.catalog.connection() as db:
             rows = db.execute(
@@ -385,7 +407,7 @@ class Assistant:
             row = self.read(data, key)
             if row["state"] != "done" or row["decision"]:
                 raise Problem("invalid", 409)
-            task = self.studies.get(data, row["task"])
+            task = self.target(data, row["task"])
             if (
                 not task["active"]
                 or task["status"] in ("running", "stale")
@@ -470,7 +492,7 @@ class Assistant:
 
         @routes.post(V + "/investigations/{task}/extend")
         def increase(task: str, data=scope):
-            self.studies.get(data, task)
+            self.target(data, task)
             with self.lock, self.catalog.connection() as db:
                 db.execute("begin immediate")
                 require_current(db, data, data["epoch"])

@@ -37,6 +37,10 @@ INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 API = "/api/v1"
 
 MESSAGES = {
+    "analysis_done": "This question already has an answer.",
+    "analysis_failed": "Could not complete the calculation.",
+    "analysis_busy": "Another calculation is running.",
+    "analysis_cancelled": "Calculation cancelled.",
     "assistant_off": "Assistant disabled.",
     "assistant_busy": "Finish the current operation first.",
     "assistant_budget": "Task budget exhausted.",
@@ -133,6 +137,7 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             with suppress(asyncio.CancelledError):
                 await janitor
             await run_in_threadpool(assistant.shutdown)
+            await run_in_threadpool(context.questions.stop)
             await run_in_threadpool(studies.shutdown)
             await run_in_threadpool(audits.shutdown)
             catalog.expire(close=True)
@@ -143,6 +148,7 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     app.include_router(distributions.router(catalog))
     app.include_router(studies.router())
     app.include_router(context.router())
+    app.include_router(context.questions.router())
     app.include_router(assistant.router())
 
     @app.middleware("http")

@@ -1,0 +1,264 @@
+#dail-solstice .qa-answer {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  container: qa-answer / inline-size;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+
+  .qa-top {
+    display: flex;
+    align-items: center;
+    gap: clamp(18px, 4cqw, 38px);
+  }
+  .qa-top > div:first-child {
+    min-width: 0;
+    max-width: 45%;
+  }
+  .qa-title {
+    display: block;
+    font-weight: 600;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .qa-total {
+    display: block;
+    font: 400 clamp(34px, 6cqw, 46px)/1.12 var(--roman);
+    color: var(--ink);
+    letter-spacing: -0.035em;
+    margin-top: 3px;
+  }
+  .qa-summary {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    border-left: 1px solid var(--hair);
+    padding: 4px 0 4px clamp(18px, 4cqw, 38px);
+  }
+  .qa-summary p {
+    font-size: 15px;
+    line-height: 1.55;
+    font-weight: 600;
+  }
+  .qa-filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .qa-filters > span {
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--soft);
+    font-size: 13px;
+    white-space: pre-wrap;
+  }
+  .qa-warning {
+    padding-inline-start: 11px;
+    border-inline-start: 3px solid var(--pop);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .qa-figure {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin: 0;
+    border-top: 1px solid var(--hair);
+    padding-top: 14px;
+  }
+  .qa-figure h3 {
+    font: 600 15px/1.35 var(--font);
+  }
+  .qa-switch {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    background: var(--soft);
+    border-radius: 11px;
+  }
+  .qa-switch button {
+    color: var(--mut);
+    font-weight: 600;
+    padding: 6px 12px;
+  }
+  .qa-switch button[aria-pressed='true'] {
+    color: var(--violet);
+    background: var(--cardx);
+    box-shadow: 0 1px 5px #22160010;
+  }
+  .qa-bars,
+  .qa-groups {
+    max-height: min(480px, 60dvh);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .qa-bars button {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 25%) minmax(0, 1fr) minmax(0, 18%) 16px;
+    justify-content: stretch;
+    gap: 12px;
+    padding: 9px 5px;
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    min-height: 40px;
+  }
+  .qa-bars button:focus-visible {
+    outline-offset: -2px;
+  }
+  .qa-bars button:hover {
+    background-color: color-mix(in srgb, var(--haze) 55%, var(--cardx));
+  }
+  .qa-name {
+    white-space: pre-wrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .qa-track {
+    background: var(--bar-track);
+    position: relative;
+    display: block;
+    height: 16px;
+    border-radius: 4px;
+  }
+  .qa-track > span {
+    position: absolute;
+    inset-block: 0;
+    background: var(--violet);
+    border-radius: 4px;
+  }
+  .qa-track > span.qa-neg {
+    background: var(--pop);
+  }
+  .qa-track > span.qa-zero {
+    background: var(--mut);
+    inset-block: -3px;
+    width: 1px;
+    z-index: 1;
+  }
+  .qa-bars button b {
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .qa-bars button .glyph {
+    color: var(--violet);
+  }
+  .qa-groups table {
+    font: 14px/1.4 var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .qa-groups :is(th, td) {
+    vertical-align: middle;
+    text-align: right;
+  }
+  .qa-groups :is(th, td):first-child {
+    text-align: left;
+  }
+  .qa-groups th {
+    max-width: 260px;
+    white-space: normal;
+    word-break: normal;
+  }
+  .qa-groups td button {
+    white-space: pre-wrap;
+    max-width: min(290px, 60cqw);
+    overflow-wrap: anywhere;
+  }
+  .qa-open {
+    justify-self: start;
+  }
+  .qa-method {
+    border-top: 1px solid var(--hair);
+    font-size: 13px;
+  }
+  .qa-method summary {
+    padding-block: 11px 5px;
+    cursor: pointer;
+    color: var(--violet);
+    font-weight: 600;
+  }
+  .qa-method :is(summary, pre):focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 2px;
+  }
+  .qa-method p {
+    margin-top: 9px;
+  }
+  .qa-method pre {
+    max-height: 310px;
+    overflow: auto;
+    border-radius: 10px;
+    padding: 14px;
+    font: 12px/1.55 var(--mono);
+    color: var(--ink);
+    background: var(--soft);
+  }
+}
+#dail-solstice .library :is(.qa-answer, .qa-source) .qa-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  min-width: 0;
+}
+#dail-solstice dialog.qa-source {
+  width: min(1060px, 94vw);
+}
+#dail-solstice .qa-source .dialog-head h2 {
+  overflow: auto;
+  max-height: 12dvh;
+  min-width: 0;
+}
+#dail-solstice .qa-records td.qa-mark {
+  background: color-mix(in srgb, var(--haze) 55%, var(--cardx));
+}
+#dail-solstice .qa-records .qa-line .qp {
+  flex: 1 1 232px;
+}
+#dail-solstice .qa-records .qp-pages {
+  justify-content: flex-end;
+}
+#dail-solstice .qa-answer .qa-records .table-scroll {
+  max-height: min(410px, 50dvh);
+}
+
+@container qa-answer (max-width:510px) {
+  #dail-solstice .qa-answer {
+    .qa-top {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+    .qa-top > div:first-child {
+      max-width: none;
+    }
+    .qa-summary {
+      border: none;
+      padding: 0;
+    }
+    .qa-summary p {
+      font-size: 14px;
+    }
+    .qa-bars button {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 42%) 17px;
+      gap: 6px;
+      padding-block: 10px;
+    }
+    .qa-track {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      height: 10px;
+    }
+    .qa-name {
+      -webkit-line-clamp: 2;
+    }
+    .qa-switch button {
+      min-height: 36px;
+    }
+  }
+}

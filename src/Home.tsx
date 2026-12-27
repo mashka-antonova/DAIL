@@ -47,8 +47,8 @@ export function Home() {
     ? t('Что ты хочешь узнать из файла?', 'What would you like to know about the file?')
     : selected
       ? t(
-          'Например, в каких столбцах есть пропуски?',
-          'For example, which columns have missing values?',
+          'Что посчитать? Например, сумму продаж по регионам',
+          'What should we calculate? For example, total sales by region',
         )
       : t(
           'Например, почему в декабре снизился средний чек?',
@@ -225,8 +225,8 @@ export function OtherPage() {
           {live && (
             <p className="copy">
               {t(
-                'Загрузи CSV или выбери сохранённую таблицу на главной. Задай вопрос и выбери «Быстрый ответ» для локального расчёта или «Исследование» для работы по этапам. В таблице можно проверить качество данных, подготовить новую версию и сравнить её с исходной. «Спросить DAIL» открывает помощника. Для отправки вопроса в Codex нужно отдельное подтверждение.',
-                'Upload a CSV or choose a saved table on the home page. Ask a question and choose Quick answer for a local calculation or Research to work step by step. Open the table to check data quality, prepare a new version and compare it with the original. Ask DAIL opens the assistant. Sending a question to Codex requires separate confirmation.',
+                'Загрузи CSV или выбери сохранённую таблицу на главной. Задай вопрос и выбери «Быстрый ответ» для локального расчёта или «Исследование» для работы по этапам. Открой «Анализ» сразу после загрузки или после очистки. Например, спроси «Сумма выручки по регионам», а затем «А теперь по месяцам?». В каждой версии своя история вопросов. «Спросить DAIL» открывает помощника. Для отправки вопроса в Codex нужно отдельное подтверждение.',
+                'Upload a CSV or choose a saved table on the home page. Ask a question and choose Quick answer for a local calculation or Research to work step by step. Open Analysis immediately after import or after cleaning. Try “Total sales by region” and then “Now by month”. Each version has its own question history. Ask DAIL opens the assistant. Sending a question to Codex requires separate confirmation.',
               )}
             </p>
           )}

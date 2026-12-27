@@ -39,7 +39,7 @@ type Card = {
   role: string
   share: boolean
 }
-type Field = {
+export type Field = {
   columnId: string
   alias: string
   type: string
@@ -54,7 +54,7 @@ type Field = {
 type Entries = { fields: Field[]; sample: number; audited: boolean; epoch: number }
 type DictProps = { data: Dataset; columnId?: string | null }
 
-function useEntries(data: Dataset, open = true) {
+export function useEntries(data: Dataset, open = true) {
   const { library } = useDail()
   const base = recordPath(library.id!, data.id) + '/versions/' + data.versionId
   const path = base + '/dictionary'
@@ -362,6 +362,11 @@ export type SharedFact = {
 function metricName(key: string, t: T): string {
   const labels: Record<string, [string, string]> = {
     rows: ['Записи', 'Records'],
+    answer_count: ['Число записей', 'Record count'],
+    answer_distinct: ['Уникальные значения', 'Distinct values'],
+    answer_sum: ['Сумма', 'Sum'],
+    answer_avg: ['Среднее', 'Average'],
+    answer_median: ['Медиана', 'Median'],
     columns: ['Столбцы', 'Columns'],
     complete_rows: ['Полные записи', 'Complete records'],
     duplicate_participants: ['Участники совпадений', 'Matching records'],
@@ -394,14 +399,15 @@ function metricName(key: string, t: T): string {
   return pair ? t(...pair) : key
 }
 
-export function factLabel(fact: SharedFact, data: Dataset, t: T) {
+export function factLabel(fact: SharedFact, data: Dataset, t: T, groupNames?: (string | null)[]) {
   const field = fact.column && data.columns[Number(fact.column.slice(7)) - 1]
   const group =
     fact.group === 'other'
       ? t('Остальные', 'Other')
       : fact.group === 'missing'
         ? t('Пропуски', 'Missing')
-        : fact.group?.replace('group_', t('Группа ', 'Group '))
+        : (groupNames?.[Number(fact.group?.slice(6)) - 1] ??
+          fact.group?.replace('group_', t('Группа ', 'Group ')))
   const method: Record<string, string> = {
     raw_unique: t('Точные значения без повторов', 'Exact labels without repeats'),
     raw_all: t('Точные значения', 'Exact labels'),
@@ -418,10 +424,10 @@ export function factLabel(fact: SharedFact, data: Dataset, t: T) {
     .join(' · ')
 }
 
-export function factText(fact: SharedFact, data: Dataset, t: T) {
+export function factText(fact: SharedFact, data: Dataset, t: T, groupNames?: (string | null)[]) {
   const fmt = (n: number) => n.toLocaleString(t('ru-RU', 'en-US'), { maximumSignificantDigits: 12 })
   return (
-    factLabel(fact, data, t) +
+    factLabel(fact, data, t, groupNames) +
     ' · ' +
     fmt(fact.value) +
     (fact.total != null ? t(' из ', ' of ') + fmt(fact.total) : '') +
@@ -430,6 +436,7 @@ export function factText(fact: SharedFact, data: Dataset, t: T) {
 }
 
 const groupLabels = {
+  answer: ['Сводка текущего ответа без названий групп', 'Current answer without group labels'],
   size: ['Размер таблицы', 'Table size'],
   missing: ['Сводка пропусков', 'Missing values'],
   duplicates: ['Сводка совпадений', 'Duplicates'],
@@ -457,7 +464,7 @@ type ContextRequest = Scope & {
 }
 export type SendBody = {
   context: ContextRequest
-  purpose: 'plan' | 'explain'
+  purpose: 'plan' | 'explain' | 'query'
   token: string
 }
 type Review = {
@@ -480,6 +487,14 @@ type Props = Scope & {
 
 function warning(code: string, t: T) {
   const hints: Record<string, [string, string]> = {
+    withheldGroups: [
+      'Разбивка скрыта из-за малых групп или неполного списка.',
+      'Breakdown withheld for small groups or an incomplete list.',
+    ],
+    answerSubset: [
+      'Чтобы добавить итог, выбери все поля расчёта.',
+      'Select all fields in the calculation to share its summary.',
+    ],
     headers: [
       'В вопросе есть названия столбцов. Замени их нейтральными метками или переформулируй вопрос.',
       'The question contains column names. Replace them with neutral aliases or rephrase the question.',
@@ -544,7 +559,8 @@ function warning(code: string, t: T) {
 }
 
 function initialGroups(purpose: Props['purpose'], section: string): Group[] {
-  if (purpose === 'plan') return []
+  if (purpose === 'plan' || purpose === 'query') return []
+  if (section === 'analysis') return ['answer']
   if (section === 'quality' || section === 'finding') return ['missing', 'duplicates', 'quality']
   if (section === 'preparation' || section === 'comparison') return ['comparison']
   if (section === 'study') return ['counts']
@@ -638,9 +654,11 @@ export function ContextForm({
     <section className="dict-review dict-stack">
       <h3>{t('Что увидит помощник', 'What the assistant will see')}</h3>
       <p className="dict-note">
-        {purpose === 'plan'
-          ? t('Задача · предложить план', 'Task · propose a plan')
-          : t('Задача · объяснить результаты', 'Task · explain the results')}{' '}
+        {purpose === 'query'
+          ? t('Задача · подобрать расчёт', 'Task · suggest a calculation')
+          : purpose === 'plan'
+            ? t('Задача · предложить план', 'Task · propose a plan')
+            : t('Задача · объяснить результаты', 'Task · explain the results')}{' '}
         · {state.lang.toUpperCase()}
       </p>
       <label>
@@ -726,17 +744,23 @@ export function ContextForm({
       )}
       <fieldset>
         <legend>{t('Добавить к вопросу', 'Include with the question')}</legend>
-        {(Object.keys(groupLabels) as Group[]).map((k) => (
-          <label key={k} className="dict-check">
-            <input
-              type="checkbox"
-              checked={groups.includes(k)}
-              onChange={() => setGroups(toggle(groups, k))}
-              disabled={lock}
-            />
-            {t(groupLabels[k][0], groupLabels[k][1])}
-          </label>
-        ))}
+        {(Object.keys(groupLabels) as Group[])
+          .filter((k) =>
+            section === 'analysis'
+              ? k === 'size' || (k === 'answer' && purpose === 'explain')
+              : k !== 'answer',
+          )
+          .map((k) => (
+            <label key={k} className="dict-check">
+              <input
+                type="checkbox"
+                checked={groups.includes(k)}
+                onChange={() => setGroups(toggle(groups, k))}
+                disabled={lock}
+              />
+              {t(groupLabels[k][0], groupLabels[k][1])}
+            </label>
+          ))}
       </fieldset>
       {groups.includes('statistics') && (
         <p className="dict-note">
@@ -780,6 +804,16 @@ export function ContextForm({
               {t('Столбцов', 'Columns')} · {result.payload.columns.length}　
               {t('Показателей', 'Metrics')} · {result.payload.facts.length}
             </p>
+            {section === 'analysis' &&
+              purpose === 'explain' &&
+              !result.payload.facts.some((f) => f.metric.startsWith('answer_')) && (
+                <p className="dict-caution">
+                  {t(
+                    'Числа этого расчёта не выбраны или скрыты. ИИ не сможет объяснить конкретный результат.',
+                    'The calculation is omitted or hidden. AI cannot explain this specific result.',
+                  )}
+                </p>
+              )}
             {!!result.payload.facts.length && (
               <details>
                 <summary>{t('Показатели с локальными названиями', 'Metrics with local names')}</summary>

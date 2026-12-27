@@ -20,12 +20,17 @@ from pydantic import Field
 from .audit_engine import ALGORITHM
 from .dictionary import Dictionary, Update, alias
 from .import_csv import BATCH_ROWS, Problem
+from .questions import Questions
 from .reports import private
 from .transforms import Column, Strict, difference
 from .versions import require_current
 
-Group = Literal["size", "missing", "duplicates", "quality", "statistics", "comparison", "counts"]
-Section = Literal["table", "study", "quality", "finding", "preparation", "comparison", "dictionary"]
+Group = Literal[
+    "size", "missing", "duplicates", "quality", "statistics", "comparison", "counts", "answer"
+]
+Section = Literal[
+    "table", "study", "quality", "finding", "preparation", "comparison", "dictionary", "analysis"
+]
 
 
 class ContextRequest(Strict):
@@ -318,6 +323,54 @@ class Projection:
                     self.add("shared_issues_by_" + key, count, len(included), code=label)
         return finding
 
+    def answer(self, entry):
+        if "answer" not in self.groups:
+            return
+        spec, result = entry["spec"], entry["result"]
+        if not result:
+            raise Problem("invalid")
+        measure = spec["measure"]
+        i = int(measure[1:]) if measure else None
+        fields = [spec["group"], measure, *(f["column"] for f in spec["filters"])]
+        if any(int(f[1:]) not in self.selected for f in fields if f):
+            self.warnings.add("answerSubset")
+            return
+        metric = spec["metric"]
+        # Never pass filters, group labels, dates, source SQL or extrema.
+        if i in self.protected or metric in ("min", "max", "rows") or result["precisionWarning"]:
+            self.warnings.add("withheldStats")
+            return
+        may_share = self.counts.allow(result["matched"], result["valid"])
+        if not may_share:
+            return
+
+        def append(row, group=None):
+            value = row["value"]
+            n = row["valid"]
+            if value is None or n < (10 if metric == "median" else 5):
+                self.warnings.add("withheldStats")
+                return
+            if metric not in ("distinct", "count") and row["distinct"] < 5:
+                self.warnings.add("withheldStats")
+                return
+            if metric == "distinct" and not self.counts.allow(value):
+                return
+            self.add("answer_" + metric, value, i=i, **({"group": group} if group else {}))
+
+        groups = result["groups"]
+        # Share a partition only as a whole. Omitting its total alone is not enough.
+        if groups and (
+            len(groups) != result["groupCount"]
+            or not self.counts.allow(*(v for g in groups for v in (g["count"], g["valid"])))
+        ):
+            self.warnings.add("withheldGroups")
+            groups = []
+        if not groups:
+            append(result)
+        else:
+            for idx, g in enumerate(groups, 1):
+                append(g, f"group_{idx:02d}")
+
     def study(self, runs):
         found = False
         for run in runs:
@@ -426,6 +479,7 @@ class Context:
         self.audits = audits
         self.studies = studies
         self.dictionary = Dictionary(catalog)
+        self.questions = Questions(catalog, self)
 
     def router(self):
         routes = APIRouter(
@@ -550,7 +604,23 @@ class Context:
             raise Problem("invalid")
         if len(set(body.groups)) != len(body.groups):
             raise Problem("invalid")
-        task = self.studies.get(data, body.taskId) if body.taskId is not None else None
+        entry = None
+        if body.section == "analysis":
+            if (
+                not body.taskId
+                or body.findingId
+                or body.auditId
+                or body.beforeId
+                or body.afterId
+                or set(body.groups) - {"size", "answer"}
+            ):
+                raise Problem("invalid")
+            entry = self.questions.get(data, body.taskId)
+            task = None
+        else:
+            if "answer" in body.groups:
+                raise Problem("invalid")
+            task = self.studies.get(data, body.taskId) if body.taskId is not None else None
         if task and (task["status"] == "stale" or not task["active"]):
             raise Problem("version_changed", 409)
         runs = [
@@ -591,6 +661,20 @@ class Context:
         if body.columnId in selected:
             payload["focus"] = alias(int(body.columnId[1:]))
         if question:
+            if entry:
+                projection.answer(entry)
+                if any(f["metric"].startswith("answer_") for f in payload["facts"]):
+                    spec = entry["spec"]
+                    payload["calculation"] = {
+                        "metric": spec["metric"],
+                        "period": spec["period"],
+                        "filtered": bool(spec["filters"]),
+                        **{
+                            key: alias(int(spec[key][1:]))
+                            for key in ("measure", "group")
+                            if spec[key]
+                        },
+                    }
             if finding := projection.audit(run, body.findingId):
                 payload["finding"] = finding
             projection.study(runs)

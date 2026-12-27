@@ -134,6 +134,22 @@ export const separator = (symbol: string, t: T) =>
       : t('Табуляция', 'Tab')
 export function describe(error: Issue, t: T) {
   const answers: Record<string, string> = {
+    analysis_busy: t(
+      'Сейчас выполняется другой расчёт. Дождись его завершения.',
+      'Another calculation is running. Please wait.',
+    ),
+    analysis_cancelled: t(
+      'Расчёт остановлен. Можно изменить вопрос и попробовать снова.',
+      'Calculation stopped. Edit your question and try again.',
+    ),
+    analysis_done: t(
+      'Ответ уже сохранён в другой вкладке. Открой его из истории.',
+      'Already answered in another tab. Open it from history.',
+    ),
+    analysis_failed: t(
+      'Расчёт не завершён. Проверь поля и условия.',
+      'Calculation failed. Check the fields and filters.',
+    ),
     assistant_off: t(
       'Помощник отключён. Включи его в настройках.',
       'The assistant is off. Enable it in Settings.',

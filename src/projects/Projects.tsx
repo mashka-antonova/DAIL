@@ -29,6 +29,8 @@ import { VersionTools } from '../versions/VersionTools.tsx'
 import { AssistantHost, Ask } from '../assistant/Ask.tsx'
 import { Dictionary } from '../assistant/Context.tsx'
 import { Study } from '../assistant/Study.tsx'
+import { Analysis, Tabs } from '../analysis/Analysis.tsx'
+import { openAnalysis } from '../analysis/open.ts'
 
 export function NewProjectLink() {
   const { t } = useDail()
@@ -163,23 +165,31 @@ function SummaryView({ project }: { project: Overview }) {
           </p>
         )}
         {project.datasets.map((d) => (
-          <button
-            key={d.id}
-            className="dataset-entry"
-            onClick={() => navigate('project/' + project.id + '/' + d.id)}
-          >
-            <span className="file-mark">
-              <Icon>▦</Icon>
-            </span>
-            <span>
-              <b>{d.name}</b>
-              <span className="sub">
-                {d.version} · {number(d.rows, lang)} × {d.columns.length} · {bytes(d.bytes, lang)}
+          <div className="qa-overview" key={d.id}>
+            <button
+              className="dataset-entry"
+              onClick={() => navigate('project/' + project.id + '/' + d.id)}
+            >
+              <span className="file-mark">
+                <Icon>▦</Icon>
               </span>
-            </span>
-            <span className="caption">{when(d.createdAt, lang)}</span>
-            <Icon>↗</Icon>
-          </button>
+              <span>
+                <b>{d.name}</b>
+                <span className="sub">
+                  {d.version} · {number(d.rows, lang)} × {d.columns.length} · {bytes(d.bytes, lang)}
+                </span>
+              </span>
+              <span className="caption">{when(d.createdAt, lang)}</span>
+              <Icon>↗</Icon>
+            </button>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => openAnalysis('project/' + project.id + '/' + d.id)}
+            >
+              {t('Анализ', 'Analysis')} →
+            </button>
+          </div>
         ))}
       </section>
       <History project={project} />
@@ -317,6 +327,8 @@ function TableView({
   const { lang } = state
   const [page, setPage] = useState(1)
   const [input, setInput] = useState('1')
+  const [question, write] = useState('')
+  const table = 'project/' + project.id + '/' + data.id
   const count = Math.max(1, Math.ceil(data.rows / pageSize))
   const path = recordPath(project.id, data.id)
   const key =
@@ -349,18 +361,7 @@ function TableView({
           </p>
           <h1>{data.name}</h1>
         </div>
-        <button
-          className="primary"
-          onClick={() => navigate('project/' + project.id + '/' + data.id + '/quality')}
-        >
-          {t('Качество данных', 'Data quality')} <Icon>→</Icon>
-        </button>
-        <button
-          className="outline"
-          onClick={() => navigate('project/' + project.id + '/' + data.id + '/prepare')}
-        >
-          {t('Подготовка', 'Preparation')} <Icon>→</Icon>
-        </button>
+        <Ask section="table" question={question} />
       </div>
       <div className="file-stats">
         <b>
@@ -389,16 +390,28 @@ function TableView({
           </select>
         </label>
       )}
-      <div className="ai-entries">
-        <button
-          className="outline"
-          type="button"
-          onClick={() => navigate('project/' + project.id + '/' + data.id + '/study')}
-        >
-          {t('Исследования', 'Investigations')} ↗
+      <Tabs active="table" table={table} />
+      <form
+        className="qa-table-question"
+        onSubmit={(e) => {
+          e.preventDefault()
+          openAnalysis(table, question)
+        }}
+      >
+        <input
+          aria-label={t('Вопрос по таблице', 'Question about the table')}
+          placeholder={t(
+            'Что хочешь узнать? Суммы, сравнение групп, динамика…',
+            'Explore totals, compare groups or find trends…',
+          )}
+          value={question}
+          onChange={(e) => write(e.target.value)}
+          maxLength={2000}
+        />
+        <button type="submit" className="primary">
+          {t('Перейти к анализу', 'Open analysis')} <Icon>→</Icon>
         </button>
-        <Ask section="table" />
-      </div>
+      </form>
       <Dictionary data={data} />
       <VersionTools project={project} data={data} reload={reload} />
       <div className="paper data-view">
@@ -488,7 +501,9 @@ function Project({ id, table }: { id: string; table?: string }) {
   if (data)
     return (
       <AssistantHost data={data} key={data.id + '-' + data.epoch}>
-        {section === 'quality' ? (
+        {section === 'analysis' ? (
+          <Analysis project={value} data={data} questionId={runId} />
+        ) : section === 'quality' ? (
           <Quality data={data} project={value} />
         ) : section === 'prepare' ? (
           <Preparation data={data} project={value} runId={runId} />

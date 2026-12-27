@@ -784,7 +784,10 @@ function Workspace({
             </p>
           )}
           <div className="prep-tools">
-            <button type="button" className="primary" onClick={() => navigate(table + '/compare')}>
+            <button type="button" className="primary" onClick={() => navigate(table + '/analysis')}>
+              {t('Анализировать', 'Analyze')} {created.version} →
+            </button>
+            <button type="button" className="outline" onClick={() => navigate(table + '/compare')}>
               {t('Сравнить версии', 'Compare versions')}
             </button>
             <button type="button" className="link" onClick={() => navigate(table)}>

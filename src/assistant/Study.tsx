@@ -28,6 +28,7 @@ import {
   type TaskSummary,
 } from './studies.ts'
 import './study.css'
+import { openAnalysis, analytical, fromHome } from '../analysis/open.ts'
 
 type Props = { project: Overview; data: Dataset; taskId?: string }
 type Source = { data: Dataset; path: string; table: string }
@@ -83,6 +84,21 @@ function Tasks({ data, path, table }: Source) {
     mark(true)
     note(undefined)
     try {
+      if (analytical(question, true) && !column) {
+        navigate(
+          await fromHome(
+            {
+              datasetId: data.id,
+              projectId: table.split('/')[1]!,
+              epoch: data.epoch,
+              versionId: data.versionId,
+            },
+            question,
+            quick,
+          ),
+        )
+        return
+      }
       const task = await post<Task>(path, {
         question,
         mode,
@@ -628,6 +644,15 @@ function Investigation(source: Source) {
       )}
       {task.active && task.clarification ? (
         <div className="is-stack">
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => openAnalysis(source.table, task.question)}
+            >
+              {t('Задать вопрос в «Анализе»', 'Ask in Analysis')} →
+            </button>
+          </div>
           <Clarify task={task} save={save} busy={busy} />
           <div className="actions">
             <Ask

@@ -6,6 +6,8 @@ import { Notice } from '../projects/shared.tsx'
 import { Consent, Limits, failure, running, useConfig, type Status } from './Codex.tsx'
 import { ContextForm, Dictionary, factText, type SharedFact, type SendBody } from './Context.tsx'
 import { columnOf, methodOf, nameOf, type Action, type Task, type TaskSummary } from './studies.ts'
+import type { Spec } from '../analysis/types.ts'
+import { openAnalysis } from '../analysis/open.ts'
 
 type Scope = {
   section: 'table' | 'quality' | 'finding' | 'comparison' | 'preparation' | 'study' | 'dictionary'
@@ -22,7 +24,8 @@ type Scope = {
   missing?: boolean
 }
 type Answer = {
-  kind: 'plan' | 'clarification' | 'explanation'
+  kind: 'plan' | 'clarification' | 'explanation' | 'query'
+  query?: Spec
   plan: Action[]
   clarification: string
   facts: SharedFact[]
@@ -34,7 +37,7 @@ type Answer = {
 type Run = Status & {
   task: string
   question: string
-  purpose: 'plan' | 'explain'
+  purpose: 'plan' | 'explain' | 'query'
   reply: Answer | null
   stale: boolean
   decision: 'accepted' | 'rejected' | null
@@ -186,7 +189,7 @@ export function AssistantHost({ data, children }: { data: Dataset; children: Rea
     </focusColumn.Provider>
   )
 }
-function useLog(data: Dataset, taskId: string) {
+export function useLog(data: Dataset, taskId: string) {
   const { library } = useDail()
   const path = taskId ? baseFor(library.id!, data) + '/agent-runs?task=' + taskId : ''
   const log = useResource<Log>(path, (s) => get(path, s), true)
@@ -203,21 +206,27 @@ function useLog(data: Dataset, taskId: string) {
   return log
 }
 
-function Message({
+export function Message({
   data,
   run,
   onDecision,
+  groupNames,
   onClarify,
 }: {
   data: Dataset
   run: Run
   onDecision?: (accept: boolean) => void
+  groupNames?: (string | null)[]
   onClarify?: () => void
 }) {
   const { t, state, library } = useDail()
   const a = run.reply
   const local = (text: string) =>
-    text.replace(/\bcolumn_(\d+)\b/g, (_, n: string) => data.columns[Number(n) - 1] ?? _)
+    text.replace(
+      /\b(column|group)_(\d+)\b/g,
+      (value, kind: string, n: string) =>
+        (kind === 'column' ? data.columns : groupNames)?.[Number(n) - 1] ?? value,
+    )
   const groups = a
     ? ([
         [t('Возможные объяснения', 'Possible explanations'), a.hypotheses],
@@ -241,9 +250,11 @@ function Message({
         <p role="status">
           {run.state === 'checking'
             ? t('Проверяется подключение…', 'Checking connection…')
-            : run.purpose === 'plan'
-              ? t('Формируется план…', 'Building a plan…')
-              : t('Анализируются результаты…', 'Interpreting results…')}
+            : run.purpose === 'query'
+              ? t('Подбираю расчёт…', 'Planning a calculation…')
+              : run.purpose === 'plan'
+                ? t('Формируется план…', 'Building a plan…')
+                : t('Анализируются результаты…', 'Interpreting results…')}
         </p>
       )}
       {run.error && <p role="alert">{failure(run.error, t)}</p>}
@@ -264,7 +275,7 @@ function Message({
               <b>{t('Установленные факты · DAIL', 'Verified facts · DAIL')}</b>
               <ul>
                 {a.facts.map((f) => (
-                  <li key={f.id}>{factText(f, data, t)}</li>
+                  <li key={f.id}>{factText(f, data, t, groupNames)}</li>
                 ))}
               </ul>
             </>
@@ -571,7 +582,7 @@ function Conversation({
           onClarify={
             r === latest && !r.stale && !active && !busy && !form && !question && !full
               ? () => {
-                  choose(r.purpose)
+                  choose(r.purpose === 'query' ? 'plan' : r.purpose)
                   edit(r.question + '\n')
                   input.current?.focus()
                 }
@@ -701,6 +712,17 @@ function Conversation({
                 </div>
               )}
               <div className="ai-row">
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    close()
+                    openAnalysis(table, question)
+                  }}
+                >
+                  {t('Перейти к анализу', 'Open analysis')} →
+                </button>
                 <button className="outline" type="button" disabled={busy} onClick={local}>
                   {task
                     ? t('К этапам', 'View steps')

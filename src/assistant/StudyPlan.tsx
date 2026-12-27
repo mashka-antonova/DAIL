@@ -135,8 +135,8 @@ export function Clarify({ task, save, busy }: { task: Task; save: Save; busy: bo
             )
           : clarification === 'unsupported'
             ? t(
-                'Для этого вопроса нет однозначного локального расчёта. Можно отдельно изучить качество данных или частоты. Исходный вопрос сохранится.',
-                'No clear local calculation matches this question. You can explore data quality or category frequencies instead. Your question will be saved.',
+                'Для сумм, средних, отбора записей и динамики перейди в «Анализ». Здесь можно выбрать этап проверки качества или сравнения частот.',
+                'Open Analysis for totals, averages, record filters and trends. Here you can choose a quality or frequency step.',
               )
             : t(
                 'Выбери один столбец для расчёта. Исходная таблица сохранится без изменений.',

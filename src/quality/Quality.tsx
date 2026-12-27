@@ -276,6 +276,15 @@ function Workspace({
                   <button
                     className="outline"
                     disabled={busy || !!loading || !!draft}
+                    onClick={() => navigate('project/' + projectId + '/' + data.id + '/analysis')}
+                  >
+                    {t('Анализ', 'Analysis')} →
+                  </button>
+                )}
+                {run && data.activeVersionId === data.versionId && (
+                  <button
+                    className="outline"
+                    disabled={busy || !!loading || !!draft}
                     onClick={() =>
                       navigate('project/' + projectId + '/' + data.id + '/prepare/' + run.id)
                     }
