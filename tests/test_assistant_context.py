@@ -5,6 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from server.assistant_context import Counts
 from tests.local_server import local_server
@@ -38,6 +39,107 @@ class ContextTests(unittest.TestCase):
         return self.c.request(
             "POST", base + "/context", {"question": question, **options}, status=status
         )
+
+    def preview(self, base, question, mode="report", lang="ru", titles=True):
+        draft = self.c.request("POST", base + "/questions", {
+            "epoch": 0, "question": question, "mode": mode, "requestId": uuid4().hex,
+        })
+        return self.c.request("POST", base + "/agent-preview", {
+            "purpose": "report", "titles": titles, "interpret": True,
+            "context": {
+                "section": "analysis", "taskId": draft["id"], "question": question, "lang": lang,
+                "groups": ["size"], "withMeaning": True,
+            },
+        })
+
+    def test_dictionary_instruction_is_server_owned_even_if_words_match_cells(self):
+        base = self.load(
+            "Phrase,  City  ,time\nполя,West,early\nодна,South,evening\nстолбца,City,time"
+        )
+        question = "Что описывает одна строка таблицы и что означают её поля?"
+        preview = self.preview(base, question, "dictionary_ai")
+        self.assertFalse(preview["blocked"])
+        self.assertTrue(preview["token"])
+        self.assertEqual(preview["payload"]["task"], "structure")
+        self.assertEqual([col["title"] for col in preview["payload"]["columns"]], [
+            "Phrase", "City", "time",
+        ])
+        # A custom (even unsafe) draft must not enter the fixed dictionary task.
+        other = self.preview(base, "private@example.test West 12345", "dictionary_ai")
+        self.assertEqual(other["prompt"], preview["prompt"])
+        self.assertNotIn("private@example.test", other["prompt"])
+        hidden = self.preview(base, "What does one row represent?", "dictionary_ai", "en", False)
+        self.assertNotEqual(hidden["payload"]["question"], preview["payload"]["question"])
+        self.assertFalse(any("title" in c for c in hidden["payload"]["columns"]))
+        self.assertTrue(self.preview(base, "private@example.test West 12345")["blocked"])
+
+    def test_omit_only_matched_description_from_report_or_dictionary(self):
+        base = self.load("x,other\n10,Aster\n11,Birch")
+        card = {**CARD, "description": "Сумма по Aster"}
+        self.c.request("POST", base + "/dictionary", {
+            "columnId": "c0", "epoch": 0, "revision": 0, "card": card,
+        })
+        for mode in ("dictionary_ai", "report"):
+            result = self.preview(base, QUESTION, mode)
+            self.assertFalse(result["blocked"])
+            self.assertIn("unsafeMeaning", result["warnings"])
+            self.assertNotIn("matchedText", result)
+            col = result["payload"]["columns"][0]
+            self.assertNotIn("description", col)
+            self.assertEqual(col["unit"], "USD")
+            self.assertNotIn("Aster", result["prompt"])
+        self.assertEqual(self.c.request("GET", base + "/dictionary")["fields"][0]["card"], card)
+
+    def test_review_uses_unambiguous_aliases_and_rechecks_after_rewording(self):
+        base = self.load("Product line, City ,qty\nодна,North,3\nгорода,East,2\nполя,West,4")
+        preview = self.preview(base, "Что представляет собой одна строка из таблицы?")
+        self.assertFalse(preview["blocked"])
+        self.assertEqual(preview["payload"]["task"], "structure")
+        self.assertNotIn("одна", preview["payload"]["question"])
+        preview = self.preview(base, "Напиши топ-3 бренда для каждого города")
+        self.assertFalse(preview["blocked"])
+        self.assertEqual(preview["payload"]["question"], "Напиши топ-3 бренда для каждого column_02")
+        self.assertEqual(preview["payload"]["rankLimit"], 3)
+        self.assertNotIn("matchedText", preview)
+        preview = self.preview(base, "Для City выбери топ-3 бренда")
+        self.assertFalse(preview["blocked"])
+        self.assertEqual(preview["payload"]["rankLimit"], 3)
+        for q in (
+            "Что представляет собой одна строка из таблицы для NORTH?",
+            "Напиши топ-3 бренда для каждого города в NORTH",
+        ):
+            preview = self.preview(base, q)
+            self.assertTrue(preview["blocked"])
+            self.assertEqual(preview["matchedText"], "NORTH")
+            self.assertNotIn("NORTH", json.dumps(preview["payload"]))
+            self.assertFalse(preview["token"])
+            self.assertFalse(preview["prompt"])
+
+    def test_rank_limit_does_not_unblock_other_numbers_paths_or_values(self):
+        base = self.load("Vendor,Zone\nAster,North\nBirch,South\nТоп-4,North")
+        for q in (
+            "Напиши топ-3 бренда с кодом 3", "Напиши топ-4 бренда", "Топ-3 и топ-5 брендов",
+            "По C:/files напиши топ-2 бренда", "Топ-3 бренда для a@example.org",
+            "Покажи топ-3 бренда для aSTeR", "Возьми топ-1234567 брендов",
+        ):
+            with self.subTest(question=q):
+                result = self.preview(base, q)
+                self.assertTrue(result["blocked"])
+                self.assertFalse(result["token"])
+                self.assertFalse(result["prompt"])
+
+    def test_ordinary_questions_can_resolve_a_colliding_field_without_a_ranking(self):
+        base = self.load("Name,City,Day,Channel\nгорода,North,Monday,web\nдень,West,Thursday,app\nканалов,West,Monday,web")
+        for question, term, field in (
+            ("Сравни города", "города", "column_02"),
+            ("В какой день недели больше всего событий?", "день", "column_03"),
+            ("Сколько разных каналов?", "каналов", "column_04"),
+        ):
+            result = self.preview(base, question)
+            self.assertFalse(result["blocked"])
+            self.assertEqual(result["payload"]["question"], question.replace(term, field))
+        ambiguous = self.load("Name,City,Город\nгорода,North,West")
+        self.assertTrue(self.preview(ambiguous, "Сравни города")["blocked"])
 
     def audit(self, base, **settings):
         audits = base + "/audits"

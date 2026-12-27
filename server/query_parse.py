@@ -144,6 +144,21 @@ def _only(candidates):
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
+def field_for_term(names, term):
+    """Resolve a single ambiguous noun using the same concepts as local queries."""
+    tokens = words(term)
+    if len(tokens) != 1:
+        return None
+    result = _Columns(names, []).field(term)
+    if result:
+        return result
+    for pattern in _PERIODS.values():
+        if re.fullmatch(pattern, tokens[0]):
+            return _only([f"c{i}" for i, name in enumerate(names)
+                          if re.fullmatch(pattern, name.strip().casefold())])
+    return None
+
+
 # A comparison needs a named field. Values are retained verbatim (case, spaces,
 # leading zeroes) and supplied as parameters by the separate query engine.
 _OPS = {

@@ -315,7 +315,7 @@ export async function analysis(page, shot) {
   await click('Анализ', page.locator('.qa-tabs'))
   await page.getByLabel('С помощником ИИ').check()
   page.on('request', count)
-  await box.fill('Топ-3 самых популярных жанра в каждом городе?')
+  await box.fill('Напиши топ-3 жанра для каждого города')
   await box.press('Enter')
   const charts = page.locator('.qa-ranking .qa-rank-group')
   await charts.nth(1).waitFor()
@@ -386,10 +386,105 @@ export async function analysis(page, shot) {
   await insight.filter({ hasText: comparison }).waitFor()
   await checkLastRun(true, 3)
   assert.equal(sent, 1)
+
+  // The model maps natural language to unfamiliar field names in one call.
+  // Repeated clients count once, but both invoices contribute to revenue.
+  await click('Главная')
+  await click('Добавить данные')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'Поставки.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'vendor_name;market;billed_amount;client_id',
+        'Арка;Восток;80.25;a',
+        'Арка;Восток;25.25;a',
+        'Кварц;Восток;30;b',
+        'Кварц;Восток;30;c',
+        'Радиус;Восток;85;d',
+        'Радиус;Восток;;e',
+        'Арка;Запад;11.4375;a',
+        'Кварц;Запад;4;b',
+        'Кварц;Запад;3;c',
+        'Радиус;Запад;2;d',
+        'Радиус;Запад;3;e',
+        'Радиус;Запад;1;f',
+      ].join('\n'),
+    ),
+  })
+  await page.getByLabel('Название проекта').fill('Отгрузки')
+  await click('Сохранить таблицу')
+  await page.locator('.data-view').waitFor()
+  await click('Анализ', page.locator('.qa-tabs'))
+  await box.fill('Топ-2 поставщиков в группе Восток')
+  await box.press('Enter')
+  await page
+    .locator('.qa-blocked')
+    .filter({ hasText: /«Восток»/i })
+    .waitFor()
+  assert.equal(await button('Подтвердить и отправить').count(), 0)
+  assert.equal(sent, 1)
+  await click('Изменить вопрос')
+  async function askForRanking(text) {
+    const before = sent
+    await box.fill(text)
+    await box.press('Enter')
+    await button('Подтвердить и отправить').waitFor()
+    assert.equal(sent, before)
+    assert.equal(await interpret.count(), 0)
+    assert.equal(await deep.count(), 0)
+    assert.match(await page.locator('.qa-review').innerText(), /один запрос/)
+    assert.doesNotMatch(await packet.textContent(), /Арка|Восток|Запад|Кварц|Радиус|Шаблон второго/)
+    await click('Подтвердить и отправить')
+    await charts.nth(1).waitFor()
+    assert.equal(sent, before + 1)
+    await checkLastRun(false, 1)
+    assert.equal(await total.count(), 0)
+    assert.deepEqual(await charts.locator('h4').allInnerTexts(), ['Восток', 'Запад'])
+    assert.match(await page.locator('.qa-card .minor').innerText(), /Отчёт с ИИ/i)
+    assert.doesNotMatch(await page.locator('.qa-ranking').innerText(), /слушател/i)
+  }
+  await askForRanking('Напиши топ-2 поставщиков для каждого региона по сумме выручки')
+  assert.deepEqual(await charts.locator('li b').allInnerTexts(), ['105,5', '85', '11,4375', '7'])
+  assert.deepEqual(await charts.locator('li span:last-of-type').allInnerTexts(), [
+    'Арка',
+    'Радиус',
+    'Арка',
+    'Кварц',
+  ])
+  const reason = await page.locator('.qa-rank-reason').innerText()
+  assert.ok(reason.trim())
+  assert.match(await page.locator('.qa-ranking .caption').innerText(), /Исключены.*· 1/)
+  await shot('report-ranking-sums')
+  const rankedDownload = page.waitForEvent('download')
+  await click('Скачать отчёт')
+  const rankedText = await readFile(await (await rankedDownload).path(), 'utf8')
+  assert.ok(rankedText.includes(reason))
+  assert.match(rankedText, /Сумма «billed_amount».*Арка.*105,5.*Запад.*11,4375/s)
+  assert.doesNotMatch(rankedText, /<script|слушател/i)
+  await page.reload()
+  await charts.nth(1).waitFor()
+  assert.equal(await page.locator('.qa-rank-reason').innerText(), reason)
+  assert.equal(sent, 2)
+  await askForRanking('Топ-2 поставщиков в каждом регионе по числу уникальных клиентов')
+  assert.deepEqual(await charts.locator('li b').allInnerTexts(), ['2', '2', '3', '2'])
+  assert.deepEqual(await charts.locator('li span:last-of-type').allInnerTexts(), [
+    'Кварц',
+    'Радиус',
+    'Радиус',
+    'Кварц',
+  ])
+  assert.match(await charts.first().locator('small').innerText(), /Уникальные «client_id»/)
+  await click('EN')
+  await page.setViewportSize({ width: 320, height: 680 })
+  await shot('report-ranking-clients-mobile')
+  assert.match(await charts.first().locator('small').innerText(), /Distinct «client_id»/)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await click('RU')
   page.off('request', count)
   await page.getByLabel('С помощником ИИ').uncheck()
   await click('Главная')
   console.log(
-    'Analysis: V2, totals, rows, CSV, SQL, history, filters, AI gate, local ranking, adaptive checks, exports, home and mobile passed.',
+    'Analysis: V2, totals, rows, CSV, SQL, history, filters, AI gate, local and assisted rankings, adaptive checks, exports, home and mobile passed.',
   )
 }

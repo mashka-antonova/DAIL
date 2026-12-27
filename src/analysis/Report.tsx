@@ -181,8 +181,9 @@ function download(data: Dataset, entry: Entry, lang: Language) {
     }
   }
   if (ranking) {
-    const { title, method, groups, unit, notes } = rankingDetails(data, ranking, lang)
+    const { title, method, explanation, groups, unit, notes } = rankingDetails(data, ranking, lang)
     append(page, 'h2', title)
+    if (explanation) append(page, 'p', explanation)
     append(page, 'p', method)
     for (const group of groups) {
       const block = append(page, 'section')
@@ -354,7 +355,8 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;margin:1em 0;text-a
 th,td{padding:6px;border-bottom:1px solid #e6ded2} th:first-child{text-align:start;width:40%;white-space:pre-wrap}
 tbody th{font-weight:400} tr{break-inside:avoid}
 ol{padding-inline-start:1.75em}ol li{padding:.35em 0;white-space:pre-wrap}
-ol li b{float:right;padding-inline-start:1em}
+ol li::after{content:"";display:block;clear:both}
+ol li b{float:right;padding-inline-start:1em;max-width:60%;text-align:right}
 .additional{display:block;font-size:14px}
 section,.group{break-inside:avoid;border-top:1px solid #e6ded2;padding:.65em 0}
 .chart{margin-top:16px;display:grid;grid-template-columns:30% minmax(0,1fr) max-content;gap:12px}

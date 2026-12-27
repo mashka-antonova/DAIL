@@ -22,8 +22,8 @@ from .dictionary import Dictionary, Update, alias
 from .grain import asks_grain
 from .import_csv import BATCH_ROWS, Problem
 from .questions import Questions
-from .query_parse import follows_previous
-from .ranking import find_ranking
+from .query_parse import field_for_term, follows_previous
+from .ranking import find_ranking, rank_field, rank_limit
 from .reports import private
 from .transforms import Column, Strict, difference
 from .versions import require_current
@@ -52,12 +52,11 @@ class ContextRequest(Strict):
 
 
 ALIAS = re.compile(r"(?<!\w)column_[0-9]+(?!\w)", re.IGNORECASE)
-# A ranking limit is a parameter. Only exempt a single, bounded number in
-# the ranking phrase, never arbitrary numbers, filter values or field cards.
-TOP_LIMIT = re.compile(
-    r"^((?:(?:покажи(?: мне)?|назови|выведи|найди|составь|show(?: me)?|list|find|what are) +)?"
-    r"(?:the +)?(?:топ|top))(?: *[-‐‑–—] *| +)(100|[1-9][0-9]?)(?= +[^\W\d_])", re.I
-)
+# This instruction is generated here, never supplied by a client or a table.
+DICTIONARY_TASK = {
+    "ru": "Опиши гранулярность таблицы и назначение каждого столбца.",
+    "en": "Describe the table grain and the purpose of each column.",
+}
 SENSITIVE_TEXT = re.compile(
     r"@|[/\\]|\.csv\b|https?:|www\.|\d|[=<>]|"
     r"\b(?:пароль|логин|почта|паспорт|фио|адрес|инн|снилс|e-?mail|ssn|login|phone)\b",
@@ -125,33 +124,44 @@ def risky(text, aliases, names):
     return bool(SENSITIVE_TEXT.search(plain) or (names and names.search(plain)))
 
 
-def mentions_cells(path, texts, rank_limit=None):
-    """Match pasted cell values locally, including unselected fields and mixed case.
+def cell_matches(path, texts, limit_span=None):
+    """Return matching excerpts of the input texts, never values from the file.
 
     Check bounded phrases in batches. This supplements, but cannot replace, manual
     review for personal information in free text or paraphrases.
     """
-    lookup = set()
+    lookup = {}
     for index, raw in enumerate(texts):
-        text = ALIAS.sub(" ", raw).lower()
+        # Preserve offsets, including when an alias precedes the ranking limit.
+        text = ALIAS.sub(lambda m: " " * len(m[0]), raw)
         spans = list(re.finditer(r"\w+", text))
         for i, word in enumerate(spans):
-            for end in spans[i : i + 8]:
-                if index == 0 and word is end and word.span() == rank_limit:
+            ends = spans[i : i + 8]
+            if not i and len(spans) > 8:
+                ends.append(spans[-1])
+            for end in ends:
+                if index == 0 and word is end and word.span() == limit_span:
                     continue
-                lookup.add(text[word.start() : end.end()])
-        if spans:
-            lookup.add(text[spans[0].start() : spans[-1].end()])
+                fragment = text[word.start() : end.end()]
+                key = unicodedata.normalize("NFKD", fragment.lower())
+                lookup.setdefault(key, {})[index] = fragment
     if not lookup:
-        return False
-    candidates = pa.array([unicodedata.normalize("NFKD", s) for s in lookup])
+        return {}
+    candidates = pa.array(list(lookup))
+    sources = list(lookup.values())
+    matched = {}
     with pq.ParquetFile(path) as file:
         for batch in file.iter_batches(batch_size=BATCH_ROWS, use_threads=False):
             for col in batch.columns:
                 values = pc.utf8_normalize(pc.utf8_lower(pc.utf8_trim_whitespace(col)), form="NFKD")
-                if pc.any(pc.is_in(values, value_set=candidates)).as_py():
-                    return True
-    return False
+                for pos in pc.unique(pc.index_in(values, value_set=candidates)).to_pylist():
+                    if pos is not None:
+                        matched.update(sources[pos])
+                        # The question itself blocks sending. Extra matches in
+                        # optional descriptions can no longer change this.
+                        if 0 in matched:
+                            return matched
+    return matched
 
 
 class Counts:
@@ -555,13 +565,14 @@ class Context:
                     titles.setdefault(normal(name).casefold(), set()).add(alias(i))
         return forbidden, titles
 
-    def project_text(self, data, body, fields, warnings):
+    def project_text(self, data, body, fields, warnings, report_source):
         forbidden, titles = self.names(data)
         pattern = names_pattern(titles)
-        question = normal(body.question)
+        dictionary = report_source == "dictionary_ai"
+        question = DICTIONARY_TASK[body.lang] if dictionary else normal(body.question)
         aliases = {f["alias"] for f in fields}
         replacement = None
-        if pattern and pattern.search(question):
+        if not dictionary and pattern and pattern.search(question):
 
             def replace(match):
                 options = titles.get(match.group().casefold(), set())
@@ -573,12 +584,18 @@ class Context:
             if suggestion != question:
                 replacement = suggestion
             warnings.add("headers")
-        limit = TOP_LIMIT.match(question) if body.section == "analysis" else None
-        scan = TOP_LIMIT.sub(r"\1", question, count=1) if limit else question
-        unsafe = (not question or risky(scan, aliases, forbidden) or private(question)
-                  or bool(forbidden and forbidden.search(ALIAS.sub(" ", question))))
+        limit = rank_limit(question) if body.section == "analysis" else None
+        # Exempt the number of requested ranks only. The full phrase is still
+        # checked for project names, credentials and matches with cells.
+        scan = question[:limit.start(1)] + " " + question[limit.end(1):] if limit else question
+        unsafe = not dictionary and (
+            not question or risky(scan, aliases, forbidden) or private(question)
+            or bool(forbidden and forbidden.search(ALIAS.sub(" ", question)))
+        )
         columns = []
-        text = [question]
+        text = ["" if dictionary else question]
+        meanings = {}
+        matched_text = None
         for f in fields:
             item = {"id": f["alias"], "type": f["type"]}
             card = f["card"]
@@ -593,16 +610,23 @@ class Context:
                         warnings.add("unsafeMeaning")
                         continue
                     item[key] = value
+                    meanings[len(text)] = (item, key)
                     text.append(value)
             columns.append(item)
         if sum(map(len, text)) > 8000:
             warnings.add("tooLong")
-        elif (
-            not unsafe
-            and "headers" not in warnings
-            and mentions_cells(self.catalog.snapshot(data), text, limit.span(2) if limit else None)
-        ):
-            warnings.add("cells")
+        elif not unsafe and "headers" not in warnings:
+            matches = cell_matches(self.catalog.snapshot(data), text, limit.span(1) if limit else None)
+            if 0 in matches or (matches and not report_source):
+                matched_text = matches.get(0)
+                warnings.add("cells")
+            elif matches:
+                # Optional descriptions may be safely omitted from a reviewed
+                # report. Never forward a partial description or change the card.
+                warnings.add("unsafeMeaning")
+                for index in matches:
+                    item, key = meanings[index]
+                    del item[key]
         if unsafe:
             warnings.add("sensitive")
             if re.search(r"\d", ALIAS.sub(" ", scan)):
@@ -611,7 +635,7 @@ class Context:
         if blocked:
             # Even a client ignoring the warning must not get a sendable copy.
             columns = [{"id": c["id"], "type": c["type"]} for c in columns]
-        return columns, "" if blocked else question, replacement
+        return columns, "" if blocked else question, replacement, matched_text
 
     def report(self, data, body, titles):
         """Only this explicitly reviewed report flow may include ordinary headings."""
@@ -622,18 +646,41 @@ class Context:
             raise Problem("preview_stale", 409)
         if body.question != entry["question"]:
             raise Problem("invalid")
-        if find_ranking(data, body.question):
+        structure = entry["source"] == "dictionary_ai" or asks_grain(entry["question"])
+        if not structure and find_ranking(data, body.question):
             # Old drafts can be reopened and completed without sending anything.
             return {"blocked": True, "localRanking": True, "warnings": [], "replacement": None,
                     "payload": {"question": "", "columns": [], "facts": [], "task": "analysis"}}
-        result = self.build(data, body)
+        result = self.build(data, body, report=True)
         if result["replacement"]:
-            result = self.build(data, body.model_copy(update={"question": result["replacement"]}))
+            body = body.model_copy(update={"question": result["replacement"]})
+            result = self.build(data, body, report=True)
+        if result.get("matchedText"):
+            # A common noun may also be a value (e.g. a book title). Replace
+            # only unambiguous fields or a redundant grammatical qualifier,
+            # then run the same full checks on the actual outgoing question.
+            question = normal(body.question)
+            if structure:
+                question = re.sub(
+                    r"\b(?:(?:одна|одну|одной)\s+(?=строк[аеу]|запис[ьи])"
+                    r"|(?:one|a single)\s+(?=row\b|record\b))", "", question, flags=re.I,
+                )
+            term = result["matchedText"]
+            names = data["columns"]
+            column = rank_field(names, term) or field_for_term(names, term)
+            if column:
+                # Only change the actual collision. In particular, keep the rest
+                # of the requested operation and any other filter terms intact.
+                question = re.sub(r"(?<!\w)" + re.escape(term) + r"(?!\w)",
+                                  alias(int(column[1:])), question, flags=re.I)
+            if question != body.question:
+                result = self.build(data, body.model_copy(update={"question": question}), report=True)
         if result["blocked"]:
             return result
         payload = result["payload"]
-        structure = entry["source"] == "dictionary_ai" or asks_grain(entry["question"])
         payload["task"] = "structure" if structure else "analysis"
+        if not structure and (limit := rank_limit(payload["question"])):
+            payload["rankLimit"] = int(limit[1])
         if titles:
             forbidden, _ = self.names(data)
             for col in payload["columns"]:
@@ -664,7 +711,7 @@ class Context:
                     }
         return result
 
-    def build(self, data, body: ContextRequest):
+    def build(self, data, body: ContextRequest, *, report=False):
         with self.catalog.connection() as db:
             require_current(db, data, None)
         if not body.question.strip():
@@ -717,7 +764,9 @@ class Context:
         fields = [f for f in fields if f["columnId"] in selected]
         projection = Projection(data, fields, body)
         warnings = projection.warnings
-        columns, question, replacement = self.project_text(data, body, fields, warnings)
+        columns, question, replacement, matched_text = self.project_text(
+            data, body, fields, warnings, entry["source"] if report else None
+        )
         payload = {
             "question": question,
             "lang": body.lang,
@@ -763,4 +812,5 @@ class Context:
             "blocked": not question,
             "warnings": sorted(warnings),
             "replacement": replacement,
+            **({"matchedText": matched_text} if matched_text else {}),
         }

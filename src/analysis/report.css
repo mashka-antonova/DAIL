@@ -51,6 +51,11 @@
   .qa-ranking h3 {
     font: 600 15px/1.5 var(--font);
   }
+  .qa-rank-reason {
+    margin-block: 8px;
+    color: var(--violet);
+    font-weight: 600;
+  }
   .qa-rank-group {
     min-width: 0;
     align-self: start;
@@ -81,12 +86,15 @@
     }
     li {
       display: grid;
-      grid-template-columns: 2ch minmax(0, 1fr) max-content;
+      grid-template-columns: minmax(2ch, max-content) minmax(0, 1fr) fit-content(56%);
       gap: 10px;
       align-items: baseline;
       padding-block: 9px;
       border-top: 1px solid var(--hair);
       white-space: pre-wrap;
+      b {
+        text-align: end;
+      }
     }
     .qa-position {
       color: var(--violet);

@@ -1,18 +1,30 @@
-"""Local top-N within each group. Only the two dimensions and optional ID enter the query."""
+"""Local top-N within each group, by frequency, distinct count or numeric sum."""
 
 import re
 import unicodedata
+from decimal import Decimal
 
 import duckdb
 
 from .import_csv import Problem
-from .query_engine import _clean
+from .query_engine import _clean, _number
 
 
 _TOP = re.compile(
-    r"(?:(?:покажи(?: мне)?|назови|выведи|найди|составь|show(?: me)?|list|find|what are) )?"
-    r"(?:the )?(?:топ|top) *[-‐‑–—]? *([1-9][0-9]{0,2}) "
-    r"(?:(?:самых |наиболее )?(?:популярн|част)(?:ых|ые) |most (?:popular|common) )?(.+)"
+    r"(?<![\w-])(?:топ|top)\s*(?:[-‐‑–—]\s*)?(100|[1-9][0-9]?)(?=\s+[«“\"]?[^\W\d_])",
+    re.I,
+)
+# Only automatic execution uses this conservative grammar. Any other wording
+# can still be planned by the assistant. Never discard arbitrary prefixes such
+# as "Exclude", a time period, or a request to compare two subsets.
+_REQUEST = re.compile(
+    r"(?:(?:пожалуйста|please),? )?"
+    r"(?:(?:(?:покажи|напиши|назови|выведи|найди|составь|сформируй|рассчитай|построй)(?:те)?"
+    r"(?: мне)?(?:,? пожалуйста,?)?|(?:show|list|find|give|tell)(?: me)?|what are) )?"
+    r"(?:the )?"
+)
+_POPULAR = re.compile(
+    r"^(?:(?:самых |наиболее )?(?:популярн|част)(?:ых|ые) |most (?:popular|common) )"
 )
 _BY = re.compile(
     r" (в кажд(?:ом|ой)|для кажд(?:ого|ой)|по кажд(?:ому|ой)|по|in each|in every|for each|per|by) "
@@ -61,12 +73,30 @@ def _field(columns, text):
     return None
 
 
+def rank_field(columns, text):
+    """Resolve a header or one of its known inflections only if unambiguous."""
+    return _field([_normal(name) for name in columns], _normal(text))
+
+
+def rank_limit(question):
+    """Locate just one explicit top-N parameter, independent of domain or wording.
+
+    Only group 1 identifies the digits. All other numbers, labels and conditions
+    still need the same privacy checks as in a question without a ranking.
+    """
+    matches = _TOP.finditer(question)
+    match = next(matches, None)
+    return match if next(matches, None) is None else None
+
+
 def find_ranking(data, question):
     """Recognize the whole question. Never drop an unknown condition or location."""
-    match = _TOP.fullmatch(_normal(question).rstrip("?!., "))
-    if not match or int(match[1]) > 100:
+    question = _normal(question).rstrip("?!., ")
+    match = rank_limit(question)
+    if not match or not _REQUEST.fullmatch(question[:match.start()]):
         return None
-    phrase, by_listener = _LISTENERS.subn("", match[2], count=1)
+    phrase = _POPULAR.sub("", question[match.end():].lstrip(), count=1)
+    phrase, by_listener = _LISTENERS.subn("", phrase, count=1)
     phrase, by_play = _PLAYS.subn("", phrase, count=1)
     if by_listener and by_play:
         return None
@@ -103,18 +133,25 @@ def find_ranking(data, question):
 
 def run_ranking(catalog, data, spec, job):
     category, group, listener, limit = (spec[k] for k in ("category", "group", "listener", "limit"))
-    columns = [category, group] + ([listener] if listener is not None else [])
+    measure = spec.get("measure")
+    columns = [c for c in (category, group, listener, measure) if c is not None]
     allowed = {f"c{i}" for i in range(len(data["columns"]))}
     if (type(limit) is not int or not 1 <= limit <= 100
+            or category is None or group is None or (listener is not None and measure is not None)
             or any(not isinstance(c, str) or c not in allowed for c in columns)
             or len(set(columns)) != len(columns)):
         raise Problem("invalid")
     # Blank cells are ineligible, but distinct nonempty source labels stay distinct.
     where = " AND ".join(f"{_clean(c)} <> ''" for c in columns)
-    frequency = f"count(DISTINCT {listener})" if listener else "count(*)"
+    if measure:
+        numeric = _number(measure)
+        where += f" AND {numeric} IS NOT NULL"
+        score = f"sum({numeric})"
+    else:
+        score = f"count(DISTINCT {listener})" if listener else "count(*)"
     sql = f"""
         WITH frequencies AS (
-            SELECT {group} AS grp, {category} AS item, count(*) AS records, {frequency} AS n
+            SELECT {group} AS grp, {category} AS item, count(*) AS records, {score} AS n
             FROM src WHERE {where} GROUP BY grp, item
         ), totals AS (
             SELECT sum(records) AS included, count(DISTINCT grp) AS group_count FROM frequencies
@@ -141,9 +178,18 @@ def run_ranking(catalog, data, spec, job):
         return text[:512] + "…" if len(text) > 512 else text
 
     groups = []
+    warning = False
     included = group_count = 0
     for name, item, count, position, included, group_count in rows:
         if position == 1:
             groups.append({"label": label(name), "items": []})
+        if isinstance(count, Decimal):
+            # Sort and break ties in fixed point before converting for the browser.
+            amount = int(count) if count == count.to_integral_value() else float(count)
+            warning |= abs(amount) >= 2**53 or Decimal(str(amount)) != count
+            count = amount
         groups[-1]["items"].append({"label": label(item), "count": count})
-    return {**spec, "excluded": data["rows"] - included, "groupCount": group_count, "groups": groups}
+    result = {**spec, "excluded": data["rows"] - included, "groupCount": group_count, "groups": groups}
+    if warning:
+        result["precisionWarning"] = True
+    return result

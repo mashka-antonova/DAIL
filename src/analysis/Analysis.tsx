@@ -176,7 +176,7 @@ export function Analysis({ data, project, questionId }: Props) {
             <span className="minor">
               {data.version} ·{' '}
               {loaded
-                ? loaded.ranking
+                ? loaded.ranking && loaded.ranking.basis !== 'model'
                   ? t('Рейтинг на компьютере', 'Local ranking')
                   : loaded.runId
                     ? t('Отчёт с ИИ', 'Assisted report')

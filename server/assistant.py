@@ -19,7 +19,9 @@ from .codex_transport import Unavailable, require
 from .import_csv import Problem
 from .interpretation import INSTRUCTIONS, INTERPRETATION_SCHEMA, evidence_for
 from .query_advice import QUERY_SCHEMA, query_prompt, read_query
-from .report_agent import DEEP_SCHEMA, RESEARCH_SCHEMA, REPORT_SCHEMA, read_report, report_prompt
+from .report_agent import (
+    DEEP_SCHEMA, RANKING_SCHEMA, RESEARCH_SCHEMA, REPORT_SCHEMA, read_report, report_prompt,
+)
 from .report_review import REVIEW_GUIDE, REVIEW_SCHEMA, extend_report, read_review, review_prompt
 from .versions import require_current
 
@@ -268,7 +270,12 @@ class Assistant:
         if result["blocked"]:
             return result, None
         if body.purpose == "report":
-            schema = DEEP_SCHEMA if body.deep else RESEARCH_SCHEMA if body.interpret else REPORT_SCHEMA
+            if "rankLimit" in result["payload"]:
+                # Results include local category labels. No review or interpretation turn.
+                body = body.model_copy(update={"deep": False, "interpret": False})
+                schema = RANKING_SCHEMA
+            else:
+                schema = DEEP_SCHEMA if body.deep else RESEARCH_SCHEMA if body.interpret else REPORT_SCHEMA
             text = report_prompt(result["payload"], body.interpret, body.deep)
         elif body.purpose == "query":
             schema, text = QUERY_SCHEMA, query_prompt(result["payload"])
@@ -306,8 +313,8 @@ class Assistant:
         return {
             **result,
             "prompt": job["text"] if job else "",
-            **({"interpretationPrompt": INSTRUCTIONS} if job and body.interpret else {}),
-            **({"reviewPrompt": REVIEW_GUIDE} if job and body.deep else {}),
+            **({"interpretationPrompt": INSTRUCTIONS} if job and job["turns"] >= 2 else {}),
+            **({"reviewPrompt": REVIEW_GUIDE} if job and job["turns"] == 3 else {}),
             "token": self.token(fingerprint([job["signature"], data["epoch"]])) if job else "",
         }
 
@@ -447,7 +454,7 @@ class Assistant:
                     control.phase("calculating")
                     report = self.context.questions.report(control, plan)
                     control.check(True)
-                    if interpret:
+                    if interpret and plan["kind"] != "ranking":
                         report = self.interpret(control, report)
                     reply = {"kind": "report"}
             elif job["purpose"] == "query":

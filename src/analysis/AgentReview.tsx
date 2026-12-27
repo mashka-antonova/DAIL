@@ -13,6 +13,7 @@ import './agent.css'
 type Preview = {
   blocked: boolean
   localRanking?: boolean
+  matchedText?: string
   warnings?: string[]
   prompt: string
   reviewPrompt?: string
@@ -20,6 +21,7 @@ type Preview = {
   token: string
   payload: {
     question: string
+    rankLimit?: number
     columns: {
       id: string
       title?: string
@@ -43,7 +45,7 @@ type Props = {
   onManual?: () => void
 }
 
-function blockedReason(warnings: string[] = [], t: T) {
+function blockedReason({ warnings = [], matchedText }: Preview, t: T) {
   if (warnings.includes('tooLong'))
     return t(
       'Сократи вопрос или описания полей в словаре. Вместе они слишком длинные.',
@@ -51,8 +53,18 @@ function blockedReason(warnings: string[] = [], t: T) {
     )
   if (warnings.includes('numbers'))
     return t(
-      'В вопросе есть число. Оно может быть значением из таблицы. Укажи числовое условие в настройках расчёта на компьютере.',
-      'A number in your question may be a table value. Set numeric filters locally instead.',
+      'В вопросе есть число, которое может быть значением из таблицы. Размер рейтинга можно указать как «топ-3». Числовые условия задай на компьютере.',
+      'A number in your question may be a table value. For rankings, try “top 3”. Set numeric filters locally.',
+    )
+  if (warnings.includes('cells') && matchedText)
+    return (
+      <>
+        <bdi>«{matchedText}»</bdi>{' '}
+        {t(
+          'совпадает со значением из таблицы. Замени этот фрагмент или задай условие на компьютере.',
+          'matches a value in your table. Rephrase this part or set a filter locally.',
+        )}
+      </>
     )
   if (warnings.includes('cells'))
     return t(
@@ -103,6 +115,33 @@ function progress(run: Status | undefined, t: T) {
   }
 }
 
+function overview(payload: Preview['payload'], interpret: boolean, deep: boolean, t: T) {
+  if (payload.rankLimit)
+    return t(
+      'Помощник выберет поля и объяснит, как сравнить позиции. DAIL составит рейтинг на компьютере.',
+      'The assistant will select fields and explain the ranking metric. DAIL will calculate the ranking locally.',
+    )
+  if (payload.task === 'structure')
+    return t(
+      'Помощник опишет столбцы и предложит, что означает одна строка. DAIL проверит пропуски и повторы на компьютере.',
+      'The assistant will describe the columns and suggest what one row represents. DAIL will check for missing values and duplicates locally.',
+    )
+  if (deep)
+    return t(
+      'Помощник изучит первые результаты и, если нужно, назначит дополнительные проверки. DAIL выполнит их на компьютере.',
+      'The assistant will review the first results and request more checks if needed. DAIL will run them on your computer.',
+    )
+  if (interpret)
+    return t(
+      'Помощник выберет проверки и объяснит результат. DAIL проведёт расчёты на компьютере.',
+      'The assistant will select checks, DAIL will run them locally, and the assistant will explain the results.',
+    )
+  return t(
+    'Помощник выберет показатели. DAIL посчитает их по этой версии и откроет отчёт.',
+    'The assistant will select metrics. DAIL will calculate them on this version and open your report.',
+  )
+}
+
 export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) {
   const {
     t,
@@ -119,17 +158,16 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
   const [explain, setExplain] = useState(true)
   const [explore, setExplore] = useState(true)
   const remaining = log.value ? log.value.limit - log.value.used : 0
-  const interpret = explain && remaining >= 2
-  const canDeepen = interpret && log.value?.used === 0 && !draft.source.startsWith('dictionary')
-  const deep = canDeepen && explore
+  const requestInsight = explain && remaining >= 2
+  const canDeepen = requestInsight && log.value?.used === 0 && !draft.source.startsWith('dictionary')
   const [busy, wait] = useState('')
   const [error, warn] = useState<Issue>()
   const [cli, issue] = useState('')
-  const body = {
+  const request = {
     purpose: 'report',
     titles,
-    interpret,
-    deep,
+    interpret: requestInsight,
+    deep: canDeepen && explore,
     context: {
       taskId: draft.id,
       section: 'analysis',
@@ -142,10 +180,15 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
   const done = latest?.state === 'done' && latest.reply?.kind === 'report'
   const clarification = latest?.reply?.clarification
   const preview = useResource<Preview>(
-    log.value && !active && !done && !clarification ? JSON.stringify(body) : '',
-    (s) => post<Preview>(base + '/agent-preview', body, s),
+    log.value && !active && !done && !clarification ? JSON.stringify(request) : '',
+    (s) => post<Preview>(base + '/agent-preview', request, s),
   )
   const p = preview.value
+  // The server identifies ranking requests during preview. Only one call is
+  // needed to choose the fields and metric. Labels and totals stay local.
+  const ranking = !!p?.payload.rankLimit
+  const body = ranking ? { ...request, interpret: false, deep: false } : request
+  const { interpret, deep } = body
   const enabled = config.value?.enabled
   const ready = useResource<Draft>(done ? path : '', (s) => get(path, s))
   const callback = useRef(onResult)
@@ -306,34 +349,22 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
       ) : p.blocked ? (
         <p className="qa-note qa-blocked" role="alert">
           <strong>{t('Ничего не отправлено. ', 'Nothing was sent. ')}</strong>
-          {blockedReason(p.warnings, t)}
+          {blockedReason(p, t)}
         </p>
       ) : (
         <>
-          <strong>
-            {deep
-              ? t(
-                  'Помощник изучит первые результаты и, если нужно, назначит дополнительные проверки. DAIL выполнит их на компьютере.',
-                  'The assistant will review the first results and request more checks if needed. DAIL will run them on your computer.',
-                )
-              : interpret
-                ? t(
-                    'Помощник выберет проверки и объяснит результат. DAIL проведёт расчёты на компьютере.',
-                    'The assistant will select checks, DAIL will run them locally, and the assistant will explain the results.',
-                  )
-                : p.payload.task === 'structure'
-                  ? t(
-                      'Помощник опишет поля и предложит, что означает строка. DAIL проверит пропуски и уникальность.',
-                      'The assistant will describe the fields and suggest what each row means. DAIL checks missing values and uniqueness.',
-                    )
-                  : t(
-                      'Помощник выберет показатели. DAIL посчитает их по этой версии и откроет отчёт.',
-                      'The assistant will select metrics. DAIL will calculate them on this version and open your report.',
-                    )}
-          </strong>
+          <strong>{overview(p.payload, interpret, deep, t)}</strong>
           <div className="qa-packet">
             <p>
-              {t('В Codex уйдут вопрос, типы полей', 'Codex will receive your question, field types')}
+              {draft.source === 'dictionary_ai'
+                ? t(
+                    'В Codex уйдут задание на описание таблицы, типы полей',
+                    'Codex will receive a request to describe the table, field types',
+                  )
+                : t(
+                    'В Codex уйдут вопрос, типы полей',
+                    'Codex will receive your question, field types',
+                  )}
               {p.payload.facts.length ? t(' и размер таблицы', ' and table size') : ''}
               {fields.some((c) => c.description || c.role || c.unit || c.semantic_type)
                 ? t(', разрешённые описания из словаря', ', approved dictionary descriptions')
@@ -347,6 +378,11 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
               .{' '}
               {t('Строки и файл останутся на компьютере.', 'Rows and the file stay on your computer.')}
             </p>
+            {draft.source !== 'dictionary_ai' && p.payload.question !== draft.question && (
+              <p>
+                {t('Вопрос для Codex', 'Question for Codex')} · {p.payload.question}
+              </p>
+            )}
             {p.payload.previous?.filtered && (
               <p>
                 {t(
@@ -374,7 +410,7 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
                 )}
               </p>
             )}
-            {remaining >= 2 && (
+            {!ranking && remaining >= 2 && (
               <label className="check">
                 <input
                   type="checkbox"
@@ -386,7 +422,7 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
                 {t('Получить вывод ИИ по результатам', 'Get AI interpretation of results')}
               </label>
             )}
-            {canDeepen && (
+            {!ranking && canDeepen && (
               <label className="check">
                 <input
                   type="checkbox"
@@ -398,7 +434,14 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
                 {t('Углубить анализ при необходимости', 'Go deeper if needed')}
               </label>
             )}
-            {interpret ? (
+            {ranking ? (
+              <p>
+                {t(
+                  'Названия групп, позиции рейтинга и итоговые значения останутся на компьютере.',
+                  'Group names, ranked items and results stay on your computer.',
+                )}
+              </p>
+            ) : interpret ? (
               <p>
                 {t(
                   'Для вывода Codex получит те же сведения и сводные показатели без названий групп и значений фильтров. DAIL может скрыть часть групп. Группы, где меньше пяти строк, скрыты всегда.',
@@ -446,7 +489,12 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
             </details>
           </div>
           <p className="caption">
-            {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {deep ? 3 : log.value.limit}.{' '}
+            {(!ranking || log.value.used > 0) && (
+              <>
+                {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {deep ? 3 : log.value.limit}
+                .{' '}
+              </>
+            )}
             {remaining > 0 &&
               (deep
                 ? t(

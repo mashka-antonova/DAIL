@@ -9,7 +9,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from server import codex_transport
-from server.report_agent import REPORT_SCHEMA
+from server.report_agent import RANKING_SCHEMA, REPORT_SCHEMA, read_report
 from tests.local_server import local_server
 from tests.test_query_advice import SUGGESTION
 
@@ -24,6 +24,15 @@ def plan(**extra):
 
 
 GRAIN = "Что представляет собой одна строка из таблицы?"
+
+
+def rank(**extra):
+    return json.dumps({
+        "kind": "ranking", "category": "column_01", "group": "column_02",
+        "metric": "sum", "measure": "column_03",
+        "explanation": "Сравниваем общий объём по полю column_03.",
+        "limitation": "Цена перевозки здесь не учитывается.", **extra,
+    })
 
 
 class ReportFlow(unittest.TestCase):
@@ -63,8 +72,8 @@ class ReportFlow(unittest.TestCase):
         }}
         return self.q
 
-    def send(self, state="done"):
-        preview = self.post("/agent-preview", self.body)
+    def send(self, state="done", preview=None):
+        preview = preview or self.post("/agent-preview", self.body)
         self.assertFalse(preview["blocked"])
         key = self.post("/agent-runs", {**self.body, "token": preview["token"]})["id"]
         for _ in range(300):
@@ -118,6 +127,111 @@ class ReportFlow(unittest.TestCase):
         self.assertEqual(len(self.get("/questions")), 2)
         self.assertEqual(self.get("/questions/dictionary")["result"]["grain"], profile)
         self.assertFalse(self.get("/dictionary")["fields"][0]["card"]["description"])
+
+    def test_assisted_ranking_uses_one_reviewed_call_and_local_results(self):
+        csv = """depot;division;mass;waybill_id
+Alpha;East;3.75;r1
+Alpha;East;4;r1
+Beta;East;5;r2
+Beta;East;1;r3
+Alpha;West;2;r4
+Beta;West;1;r5
+Beta;West;5;r6
+"""
+        ids = self.client.confirm(self.client.upload(csv.encode()), name="Transport")
+        self.v = "/projects/{projectId}/datasets/{datasetId}/versions/1".format(**ids)
+        self.ask("Подскажи топ-1 складов по массе грузов для каждого подразделения")
+        self.body.update(interpret=True, deep=True)
+        p = self.post("/agent-preview", self.body)
+        self.assertEqual(p["payload"]["rankLimit"], 1)
+        self.assertNotIn("interpretationPrompt", p)
+        self.assertNotIn("reviewPrompt", p)
+        self.assertFalse(self.sent)
+        self.reply = rank()
+        # The UI initially requests the standard report. Once the preview identifies
+        # a ranking it shows and confirms a single call, with the same consent token.
+        self.body.update(interpret=False, deep=False)
+        row = self.send(preview=p)
+        self.assertEqual(self.sent, [(p["prompt"], RANKING_SCHEMA)])
+        self.assertEqual(row["sent"], 1)
+        for value in ("Alpha", "Beta", "East", "West", "3.75", "Transport"):
+            self.assertNotIn(value, p["prompt"])
+        result = self.get(self.path)["result"]
+        self.assertEqual(result["runId"], row["id"])
+        self.assertNotIn("insight", result)
+        answer = result["ranking"]
+        self.assertEqual(answer["groups"], [
+            {"label": "East", "items": [{"label": "Alpha", "count": 7.75}]},
+            {"label": "West", "items": [{"label": "Beta", "count": 6}]},
+        ])
+        self.assertIn("«mass»", answer["explanation"])
+        self.assertEqual(answer["limit"], 1)
+        self.assertEqual(self.get(self.path)["result"]["ranking"], answer)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_overall_ranking_and_clarification(self):
+        self.ask("Определи топ-1 районов по сумме")
+        self.reply = rank(category="column_02", group=None, measure="column_01",
+                          explanation="Сравним суммы по районам.")
+        self.send()
+        result = self.get(self.path)["result"]
+        self.assertEqual([(g["label"], g["value"]) for g in result["groups"]], [("Western", 155)])
+        self.ask("Можешь определить топ-2 лидеров?")
+        self.reply = rank(kind="clarification", category=None, group=None, measure=None,
+                          metric=None, explanation="По какому показателю выбрать лидеров?", limitation="")
+        self.assertIn("показателю", self.send()["reply"]["clarification"])
+        self.assertIsNone(self.get(self.path)["result"])
+
+    def test_planner_can_choose_group_leaders_without_any_top_keyword(self):
+        source = "campus;course;student_id\nA;Art;x\nA;Art;x\nA;Math;y\nA;Math;z\nB;Art;x"
+        ids = self.client.confirm(self.client.upload(source.encode()), name="Education")
+        self.v = "/projects/{projectId}/datasets/{datasetId}/versions/1".format(**ids)
+        self.ask("Какая дисциплина привлекает больше всего студентов в каждом филиале?")
+        self.body.update(interpret=True, deep=True)
+        choice = {"category": "column_02", "group": "column_01", "metric": "distinct",
+                  "measure": "column_03", "limit": 1}
+        self.reply = plan(kind="ranking", explanation="Считаем каждого студента один раз.",
+                          limitation="", calculations=[choice], checks=[])
+        preview = self.post("/agent-preview", self.body)
+        self.assertNotIn("rankLimit", preview["payload"])
+        self.assertIn("reviewPrompt", preview)
+        self.assertEqual(self.send(preview=preview)["sent"], 1)
+        ranking = self.get(self.path)["result"]["ranking"]
+        self.assertEqual(ranking["groups"], [
+            {"label": "A", "items": [{"label": "Math", "count": 2}]},
+            {"label": "B", "items": [{"label": "Art", "count": 1}]},
+        ])
+        self.assertEqual(len(self.sent), 1)
+        for invalid in (
+            plan(kind="metrics", calculations=[choice]),
+            plan(kind="ranking", calculations=[choice, choice]),
+            plan(kind="ranking", calculations=[{**choice, "limit": 101}]),
+        ):
+            with self.assertRaises(codex_transport.Unavailable):
+                read_report(invalid, preview["payload"], {"columns": source.splitlines()[0].split(";")})
+
+    def test_model_cannot_override_rank_limit_or_request_unsupported_fields(self):
+        data = {"columns": ["Depot", "division", "mass", "order_id", "private"]}
+        payload = {"rankLimit": 2, "task": "analysis", "columns": [
+            {"id": f"column_{i:02}", "type": t}
+            for i, t in enumerate(("text", "text", "decimal", "integer"), 1)
+        ]}
+        for invalid in (
+            rank(limit=4), rank(category="column_05"), rank(group="column_01"),
+            rank(metric="count"), rank(metric="avg"), rank(measure="column_04"),
+            rank(measure=None), rank(group="c0"), rank(category="column_03", measure="column_01"),
+            rank(explanation="Итог равен 123"), rank(sql="select *"), rank(kind="clarification"),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(codex_transport.Unavailable):
+                read_report(invalid, payload, data)
+        with self.assertRaises(codex_transport.Unavailable):
+            read_report(rank(), {**payload, "previous": {"filtered": True}}, data)
+        with self.assertRaises(codex_transport.Unavailable):
+            read_report(rank(), {**payload, "task": "structure"}, data)
+        frequency = read_report(rank(metric="count", measure=None), payload, data)["ranking"]
+        self.assertIsNone(frequency["listener"])
+        self.assertIsNone(frequency["measure"])
+        self.assertEqual(frequency["basis"], "model")
 
     def test_clarify_or_decline_instead_of_wrong_answer(self):
         self.ask()

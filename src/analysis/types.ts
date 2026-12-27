@@ -39,7 +39,11 @@ export type Ranking = {
   group: string
   limit: number
   listener: string | null
-  basis: 'reach' | 'no_listener' | 'explicit' | 'frequency'
+  basis: 'reach' | 'no_listener' | 'explicit' | 'frequency' | 'model'
+  measure?: string | null
+  explanation?: string
+  limitation?: string
+  precisionWarning?: boolean
   excluded: number
   groupCount: number
   groups: { label: string; items: { label: string; count: number }[] }[]

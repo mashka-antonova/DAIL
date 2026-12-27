@@ -52,6 +52,21 @@ def invoke(control, prompt, schema):
     structure = control.job["payload"]["task"] == "structure"
     invalid = "лишние дубли" in control.job["question"]
     adaptive = "сведения о доходах" in control.job["question"]
+    if schema["title"] == "RankingPlan":
+        assert control.job["turns"] == 1
+        assert control.job["payload"]["rankLimit"] == 2
+        assert [c["title"] for c in control.job["payload"]["columns"][:3]] == [
+            "vendor_name", "market", "billed_amount"
+        ]
+        unique = "уникальных клиентов" in control.job["question"]
+        return json.dumps({
+            "kind": "ranking", "category": "column_01", "group": "column_02",
+            "metric": "distinct" if unique else "sum",
+            "measure": "column_04" if unique else "column_03",
+            "explanation": ("Охват клиентов не зависит от числа повторных заказов." if unique else
+                            "Общая выручка учитывает стоимость всех заказов поставщика."),
+            "limitation": "Сравниваем поставщиков внутри одного региона.",
+        })
     if schema["title"] in ("Interpretation", "Review"):
         facts = json.loads(prompt.rsplit("DATA\n", 1)[1])["facts"]
         if adaptive:
