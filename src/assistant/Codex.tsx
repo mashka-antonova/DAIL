@@ -8,7 +8,8 @@ import './assistant.css'
 
 type Config = { enabled: boolean; busy: boolean; probe: string | null; cli?: string; cliError?: string }
 export type Info = {
-  phase?: 'planning' | 'calculating' | 'interpreting'
+  phase?: 'planning' | 'calculating' | 'reviewing' | 'deepening' | 'interpreting'
+  deep?: boolean
   stage?: 'cli' | 'config' | 'auth' | 'isolated' | 'quota' | 'connected' | 'valid'
   cli?: string
   auth?: boolean
@@ -49,6 +50,10 @@ export function failure(code: string, t: T) {
     provider: t(
       'Не подтверждено прямое подключение Codex к OpenAI. Проверь настройки Codex.',
       'Direct connection to OpenAI could not be verified. Check your Codex settings.',
+    ),
+    model_unavailable: t(
+      'GPT-6.2 Sol с уровнем medium недоступна. Другую модель DAIL не выбирает автоматически.',
+      'GPT-6.2 Sol with medium reasoning is unavailable. DAIL does not switch models automatically.',
     ),
     isolation: t(
       'Не удалось подтвердить запрет на доступ к файлам и инструментам. Отправка заблокирована.',
@@ -197,8 +202,8 @@ export function Consent({ config }: { config: ReturnType<typeof useConfig> }) {
       {config.value?.cliError && <p role="alert">{failure(config.value.cliError, t)}</p>}
       <p>
         {t(
-          'Для отчёта можно подтвердить сразу два запроса к ИИ. Каждый расходует лимит ChatGPT. Когда лимит закончится, возможен расход купленных кредитов. Проверка не резервирует лимит.',
-          'You can approve two AI requests together for a report. Each uses your ChatGPT allowance. Purchased credits may apply if it runs out. A check does not reserve your allowance.',
+          'Для углублённого отчёта можно подтвердить до трёх запросов к ИИ. Каждый расходует лимит ChatGPT. Когда лимит закончится, возможен расход купленных кредитов. Проверка не резервирует лимит.',
+          'You can approve up to three AI requests for an in-depth report. Each uses your ChatGPT allowance. Purchased credits may apply if it runs out. A check does not reserve your allowance.',
         )}
       </p>
       {(issue || config.error) && <Notice error={(issue ?? config.error)!} />}

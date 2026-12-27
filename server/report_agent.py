@@ -30,7 +30,7 @@ class Report(Strict):
 
 
 class Check(Strict):
-    kind: Literal["duplicates", "coverage", "uniqueness"]
+    kind: Literal["duplicates", "coverage", "uniqueness", "missing_by"]
     columns: list[str]
 
 
@@ -70,6 +70,8 @@ In addition to calculations, choose up to four different checks over the ENTIRE 
 - duplicates with columns=[] counts excess exact full-row copies beyond the first and distinct rows.
 - coverage with exactly one column counts blank or missing entries and the percentage of all rows.
 - uniqueness with one to three columns counts complete rows and distinct complete tuples.
+- missing_by with [target, category] compares missing target counts divided by ALL rows within
+each category. Use when the user explicitly asks where values are missing most often.
 For row grain, check duplicates and plausible keys where useful. Explain why duplicates alone
 cannot identify a person or transaction. Never assume a category code is a customer identifier.
 For missing data use coverage. For typical values consider median and average, plus coverage.
@@ -77,12 +79,17 @@ Prefer checks over redundant count calculations. For metrics at least one check 
 is required. For structure, use checks only, no calculations. For clarification leave both empty.
 For previous.filtered=true checks are unavailable, use calculations only on that subset.
 Do not use a check on fields outside the supplied columns. No fabricated numbers in any text."""
+DEEP_GUIDE = RESEARCH_GUIDE + """
+This is the initial plan. Start with the minimum measurements needed to answer the question.
+You will see their results before deciding whether to investigate further. Leave exploratory
+comparisons until that review. For reliability of an estimate, check coverage of its measure."""
 RESEARCH_SCHEMA = ResearchPlan.model_json_schema()
 RESEARCH_SCHEMA["description"] = RESEARCH_GUIDE
+DEEP_SCHEMA = {**RESEARCH_SCHEMA, "description": DEEP_GUIDE}
 
 
-def report_prompt(payload, interpret=False):
-    guide = RESEARCH_GUIDE if interpret else GUIDE
+def report_prompt(payload, interpret=False, deep=False):
+    guide = DEEP_GUIDE if deep else RESEARCH_GUIDE if interpret else GUIDE
     return guide + "\n" + json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
 
 

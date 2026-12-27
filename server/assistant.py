@@ -19,7 +19,8 @@ from .codex_transport import Unavailable, require
 from .import_csv import Problem
 from .interpretation import INSTRUCTIONS, INTERPRETATION_SCHEMA, evidence_for
 from .query_advice import QUERY_SCHEMA, query_prompt, read_query
-from .report_agent import RESEARCH_SCHEMA, REPORT_SCHEMA, read_report, report_prompt
+from .report_agent import DEEP_SCHEMA, RESEARCH_SCHEMA, REPORT_SCHEMA, read_report, report_prompt
+from .report_review import REVIEW_GUIDE, REVIEW_SCHEMA, extend_report, read_review, review_prompt
 from .versions import require_current
 
 V = "/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}"
@@ -39,6 +40,7 @@ class Preview(Strict):
     purpose: Literal["plan", "explain", "query", "report"]
     titles: bool = False
     interpret: bool = False
+    deep: bool = False
 
 
 class Send(Preview):
@@ -83,6 +85,8 @@ class Control:
         self.stop = threading.Event()
         self.started = self.start = time.monotonic()
         self.info = {}
+        if job and job.get("turns") == 3:
+            self.info["deep"] = True
         self.sent = 0
         self.account = None
         self.turn = 1
@@ -138,6 +142,13 @@ class Control:
             require(self.sent + 1 == self.turn <= self.job.get("turns", 1), "budget")
             if self.data:
                 budget = self.owner.budget(db, self.job["task"])
+                if self.turn == 3:
+                    # The reviewed extra call is not a transferable allowance.
+                    # Record it only when the extra check produced usable facts.
+                    require(budget["used"] == 2 and self.info.get("phase") == "interpreting", "budget")
+                    db.execute("""INSERT INTO assistant_allowance VALUES(?,1)
+                        ON CONFLICT(task) DO UPDATE SET extra=max(extra,1)""", (self.job["task"],))
+                    budget = self.owner.budget(db, self.job["task"])
                 require(budget["used"] < budget["limit"], "budget")
             db.execute(
                 "UPDATE assistant_runs SET state='thinking',sent=?,info=? WHERE id=?",
@@ -229,7 +240,7 @@ class Assistant:
 
     def prepare(self, data, body):
         c = body.context
-        if not c.taskId:
+        if not c.taskId or (body.deep and not body.interpret):
             raise Problem("invalid")
         with self.catalog.connection() as db:
             require_current(db, data, data["epoch"])
@@ -237,7 +248,9 @@ class Assistant:
         if body.purpose == "report":
             if c.section != "analysis" or task["revision"] != 1:
                 raise Problem("preview_stale", 409)
-        elif body.titles or body.interpret:
+            if body.deep and self.context.questions.get(data, c.taskId)["source"].startswith("dictionary"):
+                raise Problem("invalid")
+        elif body.titles or body.interpret or body.deep:
             raise Problem("invalid")
         elif c.section == "analysis":
             if body.purpose != ("query" if task["revision"] == 1 else "explain"):
@@ -255,8 +268,8 @@ class Assistant:
         if result["blocked"]:
             return result, None
         if body.purpose == "report":
-            schema = RESEARCH_SCHEMA if body.interpret else REPORT_SCHEMA
-            text = report_prompt(result["payload"], body.interpret)
+            schema = DEEP_SCHEMA if body.deep else RESEARCH_SCHEMA if body.interpret else REPORT_SCHEMA
+            text = report_prompt(result["payload"], body.interpret, body.deep)
         elif body.purpose == "query":
             schema, text = QUERY_SCHEMA, query_prompt(result["payload"])
         else:
@@ -264,9 +277,12 @@ class Assistant:
         if len(text.encode()) > 64000:
             raise Problem("size_limit")
         stamp = task_key(task)
-        consent = [data["id"], data["versionId"], c.model_dump(), body.titles, stamp, text, schema]
+        consent = [data["id"], data["versionId"], c.model_dump(), body.titles, stamp, text, schema,
+                   codex_transport.MODEL, codex_transport.EFFORT]
         if body.interpret:
-            consent.extend([INTERPRETATION_SCHEMA, "aggregate-evidence-v1"])
+            consent.extend([INTERPRETATION_SCHEMA, "aggregate-evidence-v2"])
+        if body.deep:
+            consent.append(REVIEW_SCHEMA)
         signature = fingerprint(consent)
         job = {
             "task": c.taskId,
@@ -281,7 +297,7 @@ class Assistant:
             "purpose": body.purpose,
             "text": text,
             "payload": result["payload"],
-            "turns": 2 if body.interpret else 1,
+            "turns": 3 if body.deep else 2 if body.interpret else 1,
         }
         return result, job
 
@@ -291,6 +307,7 @@ class Assistant:
             **result,
             "prompt": job["text"] if job else "",
             **({"interpretationPrompt": INSTRUCTIONS} if job and body.interpret else {}),
+            **({"reviewPrompt": REVIEW_GUIDE} if job and body.deep else {}),
             "token": self.token(fingerprint([job["signature"], data["epoch"]])) if job else "",
         }
 
@@ -324,7 +341,10 @@ class Assistant:
                 if match:
                     return {"id": match[0], "cached": True}
                 budget = self.budget(db, job["task"])
-                if budget["used"] + job["turns"] > budget["limit"]:
+                if job["turns"] == 3:
+                    if budget["used"]:
+                        raise Problem("assistant_budget", 409)
+                elif budget["used"] + job["turns"] > budget["limit"]:
                     raise Problem("assistant_budget", 409)
             key = new_id()
             db.execute(
@@ -350,39 +370,64 @@ class Assistant:
             self.pool.submit(self.worker, self.active)
             return {"id": key, "cached": False}
 
+    @staticmethod
+    def continuation(control, phase, prompt, schema):
+        require(prompt and len(prompt.encode()) <= 64000, "withheld")
+        control.phase(phase)
+        previous = control.info
+        control.info = {"phase": phase, "deep": control.job["turns"] == 3}
+        control.turn += 1
+        control.start = time.monotonic()
+        try:
+            raw = codex_transport.invoke(control, prompt, schema)
+            control.check(True)
+            return raw
+        finally:
+            # Each turn has its own sandbox and usage counter but the same login.
+            if "tokens" in previous:
+                control.info["tokens"] = previous["tokens"] + control.info.get("tokens", 0)
+            control.info["planningModel"] = previous.get("planningModel", previous.get("model"))
+
     def interpret(self, control, report):
-        _, result = report
         evidence = evidence_for(self.context, control, *report)
-        prompt = evidence.prompt()
-        fallback = "withheld"
-        if prompt and len(prompt.encode()) <= 64000:
-            control.phase("interpreting")
-            first = control.info
-            control.info = {"phase": "interpreting"}
-            control.turn = 2
-            control.start = time.monotonic()
-            try:
-                raw = codex_transport.invoke(control, prompt, INTERPRETATION_SCHEMA)
-                control.check(True)
-                result["insight"] = evidence.read(raw)
-                return
-            except Unavailable as exc:
-                fallback = str(exc)
-                if fallback in ("stopped", "version_changed"):
-                    raise
-            except subprocess.TimeoutExpired:
-                fallback = "timeout"
-            except OSError:
-                fallback = "disconnected"
-            except (KeyError, ValueError, TypeError, AttributeError):
-                fallback = "protocol"
-            finally:
-                # The CLI token counter starts at zero in each isolated session.
-                if "tokens" in first:
-                    control.info["tokens"] = first["tokens"] + control.info.get("tokens", 0)
-                control.info["planningModel"] = first.get("model")
-        result["insight"] = {"answer": "", "limitation": "", "evidence": [], "fallback": fallback}
+        try:
+            review = review_prompt(evidence, report) if control.job["turns"] == 3 else None
+            offset = 0
+            if review:
+                raw = self.continuation(control, "reviewing", review, REVIEW_SCHEMA)
+                plan, decision = read_review(raw, evidence, control.data, report)
+                if not plan:
+                    report[1]["insight"] = decision
+                    return report
+                control.phase("deepening")
+                report, offset = extend_report(
+                    self.context.questions, control, report, plan, decision, evidence
+                )
+                extra = [f["id"] for f in evidence.facts[offset:]]
+                require(extra, "withheld")
+                prompt = evidence.prompt(additionalFacts=extra)
+            else:
+                prompt = evidence.prompt()
+            raw = self.continuation(control, "interpreting", prompt, INTERPRETATION_SCHEMA)
+            report[1]["insight"] = evidence.read(raw, since=offset)
+            return report
+        except Unavailable as exc:
+            fallback = str(exc)
+            if fallback in ("stopped", "version_changed"):
+                raise
+        except Problem as exc:
+            if exc.code not in ("analysis_busy", "analysis_failed", "storage"):
+                raise
+            fallback = exc.code
+        except subprocess.TimeoutExpired:
+            fallback = "timeout"
+        except OSError:
+            fallback = "disconnected"
+        except (KeyError, ValueError, TypeError, AttributeError):
+            fallback = "protocol"
+        report[1]["insight"] = {"answer": "", "limitation": "", "evidence": [], "fallback": fallback}
         control.info["interpretationError"] = fallback
+        return report
 
     def worker(self, control):
         job = control.job
@@ -394,7 +439,7 @@ class Assistant:
             raw = codex_transport.invoke(control, job["text"], job.get("schema", SCHEMA))
             control.check(True)
             if job["purpose"] == "report":
-                interpret = job["turns"] == 2
+                interpret = job["turns"] >= 2
                 plan = read_report(raw, job["payload"], control.data, interpret)
                 if plan["kind"] == "clarification":
                     reply = plan
@@ -403,7 +448,7 @@ class Assistant:
                     report = self.context.questions.report(control, plan)
                     control.check(True)
                     if interpret:
-                        self.interpret(control, report)
+                        report = self.interpret(control, report)
                     reply = {"kind": "report"}
             elif job["purpose"] == "query":
                 reply = read_query(raw, job["payload"], control.data)

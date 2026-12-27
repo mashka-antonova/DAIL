@@ -4,14 +4,18 @@ import { get, post, problem, type Dataset, type Issue } from '../projects/api.ts
 import { useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
 import { baseFor, useLog } from '../assistant/Ask.tsx'
-import { failure, running, useConfig, Limits } from '../assistant/Codex.tsx'
+import { failure, running, useConfig, Limits, type Status } from '../assistant/Codex.tsx'
+import type { T } from '../core/demo.ts'
 import type { Draft } from './types.ts'
 import { requestId } from './open.ts'
 import './agent.css'
 
 type Preview = {
   blocked: boolean
+  localRanking?: boolean
+  warnings?: string[]
   prompt: string
+  reviewPrompt?: string
   interpretationPrompt?: string
   token: string
   payload: {
@@ -39,6 +43,66 @@ type Props = {
   onManual?: () => void
 }
 
+function blockedReason(warnings: string[] = [], t: T) {
+  if (warnings.includes('tooLong'))
+    return t(
+      'Сократи вопрос или описания полей в словаре. Вместе они слишком длинные.',
+      'Shorten the question or the field descriptions in the dictionary. Together they are too long.',
+    )
+  if (warnings.includes('numbers'))
+    return t(
+      'В вопросе есть число. Оно может быть значением из таблицы. Укажи числовое условие в настройках расчёта на компьютере.',
+      'A number in your question may be a table value. Set numeric filters locally instead.',
+    )
+  if (warnings.includes('cells'))
+    return t(
+      'Часть вопроса или описания совпала со значением из таблицы. Попробуй спросить о группах без конкретных значений.',
+      'Part of the question or a description matches a cell. Try asking about groups without naming individual values.',
+    )
+  if (warnings.includes('headers'))
+    return t(
+      'Название поля в вопросе не удалось скрыть. Опиши задачу своими словами без точного названия столбца.',
+      'A field name in the question could not be hidden. Describe the task without the exact column name.',
+    )
+  if (warnings.includes('sensitive'))
+    return t(
+      'В вопросе могут быть личные сведения, название файла или проекта. Убери их и попробуй снова.',
+      'The question may contain personal details, a file name or a project name. Remove those and try again.',
+    )
+  if (warnings.includes('unsafeMeaning'))
+    return t(
+      'В словаре проверь описания, разрешённые для ИИ. В них могут быть личные сведения.',
+      'Check the dictionary descriptions shared with AI. They may contain personal information.',
+    )
+  return t(
+    'DAIL не смог проверить текст для отправки. Переформулируй вопрос или выполни расчёт на компьютере.',
+    'DAIL could not verify the text for sharing. Rephrase your question or run a local calculation.',
+  )
+}
+
+function progress(run: Status | undefined, t: T) {
+  if (!run) return t('Проверяю данные…', 'Checking data…')
+  if (run.state === 'checking') return t('Проверяю подключение…', 'Checking connection…')
+  switch (run.info.phase) {
+    case 'reviewing':
+      return t('Помощник решает, что ещё стоит проверить…', 'Deciding whether more checks are needed…')
+    case 'deepening':
+      return t('DAIL выполняет дополнительные проверки…', 'Running additional checks…')
+    case 'interpreting':
+      return t(
+        'Помощник изучает результаты и готовит ответ…',
+        'Interpreting results and writing your answer…',
+      )
+    case 'calculating':
+      return t(
+        'DAIL проверяет данные и считает показатели…',
+        'Checking the data and calculating metrics…',
+      )
+    default:
+      return t('Помощник выбирает проверки и показатели…', 'Selecting checks and metrics…')
+  }
+}
+
 export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) {
   const {
     t,
@@ -53,8 +117,11 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
   const active = running(latest)
   const [titles, share] = useState(true)
   const [explain, setExplain] = useState(true)
+  const [explore, setExplore] = useState(true)
   const remaining = log.value ? log.value.limit - log.value.used : 0
   const interpret = explain && remaining >= 2
+  const canDeepen = interpret && log.value?.used === 0 && !draft.source.startsWith('dictionary')
+  const deep = canDeepen && explore
   const [busy, wait] = useState('')
   const [error, warn] = useState<Issue>()
   const [cli, issue] = useState('')
@@ -62,6 +129,7 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
     purpose: 'report',
     titles,
     interpret,
+    deep,
     context: {
       taskId: draft.id,
       section: 'analysis',
@@ -162,23 +230,7 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
   if (active || busy.length === 32)
     return (
       <div className="qa-review" role="status">
-        <strong>
-          {!active
-            ? t('Проверяю данные…', 'Checking data…')
-            : latest?.info.phase === 'interpreting'
-              ? t(
-                  'Помощник изучает результаты и готовит ответ…',
-                  'Interpreting results and writing your answer…',
-                )
-              : latest?.info.phase === 'calculating'
-                ? t(
-                    'DAIL проверяет данные и считает показатели…',
-                    'Checking the data and calculating metrics…',
-                  )
-                : latest?.state === 'checking'
-                  ? t('Проверяю подключение…', 'Checking connection…')
-                  : t('Помощник выбирает проверки и показатели…', 'Selecting checks and metrics…')}
-        </strong>
+        <strong>{progress(active ? latest : undefined, t)}</strong>
         <div className="qa-actions">
           <button
             type="button"
@@ -193,12 +245,38 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
           </button>
           {active && log.value && (
             <small className="caption">
-              {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {log.value.limit}
+              {t('Обращения к ИИ', 'AI calls')} · {log.value.used} /{' '}
+              {latest?.info.deep ? 3 : log.value.limit}
             </small>
           )}
         </div>
         {actionError && <Notice error={actionError} />}
       </div>
+    )
+  if (p?.localRanking)
+    return (
+      <section className="qa-review">
+        <p>
+          {t(
+            'DAIL может составить рейтинг по каждой группе на компьютере. Вопрос в Codex не отправляется.',
+            'DAIL can calculate a ranking for each group on your computer without sending the question to Codex.',
+          )}
+        </p>
+        <div className="qa-actions">
+          <button
+            type="button"
+            className="primary qa-local-ranking"
+            disabled={!!busy}
+            onClick={() => void act('local')}
+          >
+            {t('Показать рейтинг', 'Show ranking')}
+          </button>
+          <button type="button" className="link" disabled={!!busy} onClick={onEdit}>
+            {t('Изменить вопрос', 'Edit question')}
+          </button>
+        </div>
+        {actionError && <Notice error={actionError} />}
+      </section>
     )
   const fields = p?.payload.columns ?? []
   const shared = fields.filter((c) => c.title).map((c) => c.title)
@@ -226,29 +304,32 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
       ) : !p || !log.value ? (
         <p role="status">{t('Проверяю, что можно отправить…', 'Checking what can be shared…')}</p>
       ) : p.blocked ? (
-        <p className="qa-note" role="alert">
-          {t(
-            'Ничего не отправлено. В тексте могут быть значения из таблицы, имена или числа. Убери их из вопроса или оставь расчёт на компьютере.',
-            'Nothing was sent. The question may contain values, names or numbers. Remove them or calculate locally.',
-          )}
+        <p className="qa-note qa-blocked" role="alert">
+          <strong>{t('Ничего не отправлено. ', 'Nothing was sent. ')}</strong>
+          {blockedReason(p.warnings, t)}
         </p>
       ) : (
         <>
           <strong>
-            {interpret
+            {deep
               ? t(
-                  'Помощник выберет проверки и объяснит результат. DAIL проведёт расчёты на компьютере.',
-                  'The assistant will select checks, DAIL will run them locally, and the assistant will explain the results.',
+                  'Помощник изучит первые результаты и, если нужно, назначит дополнительные проверки. DAIL выполнит их на компьютере.',
+                  'The assistant will review the first results and request more checks if needed. DAIL will run them on your computer.',
                 )
-              : p.payload.task === 'structure'
+              : interpret
                 ? t(
-                    'Помощник опишет поля и предложит, что означает строка. DAIL проверит пропуски и уникальность.',
-                    'The assistant will describe the fields and suggest what each row means. DAIL checks missing values and uniqueness.',
+                    'Помощник выберет проверки и объяснит результат. DAIL проведёт расчёты на компьютере.',
+                    'The assistant will select checks, DAIL will run them locally, and the assistant will explain the results.',
                   )
-                : t(
-                    'Помощник выберет показатели. DAIL посчитает их по этой версии и откроет отчёт.',
-                    'The assistant will select metrics. DAIL will calculate them on this version and open your report.',
-                  )}
+                : p.payload.task === 'structure'
+                  ? t(
+                      'Помощник опишет поля и предложит, что означает строка. DAIL проверит пропуски и уникальность.',
+                      'The assistant will describe the fields and suggest what each row means. DAIL checks missing values and uniqueness.',
+                    )
+                  : t(
+                      'Помощник выберет показатели. DAIL посчитает их по этой версии и откроет отчёт.',
+                      'The assistant will select metrics. DAIL will calculate them on this version and open your report.',
+                    )}
           </strong>
           <div className="qa-packet">
             <p>
@@ -285,6 +366,14 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
               {titles && ' · ' + shared.length + t(' из ', ' of ') + fields.length}
             </label>
             {shared.length > 0 && <div className="qa-titles">{shared.join(' · ')}</div>}
+            {p.warnings?.includes('unsafeMeaning') && (
+              <p>
+                {t(
+                  'DAIL скрыл часть описаний из словаря, чтобы не передать личные сведения.',
+                  'DAIL withheld some descriptions to avoid sharing private details.',
+                )}
+              </p>
+            )}
             {remaining >= 2 && (
               <label className="check">
                 <input
@@ -297,11 +386,23 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
                 {t('Получить вывод ИИ по результатам', 'Get AI interpretation of results')}
               </label>
             )}
+            {canDeepen && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  className="qa-deep"
+                  checked={deep}
+                  disabled={!!busy}
+                  onChange={(e) => setExplore(e.target.checked)}
+                />
+                {t('Углубить анализ при необходимости', 'Go deeper if needed')}
+              </label>
+            )}
             {interpret ? (
               <p>
                 {t(
-                  'Во втором запросе Codex получит те же сведения и обезличенные итоги, например доли, суммы или средние. Названия групп, значения фильтров и итоги по группам, где меньше пяти строк, останутся на компьютере.',
-                  'A second request includes the same information and aggregate results such as shares, sums or averages. Group names, filter values and results for groups under five rows stay on this computer.',
+                  'Для вывода Codex получит те же сведения и сводные показатели без названий групп и значений фильтров. DAIL может скрыть часть групп. Группы, где меньше пяти строк, скрыты всегда.',
+                  'For interpretation, Codex receives the same information and aggregates without group names or filter values. Some groups may be hidden, including groups with fewer than five rows.',
                 )}
               </p>
             ) : (
@@ -321,23 +422,40 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
             )}
             <details>
               <summary>{t('Что получит Codex', 'What Codex will receive')}</summary>
+              <p>{t('Модель', 'Model')} · GPT-6.2 Sol · medium</p>
               <pre tabIndex={0}>
                 {p.prompt}
+                {deep &&
+                  p.reviewPrompt &&
+                  '\n\n' +
+                    t('Шаблон второго запроса', 'Second request template') +
+                    '\n' +
+                    p.reviewPrompt}
                 {interpret &&
                   p.interpretationPrompt &&
                   '\n\n' +
-                    t('Шаблон второго запроса', 'Second request template') +
+                    (deep
+                      ? t(
+                          'Шаблон третьего запроса при дополнительных проверках',
+                          'Third request template if more checks are needed',
+                        )
+                      : t('Шаблон второго запроса', 'Second request template')) +
                     '\n' +
                     p.interpretationPrompt}
               </pre>
             </details>
           </div>
           <p className="caption">
-            {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {log.value.limit}.{' '}
+            {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {deep ? 3 : log.value.limit}.{' '}
             {remaining > 0 &&
-              (interpret
-                ? t('Ты подтверждаешь до двух запросов. ', 'You approve up to two requests. ')
-                : t('Ты подтверждаешь один запрос. ', 'You approve one request. '))}
+              (deep
+                ? t(
+                    'Ты подтверждаешь до трёх запросов. Третий понадобится только после дополнительных расчётов. ',
+                    'You approve up to three requests. A third is only needed after additional calculations. ',
+                  )
+                : interpret
+                  ? t('Ты подтверждаешь до двух запросов. ', 'You approve up to two requests. ')
+                  : t('Ты подтверждаешь один запрос. ', 'You approve one request. '))}
             {t(
               'Каждый расходует лимит ChatGPT. Если лимит закончится, возможен расход купленных кредитов.',
               'Each uses your ChatGPT allowance. Purchased credits may apply if it runs out.',

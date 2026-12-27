@@ -13,6 +13,7 @@ from .catalog import new_id, timestamp
 from .grain import asks_grain, inspect_grain
 from .import_csv import Problem
 from .investigations import Job
+from .ranking import find_ranking, run_ranking
 from .report_checks import run_checks
 from .transforms import Strict
 from .versions import require_current
@@ -103,7 +104,9 @@ class Questions:
             result = query_engine.execute(self.catalog, data, spec, job)
             if plan and plan.get("checks"):
                 result["checks"] = run_checks(self.catalog, data, plan["checks"], job)
-            if plan and plan["kind"] == "structure":
+            if plan and plan["kind"] == "ranking":
+                result["ranking"] = run_ranking(self.catalog, data, plan["ranking"], job)
+            elif plan and plan["kind"] == "structure":
                 fields = self.context.dictionary.get(data, self.context.audit(data))["fields"]
                 profile = inspect_grain(self.catalog, data, fields, job)
                 if plan.get("ai"):
@@ -158,9 +161,10 @@ class Questions:
                 raise Problem("invalid")
         reason = None
         structure = body.mode.startswith("dictionary") or asks_grain(question)
+        ranking = find_ranking(data, question) if body.mode != "manual" and not structure else None
         if body.mode == "manual":
             spec = query_engine.validate(data, body.spec)
-        elif structure:
+        elif structure or ranking:
             spec = query_engine.validate(data, {"metric": "count"})
         else:
             fields = self.context.dictionary.get(data, self.context.audit(data))["fields"]
@@ -173,8 +177,10 @@ class Questions:
                 except (Problem, ValidationError):
                     reason = "ambiguous"
         result = None
-        if not reason and (body.mode in {"auto", "manual", "dictionary"} or
-                           (body.mode == "review" and structure)):
+        if ranking:
+            result = self.calculate(data, spec, body.requestId, {"kind": "ranking", "ranking": ranking})
+        elif not reason and (body.mode in {"auto", "manual", "dictionary"} or
+                             (body.mode == "review" and structure)):
             plan = {"kind": "structure"} if structure and body.mode != "manual" else None
             result = self.calculate(data, spec, body.requestId, plan)
         key = "q" + new_id()
@@ -210,6 +216,9 @@ class Questions:
         elif row["source"].startswith("dictionary") or asks_grain(row["question"]):
             spec = query_engine.validate(data, {"metric": "count"})
             plan = {"kind": "structure"}
+        elif ranking := find_ranking(data, row["question"]):
+            spec = query_engine.validate(data, {"metric": "count"})
+            plan = {"kind": "ranking", "ranking": ranking}
         else:
             if row["reason"]:
                 raise Problem("invalid")

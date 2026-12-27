@@ -34,6 +34,36 @@ export const blankSpec: Spec = {
   limit: 10,
   filters: [],
 }
+export type Ranking = {
+  category: string
+  group: string
+  limit: number
+  listener: string | null
+  basis: 'reach' | 'no_listener' | 'explicit' | 'frequency'
+  excluded: number
+  groupCount: number
+  groups: { label: string; items: { label: string; count: number }[] }[]
+}
+type Check = {
+  total: number
+  matched: number
+} & (
+  | { kind: 'duplicates' | 'coverage' | 'uniqueness'; columns: string[]; distinct: number | null }
+  | {
+      kind: 'missing_by'
+      columns: [string, string]
+      distinct: null
+      groupCount: number
+      truncated: boolean
+      groups: {
+        label: string | null
+        total: number
+        missing: number
+        pct: number
+        truncated: boolean
+      }[]
+    }
+)
 export type Result = {
   runId?: string
   insight?: {
@@ -43,13 +73,9 @@ export type Result = {
     fallback?: string
   }
   checksOnly?: boolean
-  checks?: {
-    kind: 'duplicates' | 'coverage' | 'uniqueness'
-    columns: string[]
-    total: number
-    matched: number
-    distinct: number | null
-  }[]
+  checks?: Check[]
+  ranking?: Ranking
+  deepening?: { reason: string; fromCheck: number; fromStep: number }
   grain?: Grain
   report?: {
     explanation: string

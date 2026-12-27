@@ -25,6 +25,11 @@ Use ONLY these facts. Never invent results, dates, units, category meanings, peo
 For structure, explain the likely unit of observation and what the checks establish about it.
 Missing facts or groups may be withheld. Do not rank incomplete groups. Distinguish exact duplicate
 copies beyond the first from repeated people or transactions. A complete tuple has no missing field.
+For group_missing_pct the denominator is the size of that group, not the table. Cite the group
+via its [[g...]] token next to its percentage. For partial=true, compare ONLY the displayed groups,
+explicitly qualify the scope and never claim a global winner. Do not generalize from small groups.
+When additionalFacts is present, answer the original question AND explain what the additional
+check shows. Cite at least one of these additional fact IDs directly in answer.
 Use only placeholders for numbers: [[f1]] inserts the actual value of fact f1. Use the actual IDs.
 Cite at least one relevant calculation in answer. Percent facts already include the percent sign.
 Use [[g1]] for the corresponding group name if present. Column aliases like column_01 are allowed.
@@ -52,6 +57,9 @@ LABELS = {
     "avg": ("Среднее", "Mean"),
     "median": ("Медиана", "Median"),
     "valid": ("Учтено значений", "Values included"),
+    "group_count": ("Строк в группе", "Rows in group"),
+    "group_missing": ("Пропусков в группе", "Missing within group"),
+    "group_missing_pct": ("Доля пропусков внутри группы", "Missing rate within group"),
 }
 
 
@@ -73,6 +81,7 @@ class Evidence:
         self.values = {}
         self.groups = {}
         self.group_keys = {}
+        self.projection = None
 
     def add(self, metric, value, columns=(), **details):
         if len(self.facts) >= 100:
@@ -112,6 +121,9 @@ class Evidence:
         cols = item["columns"]
         if any(int(c[1:]) in projection.protected for c in cols):
             return
+        if item["kind"] == "missing_by":
+            self.missing_by(item, projection)
+            return
         n, total, distinct = item["matched"], item["total"], item["distinct"]
         if not projection.counts.allow(n, total - n, distinct or 0):
             return
@@ -125,6 +137,36 @@ class Evidence:
                 self.add(metric + "_pct", 100 * n / total, cols)
             if distinct is not None:
                 self.add("distinct_rows", distinct)
+
+    def group(self, column, period, label):
+        identity = (column, period, label)
+        key = self.group_keys.setdefault(identity, f"g{len(self.groups) + 1}")
+        name = label or ("Missing" if self.english else "Пропуск")
+        self.groups[key] = "«" + name + "»"
+        return key
+
+    def missing_by(self, item, projection):
+        # Keep small cells and their complements local. Use the same disclosure
+        # ledger as the initial turn, including across related groupings.
+        target, by = item["columns"]
+        rows = [r for r in item["groups"] if not r["truncated"] and r["total"] >= 5]
+        if item["truncated"] or len(rows) < 2:
+            return
+        selected = []
+        # Prefer contrasting rates if the complete breakdown cannot be shared.
+        for row in [rows[0], rows[-1], *rows[1:-1]]:
+            if len(self.facts) + 3 * (len(selected) + 1) > 100:
+                break
+            if projection.counts.allow(row["total"], row["missing"]):
+                selected.append(row)
+        if len(selected) < 2:
+            return
+        for row in selected:
+            info = {"group": self.group(by, "none", row["label"]), "by": alias(int(by[1:])),
+                    "partial": len(selected) != item["groupCount"]}
+            self.add("group_count", row["total"], **info)
+            self.add("group_missing", row["missing"], [target], **info)
+            self.add("group_missing_pct", row["pct"], [target], **info)
 
     def calculation(self, spec, result, projection, step):
         # Reuse the same disclosure policy as a reviewed, manual explanation.
@@ -154,10 +196,7 @@ class Evidence:
             row = result
             if "group" in fact:
                 row = result["groups"][int(fact["group"][6:]) - 1]
-                identity = (spec["group"], spec["period"], row["label"])
-                group = self.group_keys.setdefault(identity, f"g{len(self.groups) + 1}")
-                name = row["label"] or ("Missing" if self.english else "Пропуск")
-                self.groups[group] = "«" + name + "»"
+                group = self.group(spec["group"], spec["period"], row["label"])
                 info.update(group=group, by=alias(int(spec["group"][1:])), period=spec["period"])
             elif spec["group"]:
                 info["breakdownWithheld"] = True
@@ -167,14 +206,14 @@ class Evidence:
             elif cols:
                 self.add("valid", row["valid"], cols, **info)
 
-    def prompt(self):
+    def prompt(self, instructions=INSTRUCTIONS, **details):
         # Size alone does not justify another call.
         if not any(f["metric"] != "rows" for f in self.facts):
             return None
-        payload = {**self.payload, "facts": self.facts}
-        return INSTRUCTIONS + "\nDATA\n" + json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        payload = {**self.payload, "facts": self.facts, **details}
+        return instructions + "\nDATA\n" + json.dumps(payload, ensure_ascii=False, allow_nan=False)
 
-    def read(self, raw):
+    def read(self, raw, *, since=0):
         require(isinstance(raw, str) and len(raw.encode()) <= 32768, "invalid_reply")
         try:
             model = Interpretation.model_validate(json.loads(raw, object_pairs_hook=unique))
@@ -182,6 +221,7 @@ class Evidence:
             raise Unavailable("invalid_reply") from exc
         cited = {}
         groups = set()
+        rates = {f["id"]: f["group"] for f in self.facts if f["metric"] == "group_missing_pct"}
 
         def resolve(match):
             key = match[1] or match[2]
@@ -201,6 +241,12 @@ class Evidence:
             require(not re.search(
                 r"[-−+]\s*\[\[f|\[\[f\d+\]\](?:\s+|[.,])?\[\[f", text
             ), "unverified")
+            # A correct set of references is not enough if the labels of two
+            # percentages were swapped. Require the same order within each answer.
+            refs = re.findall(r"\[\[([fg]\d+)\]\]", text)
+            rate_groups = [rates[key] for key in refs if key in rates]
+            if rate_groups:
+                require([key for key in refs if key in rate_groups] == rate_groups, "unverified")
             plain = re.sub(token, " ", text)
             require(not re.search(
                 r"\d|%|https?://|www\.|[\[\]<>{}\x00-\x08]|(?:^|\W)(?:apply|exec|powershell|insert into|drop table|cmd\.exe|javascript:)(?:\W|$)",
@@ -212,7 +258,7 @@ class Evidence:
             return re.sub(token, resolve, text)
 
         answer = render(model.answer)
-        require(any(f["id"] in cited and f["metric"] != "rows" for f in self.facts), "unverified")
+        require(any(f["id"] in cited and f["metric"] != "rows" for f in self.facts[since:]), "unverified")
         limitation = render(model.limitation)
         require(groups <= {f.get("group") for f in self.facts if f["id"] in cited}, "unverified")
         return {"answer": answer, "limitation": limitation, "evidence": list(cited.values())}
@@ -226,6 +272,7 @@ def evidence_for(context, control, spec, result):
     allowed = set(evidence.names)
     selected = [field for field in fields if field["alias"] in allowed]
     projection = Projection(data, selected, job["review"].context)
+    evidence.projection = projection
     projection.groups.add("answer")
     if data["rows"] < 5 or not any(f["metric"] == "rows" for f in payload["facts"]):
         return evidence

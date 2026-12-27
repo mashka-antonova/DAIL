@@ -33,6 +33,8 @@ class InterpretationFlow(unittest.TestCase):
             control.info["tokens"] = 200
             if control.turn == 1:
                 return self.response
+            if callable(self.final):
+                return self.final(self.packet(), control.turn)
             if self.final == "stop":
                 control.cancel()
             if self.final:
@@ -174,8 +176,99 @@ class InterpretationFlow(unittest.TestCase):
         self.assertEqual(row["sent"], 2)
         self.assertIsNone(result)
 
+    def test_deep_consent_and_no_unnecessary_third_call(self):
+        self.ask()
+        ordinary = self.client.request("POST", self.v + "/agent-preview", self.body)
+        self.body["deep"] = True
+        self.client.request("POST", self.v + "/agent-runs", {**self.body, "token": ordinary["token"]}, status=409)
+        self.assertFalse(self.sent)
+        self.final = json.dumps({"kind": "answer", "checks": [], "calculations": [], "reason": "",
+                                 "answer": "Полных повторов [[f2]].", "limitation": ""})
+        row, result = self.submit()
+        self.assertEqual(row["sent"], 2)
+        self.assertEqual(self.prepared, ["ResearchPlan", "Review"])
+        self.assertNotIn("deepening", result)
+        self.assertEqual(result["insight"]["answer"], "Полных повторов 0.")
+
+    def test_followup_computation_uses_results_and_has_one_history_entry(self):
+        self.ask()
+        self.body["deep"] = True
+        self.response = plan(checks=[], calculations=[{**SUGGESTION, "group": None}])
+
+        def compare(packet, turn):
+            if turn == 2:
+                self.assertEqual(packet["facts"][1]["value"], 210)
+                return json.dumps({"kind": "deepen", "reason": "Разложим сумму [[f2]] по группам.",
+                                   "calculations": [SUGGESTION], "checks": [], "answer": "", "limitation": ""})
+            self.assertEqual(turn, 3)
+            high = next(f for f in packet["facts"] if f["value"] == 155)
+            self.assertIn(high["id"], packet["additionalFacts"])
+            return json.dumps({"answer": "В [[%s]] сумма [[%s]]." % (high["group"], high["id"]),
+                               "limitation": ""})
+
+        self.final = compare
+        row, result = self.submit()
+        self.assertEqual((row["sent"], row["info"]["tokens"]), (3, 600))
+        self.assertEqual(result["deepening"]["fromStep"], 1)
+        self.assertEqual(result["insight"]["answer"], "В «Western» сумма 155.")
+        history = self.client.request("GET", self.v + "/agent-runs?task=" + row["task"])
+        self.assertEqual((history["limit"], history["used"], len(history["runs"])), (3, 3, 1))
+        self.assertEqual(self.client.request("GET", self.path + "/records?step=1&bucket=0")["total"], 10)
+        self.assertFalse(any("Western" in p or "Eastern" in p for p in self.sent))
+
+    def test_unjustified_or_repeated_followup_stops_after_review(self):
+        self.response = plan(checks=[{"kind": "coverage", "columns": ["column_01"]}], calculations=[])
+        for check in [{"kind": "coverage", "columns": ["column_01"]},
+                      {"kind": "missing_by", "columns": ["column_01", "column_02"]},
+                      {"kind": "coverage", "columns": ["column_99"]}]:
+            self.ask()
+            self.body["deep"] = True
+            self.final = json.dumps({"kind": "deepen", "reason": "Пропусков [[f2]].",
+                                     "checks": [check], "calculations": [], "answer": "", "limitation": ""})
+            row, result = self.submit()
+            self.assertEqual(row["sent"], 2)
+            self.assertIn("fallback", result["insight"])
+            self.assertEqual(len(result["checks"]), 1)
+
+    def test_rank_limit_is_not_a_filter_value(self):
+        self.ask("Топ-3 самых популярных районов?")
+        preview = self.client.request("POST", self.v + "/agent-preview", self.body)
+        self.assertFalse(preview["blocked"])
+        for question in ("Топ-3 районов с кодом 42", "Топ-1234567 районов", "Топ-3 районов Eastern"):
+            self.ask(question)
+            preview = self.client.request("POST", self.v + "/agent-preview", self.body)
+            self.assertTrue(preview["blocked"])
+            self.assertFalse(preview["token"])
+        ids = self.client.confirm(self.client.upload(
+            "Phrase;Area\nТоп-3;North\nТоп-4;South".encode()
+        ), name="Топ-5")
+        self.v = "/projects/{projectId}/datasets/{datasetId}/versions/1".format(**ids)
+        for title in ("Топ-3", "Топ-5"):
+            self.ask(title + " товаров")
+            self.assertTrue(self.client.request("POST", self.v + "/agent-preview", self.body)["blocked"])
+
+    def test_changing_only_sort_does_not_buy_one_more_turn(self):
+        self.ask()
+        self.body["deep"] = True
+        self.final = json.dumps({"kind": "deepen", "reason": "Повторов [[f2]].",
+                                 "checks": [], "calculations": [{**SUGGESTION, "sort": "asc"}],
+                                 "answer": "", "limitation": ""})
+        row, result = self.submit()
+        self.assertEqual(row["sent"], 2)
+        self.assertEqual(result["insight"]["fallback"], "invalid_reply")
+
 
 class ReferenceValidation(unittest.TestCase):
+    def test_group_rates_cannot_be_swapped(self):
+        evidence = Evidence({"columns": ["Kind"]}, {"lang": "ru", "columns": [{"id": "column_01"}]})
+        for text, value in [("A", 10), ("B", 30)]:
+            group = evidence.group("c0", "none", text)
+            evidence.add("group_missing_pct", value, group=group, by="column_01")
+        with self.assertRaisesRegex(Unavailable, "unverified"):
+            evidence.read(json.dumps({"answer": "[[g1]] — [[f2]], [[g2]] — [[f1]].", "limitation": ""}))
+        correct = evidence.read(json.dumps({"answer": "[[g1]] — [[f1]], [[g2]] — [[f2]].", "limitation": ""}))
+        self.assertIn("«A» — 10", correct["answer"])
+
     def test_rounding_and_field_label_in_evidence(self):
         evidence = Evidence({"columns": ["Amount"]}, {"lang": "ru", "columns": [{"id": "column_01"}]})
         evidence.add("median", 24.125, ["c0"], filters=[{"column": "column_01", "op": "filled"}])

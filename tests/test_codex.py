@@ -89,6 +89,12 @@ class FakePipe:
             }
             if mode == "mcp_unknown":
                 del reply["config"]["mcp_servers"]
+        if m == "model/list":
+            reply = {"data": [] if mode == "unsupported" else [
+                {"model": "gpt-6.2-sol", "supportedReasoningEfforts": [
+                    {"reasoningEffort": "high" if mode == "no_medium" else "medium"}
+                ]}
+            ]}
         if m == "modelProvider/list":
             reply = {
                 "defaultProviderId": "openai",
@@ -121,7 +127,7 @@ class FakePipe:
                 and body["developerInstructions"].strip()
             )
             reply = {
-                "model": "standard",
+                "model": "other" if mode == "switched" else body["model"],
                 "modelProvider": "openai",
                 "thread": {"id": "t", "ephemeral": True, "modelProvider": "openai"},
                 "isolatedDynamicTools": mode != "isolation",
@@ -145,7 +151,7 @@ class FakePipe:
             if mode == "no_window":
                 reply["rateLimits"] = {}
             if mode == "model":
-                reply["rateLimitsByLimitId"] = {"standard": {"primary": {"usedPercent": 100}}}
+                reply["rateLimitsByLimitId"] = {"gpt-6.2-sol": {"primary": {"usedPercent": 100}}}
         if m == "turn/start":
             self.inputs.append(body)
             reply = {"turn": {"id": "u"}}
@@ -246,6 +252,8 @@ class Protocol(unittest.TestCase):
         self.assertEqual(validate_reply(result, sample(), "plan")["kind"], "plan")
         self.assertEqual(len(pipe.inputs), 1)
         self.assertEqual(pipe.inputs[0]["outputSchema"], SCHEMA)
+        self.assertEqual(pipe.inputs[0]["effort"], "medium")
+        self.assertEqual(ctrl.info["model"], "gpt-6.2-sol")
         self.assertEqual(ctrl.info["tokens"], 123)
         self.assertEqual(ctrl.info["windows"][0]["remaining"], 55)
         self.assertNotIn("turn/interrupt", pipe.calls)
@@ -258,6 +266,9 @@ class Protocol(unittest.TestCase):
             ("no_window", "quota_unknown"),
             ("empty", "quota_empty"),
             ("model", "quota_empty"),
+            ("unsupported", "model_unavailable"),
+            ("no_medium", "model_unavailable"),
+            ("switched", "model_unavailable"),
             ("changed", "account_changed"),
             ("provider", "provider"),
             ("isolation", "isolation"),

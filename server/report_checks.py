@@ -1,15 +1,17 @@
-"""Bounded checks on one local table version. Return counts, never records."""
+"""Bounded checks on one local table version. Category labels stay local."""
 
 from pathlib import Path
 
 import duckdb
 
 from .audit_engine import database
+from .distributions import LABEL_LENGTH
 from .import_csv import Problem
 from .query_engine import _clean
 
 
-_WIDTHS = {"duplicates": (0,), "coverage": (1,), "uniqueness": (1, 2, 3)}
+_WIDTHS = {"duplicates": (0,), "coverage": (1,), "uniqueness": (1, 2, 3), "missing_by": (2,)}
+_MAX_GROUPS = 50
 
 
 def validate_checks(data, checks):
@@ -29,15 +31,47 @@ def validate_checks(data, checks):
             or len(set(columns)) != len(columns)
         ):
             raise Problem("invalid")
-        signature = (kind, frozenset(columns))
+        # Swapping target and group changes the denominator for missing_by.
+        signature = (kind, tuple(columns) if kind == "missing_by" else frozenset(columns))
         if signature in seen:
             raise Problem("invalid")
         seen.add(signature)
     return checks
 
 
+def _missing_by(db, check, rows):
+    target, group = check["columns"]
+    # Keep nonblank labels exact and group on the full key, never its displayed
+    # prefix. Totals include even the categories beyond the local display limit.
+    results = db.execute(f"""
+        WITH categories AS (
+            SELECT CASE WHEN {_clean(group)} <> '' THEN {group} END AS label,
+                   count(*) AS n,
+                   count(*) - count(*) FILTER (WHERE {_clean(target)} <> '') AS missing
+            FROM src GROUP BY 1
+        )
+        SELECT left(label, {LABEL_LENGTH}), length(label) > {LABEL_LENGTH},
+               n, missing, count(*) OVER (), sum(missing) OVER ()
+        FROM categories
+        ORDER BY missing / n DESC, n DESC, label ASC NULLS LAST
+        LIMIT {_MAX_GROUPS}
+    """).fetchall()
+    group_count, matched = results[0][-2:] if results else (0, 0)
+    return {
+        **check, "total": rows, "matched": matched, "distinct": None,
+        "groupCount": group_count, "truncated": group_count > len(results),
+        "groups": [
+            {"label": label, "truncated": bool(long), "total": n,
+             "missing": missing, "pct": 100 * missing / n}
+            for label, long, n, missing, _, _ in results
+        ],
+    }
+
+
 def _measure(db, check, rows):
     kind, columns = check["kind"], check["columns"]
+    if kind == "missing_by":
+        return _missing_by(db, check, rows)
     if kind == "duplicates":
         # rid is the reader's row number. Compare all stored values exactly,
         # including blanks, case and whitespace. No hash-only equality.

@@ -82,7 +82,7 @@ export function Analysis({ data, project, questionId }: Props) {
   const editor = useRef<HTMLDivElement>(null)
   const busy = !!pending
   const loaded = entry?.result
-  const hasCalculation = loaded && !loaded.grain && !loaded.checksOnly
+  const hasCalculation = loaded && !loaded.grain && !loaded.checksOnly && !loaded.ranking
   const review = entry && !loaded && (entry.source === 'report' || entry.source === 'ai')
   const spec = params ?? (!dismissed && entry && !loaded && !review ? entry.spec : undefined)
   const previous = history.value?.find((h) => h.id === entry?.previousId)
@@ -176,9 +176,11 @@ export function Analysis({ data, project, questionId }: Props) {
             <span className="minor">
               {data.version} ·{' '}
               {loaded
-                ? loaded.runId
-                  ? t('Отчёт с ИИ', 'Assisted report')
-                  : t('Отчёт', 'Report')
+                ? loaded.ranking
+                  ? t('Рейтинг на компьютере', 'Local ranking')
+                  : loaded.runId
+                    ? t('Отчёт с ИИ', 'Assisted report')
+                    : t('Отчёт', 'Report')
                 : t('Вопрос', 'Question')}
             </span>
             <span className="qa-fill" />

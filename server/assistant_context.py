@@ -23,6 +23,7 @@ from .grain import asks_grain
 from .import_csv import BATCH_ROWS, Problem
 from .questions import Questions
 from .query_parse import follows_previous
+from .ranking import find_ranking
 from .reports import private
 from .transforms import Column, Strict, difference
 from .versions import require_current
@@ -51,6 +52,12 @@ class ContextRequest(Strict):
 
 
 ALIAS = re.compile(r"(?<!\w)column_[0-9]+(?!\w)", re.IGNORECASE)
+# A ranking limit is a parameter. Only exempt a single, bounded number in
+# the ranking phrase, never arbitrary numbers, filter values or field cards.
+TOP_LIMIT = re.compile(
+    r"^((?:(?:покажи(?: мне)?|назови|выведи|найди|составь|show(?: me)?|list|find|what are) +)?"
+    r"(?:the +)?(?:топ|top))(?: *[-‐‑–—] *| +)(100|[1-9][0-9]?)(?= +[^\W\d_])", re.I
+)
 SENSITIVE_TEXT = re.compile(
     r"@|[/\\]|\.csv\b|https?:|www\.|\d|[=<>]|"
     r"\b(?:пароль|логин|почта|паспорт|фио|адрес|инн|снилс|e-?mail|ssn|login|phone)\b",
@@ -118,18 +125,20 @@ def risky(text, aliases, names):
     return bool(SENSITIVE_TEXT.search(plain) or (names and names.search(plain)))
 
 
-def mentions_cells(path, texts):
+def mentions_cells(path, texts, rank_limit=None):
     """Match pasted cell values locally, including unselected fields and mixed case.
 
     Check bounded phrases in batches. This supplements, but cannot replace, manual
     review for personal information in free text or paraphrases.
     """
     lookup = set()
-    for raw in texts:
+    for index, raw in enumerate(texts):
         text = ALIAS.sub(" ", raw).lower()
         spans = list(re.finditer(r"\w+", text))
         for i, word in enumerate(spans):
             for end in spans[i : i + 8]:
+                if index == 0 and word is end and word.span() == rank_limit:
+                    continue
                 lookup.add(text[word.start() : end.end()])
         if spans:
             lookup.add(text[spans[0].start() : spans[-1].end()])
@@ -564,7 +573,10 @@ class Context:
             if suggestion != question:
                 replacement = suggestion
             warnings.add("headers")
-        unsafe = not question or risky(question, aliases, forbidden)
+        limit = TOP_LIMIT.match(question) if body.section == "analysis" else None
+        scan = TOP_LIMIT.sub(r"\1", question, count=1) if limit else question
+        unsafe = (not question or risky(scan, aliases, forbidden) or private(question)
+                  or bool(forbidden and forbidden.search(ALIAS.sub(" ", question))))
         columns = []
         text = [question]
         for f in fields:
@@ -588,11 +600,13 @@ class Context:
         elif (
             not unsafe
             and "headers" not in warnings
-            and mentions_cells(self.catalog.snapshot(data), text)
+            and mentions_cells(self.catalog.snapshot(data), text, limit.span(2) if limit else None)
         ):
             warnings.add("cells")
         if unsafe:
             warnings.add("sensitive")
+            if re.search(r"\d", ALIAS.sub(" ", scan)):
+                warnings.add("numbers")
         blocked = bool(warnings & {"sensitive", "headers", "cells", "tooLong"})
         if blocked:
             # Even a client ignoring the warning must not get a sendable copy.
@@ -608,6 +622,10 @@ class Context:
             raise Problem("preview_stale", 409)
         if body.question != entry["question"]:
             raise Problem("invalid")
+        if find_ranking(data, body.question):
+            # Old drafts can be reopened and completed without sending anything.
+            return {"blocked": True, "localRanking": True, "warnings": [], "replacement": None,
+                    "payload": {"question": "", "columns": [], "facts": [], "task": "analysis"}}
         result = self.build(data, body)
         if result["replacement"]:
             result = self.build(data, body.model_copy(update={"question": result["replacement"]}))

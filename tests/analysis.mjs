@@ -12,6 +12,7 @@ export async function analysis(page, shot) {
   const box = page.locator('.qa-compose textarea')
   const values = page.locator('.qa-bars button b')
   const interpret = page.getByLabel('Получить вывод ИИ по результатам')
+  const deep = page.locator('.qa-deep')
   const insight = page.locator('.qa-insight-answer')
   const guard = /\/(?:agent-runs|assistant\/test)$/
   let sent = 0
@@ -184,6 +185,8 @@ export async function analysis(page, shot) {
   const summary = /Сумма составляет 255,5\. Полных повторов — 0\./
   await insight.filter({ hasText: summary }).waitFor()
   assert.equal(sent, 2)
+  // The assistant can finish at review even when deeper analysis was allowed.
+  assert.equal(submission.postDataJSON().deep, true)
   await checkLastRun(true, 2)
   await page.locator('.qa-insight details > summary').click()
   assert.match(await page.locator('.qa-evidence li').first().innerText(), /255,5/)
@@ -208,6 +211,8 @@ export async function analysis(page, shot) {
   // An ungrounded conclusion leaves the checks accessible, without a bogus default count.
   await box.fill('Есть ли лишние дубли строк?')
   await box.press('Enter')
+  await deep.uncheck()
+  await packet.filter({ hasNotText: 'Шаблон третьего запроса' }).waitFor({ state: 'attached' })
   await click('Подтвердить и отправить')
   await page
     .locator('.qa-fallback')
@@ -216,6 +221,7 @@ export async function analysis(page, shot) {
   assert.match(await check.innerText(), /0 из 5/)
   assert.equal(await total.count(), 0)
   assert.doesNotMatch(await page.locator('.qa-report').innerText(), /Неверный вывод|f99999/)
+  assert.equal(submission.postDataJSON().deep, false)
   await checkLastRun(true, 2)
   assert.equal(sent, 3)
   await box.fill('Где лучше?')
@@ -238,6 +244,7 @@ export async function analysis(page, shot) {
   await click('Подтвердить и отправить')
   await page.locator('.qa-review').waitFor({ state: 'detached' })
   await insight.filter({ hasText: conclusion }).waitFor()
+  assert.equal(submission.postDataJSON().deep, false)
   await checkLastRun(true, 2)
   await shot('dictionary-agent')
   await page.reload()
@@ -282,7 +289,107 @@ export async function analysis(page, shot) {
   assert.equal(sent, 0)
   await page.unroute(guard)
   await click('Главная')
+  // Two cities, each with fifty records, four genres and a different share
+  // of missing incomes. The first ten plays are by the same listener.
+  const rows = []
+  function city(name, missing, plays) {
+    let index = 0
+    for (const [genre, count] of Object.entries(plays)) {
+      for (let i = 0; i < count; i++) {
+        const income = index++ < missing ? '' : 1000 + rows.length
+        rows.push([rows.length < 10 ? 1 : rows.length + 1, name, income, genre].join(';'))
+      }
+    }
+  }
+  city('Невоград', 15, { Rock: 22, Pop: 14, Soul: 9, Techno: 5 })
+  city('Ясенск', 5, { Soul: 26, HipHop: 15, Pop: 8, Rock: 1 })
+  await click('Добавить данные')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'Анкеты.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(['user_id;city;income;genre', ...rows].join('\n')),
+  })
+  await page.getByLabel('Название проекта').fill('Изучение пропусков')
+  await click('Сохранить таблицу')
+  await page.locator('.data-view').waitFor()
+  await click('Анализ', page.locator('.qa-tabs'))
+  await page.getByLabel('С помощником ИИ').check()
+  page.on('request', count)
+  await box.fill('Топ-3 самых популярных жанра в каждом городе?')
+  await box.press('Enter')
+  const charts = page.locator('.qa-ranking .qa-rank-group')
+  await charts.nth(1).waitFor()
+  assert.deepEqual(await charts.locator('h4').allInnerTexts(), ['Невоград', 'Ясенск'])
+  assert.deepEqual(await charts.locator('li b').allInnerTexts(), ['14', '13', '9', '26', '15', '8'])
+  assert.deepEqual(await charts.locator('li span:last-of-type').allInnerTexts(), [
+    'Pop',
+    'Rock',
+    'Soul',
+    'Soul',
+    'HipHop',
+    'Pop',
+  ])
+  assert.equal(await page.locator('.qa-blocked').count(), 0)
+  assert.equal(sent, 0)
+  await shot('report-local-ranking')
+  const topDownload = page.waitForEvent('download')
+  await click('Скачать отчёт')
+  const topText = await readFile(await (await topDownload).path(), 'utf8')
+  assert.match(topText, /Невоград.*Rock.*Ясенск.*HipHop/s)
+  assert.doesNotMatch(topText, /Techno/)
+  await page.reload()
+  await charts.nth(1).waitFor()
+  assert.equal(sent, 0)
+
+  // A rank limit is safe. A value from a filter must still stay local.
+  await box.fill('Покажи записи с доходом выше 1024')
+  await box.press('Enter')
+  await page.locator('.qa-blocked').filter({ hasText: /число/ }).waitFor()
+  assert.equal(await button('Подтвердить и отправить').count(), 0)
+  assert.equal(sent, 0)
+  await click('Изменить вопрос')
+
+  // The initial check knows nothing about groups. The second call requests
+  // a new calculation and the last call cites both computed percentages.
+  await box.fill('Насколько полны сведения о доходах?')
+  await box.press('Enter')
+  await deep.waitFor()
+  assert.ok(await deep.isChecked())
+  assert.match(await packet.textContent(), /Шаблон третьего запроса/)
+  await click('Подтвердить и отправить')
+  const comparison = /Невоград.*30\s*%.*10\s*%.*Ясенск/
+  await insight.filter({ hasText: comparison }).waitFor()
+  assert.equal(sent, 1)
+  assert.equal(submission.postDataJSON().deep, true)
+  await checkLastRun(true, 3)
+  assert.match(await page.locator('.qa-deepening').innerText(), /Пропусков 20/)
+  assert.match(await page.locator('.qa-additional').innerText(), /Дополнительная проверка/i)
+  const groups = page.locator('.qa-missing-by tbody tr')
+  assert.deepEqual(await groups.locator('th').allInnerTexts(), ['Невоград', 'Ясенск'])
+  assert.deepEqual(await groups.locator('td:first-of-type').allInnerTexts(), ['15 из 50', '5 из 50'])
+  assert.deepEqual(
+    (await groups.locator('b').allInnerTexts()).map((s) => s.replace(/\s/g, '')),
+    ['30%', '10%'],
+  )
+  await shot('report-deep')
+  await page.setViewportSize({ width: 390, height: 810 })
+  await shot('report-deep-mobile')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  const deepDownload = page.waitForEvent('download')
+  await click('Скачать отчёт')
+  const deepText = await readFile(await (await deepDownload).path(), 'utf8')
+  assert.match(deepText.replaceAll('&nbsp;', ' '), comparison)
+  assert.match(deepText, /Пропусков 20/)
+  assert.match(deepText, /15 из 50/)
+  assert.doesNotMatch(deepText, /<script|\[\[[fg]\d+\]\]/i)
+  await page.reload()
+  await insight.filter({ hasText: comparison }).waitFor()
+  await checkLastRun(true, 3)
+  assert.equal(sent, 1)
+  page.off('request', count)
+  await page.getByLabel('С помощником ИИ').uncheck()
+  await click('Главная')
   console.log(
-    'Analysis: V2, total, bars, rows, CSV, SQL, follow-up, history, filters, AI gate, table switch, home and mobile passed.',
+    'Analysis: V2, totals, rows, CSV, SQL, history, filters, AI gate, local ranking, adaptive checks, exports, home and mobile passed.',
   )
 }

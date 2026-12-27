@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from server.audit_store import Cancelled
+from server.distributions import LABEL_LENGTH
 from server.import_csv import DEFAULT_LIMITS, Problem, make_snapshot
 from server.investigations import Job
 from server.report_checks import run_checks
@@ -52,11 +53,49 @@ class ReportChecksTest(unittest.TestCase):
         self.assertEqual((duplicates["matched"], duplicates["distinct"]), (1, 262))
         self.assertEqual((unique["matched"], unique["distinct"]), (263, 262))
 
+    def test_missing_by_rate_with_blank_and_literal_categories(self):
+        self.load(
+            "Amount;District\n"
+            ";A\n ;A\n7;A\n0;A\n8;A\n4;A\n"
+            "\u00a0;B\n9;B\n"
+            "\t;\n2; \n3;\u202f\n"
+            "12;Пропуск\n;A \n"
+        )
+        by_district = check("missing_by", "c0", "c1")
+        reverse = check("missing_by", "c1", "c0")
+        summary, swapped = run_checks(self.catalog, self.data, [by_district, reverse], Job())
+        self.assertEqual((summary["total"], summary["matched"], summary["groupCount"]), (13, 5, 5))
+        self.assertIsNone(summary["distinct"])
+        self.assertFalse(summary["truncated"])
+        # B has fewer missing records than A, but a larger share of its own rows.
+        self.assertEqual(
+            [(g["label"], g["missing"], g["total"], g["pct"]) for g in summary["groups"]],
+            [("A ", 1, 1, 100), ("B", 1, 2, 50), ("A", 2, 6, 100 / 3),
+             (None, 1, 3, 100 / 3), ("Пропуск", 0, 1, 0)],
+        )
+        self.assertTrue(all(not g["truncated"] for g in summary["groups"]))
+        self.assertEqual(swapped["matched"], 3)
+
+    def test_missing_by_groups_are_limited_after_aggregation(self):
+        prefix = "A" * LABEL_LENGTH
+        self.load("Amount;Name\n" + "".join(f";{prefix}{i}\n" for i in range(52))
+                  + f";{prefix}0\n1;Rest\n")
+        result, = run_checks(self.catalog, self.data, [check("missing_by", "c0", "c1")])
+        self.assertEqual((result["total"], result["matched"], result["groupCount"]), (54, 53, 53))
+        self.assertTrue(result["truncated"])
+        groups = result["groups"]
+        self.assertEqual(len(groups), 50)
+        self.assertTrue(all(g["truncated"] and g["label"] == prefix for g in groups))
+        self.assertEqual(groups[0]["total"], 2)
+        self.assertTrue(all(g["total"] == 1 for g in groups[1:]))
+
     def test_empty_snapshot_and_cancel(self):
         self.load("id;value\n")
         checks = [check("duplicates"), check("uniqueness", "c0"), check("coverage", "c1")]
         results = run_checks(self.catalog, self.data, checks)
         self.assertEqual([(r["matched"], r["distinct"]) for r in results], [(0, 0), (0, 0), (0, None)])
+        empty, = run_checks(self.catalog, self.data, [check("missing_by", "c0", "c1")])
+        self.assertEqual((empty["matched"], empty["groupCount"], empty["groups"]), (0, 0, []))
         job = Job()
         job.stop()
         with self.assertRaises(Cancelled):
@@ -70,6 +109,9 @@ class ReportChecksTest(unittest.TestCase):
             [{"kind": "coverage", "columns": "c0"}], [check("other")],
             [check("coverage", "c0; DROP TABLE src")], [check("coverage", "c5")],
             [check("coverage", "c00")], [check("coverage", [])],
+            [check("missing_by", "c0")], [check("missing_by", "c0", "c0")],
+            [check("missing_by", "c0", "c1; DROP TABLE src")],
+            [check("missing_by", "c0", "c1"), check("missing_by", "c0", "c1")],
             [check("duplicates", "c0")], [check("coverage", "c0", "c1")],
             [check("uniqueness")], [check("uniqueness", "c0", "c0")],
             [check("uniqueness", "c0", "c1", "c2", "c3")],

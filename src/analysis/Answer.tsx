@@ -17,7 +17,7 @@ function field(data: Dataset, id: string | null) {
   return id ? (data.columns[Number(id.slice(1))] ?? id) : ''
 }
 
-export function groupName(g: Group, period: Spec['period'], t: T) {
+export function groupName(g: Pick<Group, 'label' | 'truncated'>, period: Spec['period'], t: T) {
   if (g.label === null)
     return period === 'none' ? t('∅ Без значения', '∅ Missing') : t('∅ Без даты', '∅ No valid date')
   return g.label.replace(/^\s+|\s+$/gu, (s) => '␣'.repeat(s.length)) + (g.truncated ? '…' : '')

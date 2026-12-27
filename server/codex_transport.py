@@ -12,6 +12,9 @@ import tomllib
 from contextlib import suppress
 from pathlib import Path
 
+MODEL = "gpt-6.2-sol"
+EFFORT = "medium"
+
 
 class Unavailable(Exception):
     """Only these public codes may reach the UI."""
@@ -134,6 +137,7 @@ def validate_schema(folder):
             "account/read",
             "account/rateLimits/read",
             "modelProvider/list",
+            "model/list",
             "config/read",
             "thread/start",
             "turn/start",
@@ -147,6 +151,7 @@ def validate_schema(folder):
             "ThreadStartParams",
             {
                 "ephemeral",
+                "model",
                 "isolatedDynamicTools",
                 "baseInstructions",
                 "developerInstructions",
@@ -159,7 +164,7 @@ def validate_schema(folder):
             "ThreadStartResponse",
             {"modelProvider", "sandbox", "isolatedDynamicTools", "instructionSources"},
         ),
-        ("TurnStartParams", {"outputSchema", "environments"}),
+        ("TurnStartParams", {"outputSchema", "environments", "effort"}),
         ("GetAccountRateLimitsResponse", {"ordinaryUsageAllowed", "rateLimits"}),
     ]:
         require(names <= set(read(item)["properties"]), "cli_version")
@@ -451,10 +456,20 @@ class Session:
         config = self.rpc("config/read", includeLayers=False, excludeOrigins=True)["config"]
         verify_configuration(config, self.rpc("modelProvider/list"))
 
-    def open_thread(self):
+    def select_model(self):
+        response = self.rpc("model/list", limit=100, includeHidden=False)
+        require(any(
+            m.get("model") == MODEL and not m.get("hidden")
+            and any(e.get("reasoningEffort") == EFFORT for e in m.get("supportedReasoningEfforts", []))
+            for m in response.get("data", [])
+        ), "model_unavailable")
+        self.info["effort"] = EFFORT
+
+    def open_thread(self, model=None):
         self.info["stage"] = "isolated"
         response = self.rpc(
             "thread/start",
+            **({"model": model} if model else {}),
             ephemeral=True,
             modelProvider="openai",
             allowProviderModelFallback=False,
@@ -487,6 +502,7 @@ class Session:
             and Path(response["cwd"]).resolve() == self.work.resolve()
         )
         self.info["isolated"] = True
+        require(not model or response.get("model") == model, "model_unavailable")
         model = response.get("model")
         require(isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9._-]{1,90}", model), "provider")
         self.info["model"] = model
@@ -496,7 +512,8 @@ class Session:
         self.initialize()
         self.info["stage"] = "auth"
         self.identify()
-        model = self.open_thread()
+        self.select_model()
+        model = self.open_thread(MODEL)
         self.identify()
         self.info["stage"] = "quota"
         verify_quota(
@@ -517,6 +534,7 @@ class Session:
             started = self.rpc(
                 "turn/start",
                 threadId=self.thread,
+                effort=EFFORT,
                 environments=[],
                 input=[{"type": "text", "text": prompt}],
                 outputSchema=schema,

@@ -6,6 +6,7 @@ import { Icon, useDail } from '../ui.tsx'
 import { Answer, answerDetails, groupName } from './Answer.tsx'
 import { describe, fieldName } from './fields.tsx'
 import { Findings, findings } from './Findings.tsx'
+import { RankedGroups, rankingDetails } from './Ranking.tsx'
 import { type Entry } from './types.ts'
 
 type Props = { data: Dataset; entry: Entry; path: string }
@@ -16,7 +17,11 @@ export function Report({ data, entry, path }: Props) {
     library,
     state: { lang },
   } = useDail()
-  const { grain, report, checksOnly, insight } = entry.result
+  const { grain, report, ranking, checksOnly, insight, deepening } = entry.result
+  const step = (index: number) =>
+    deepening && index >= deepening.fromStep ? (
+      <span className="qa-additional">{t('Дополнительный расчёт', 'Additional calculation')}</span>
+    ) : null
   const extra = report?.more.map((part) => ({ ...entry, ...part })) ?? []
   const target = (i: number) => 'qa-' + entry.id + '-' + i
   function go(i: number) {
@@ -27,9 +32,11 @@ export function Report({ data, entry, path }: Props) {
   return (
     <div className="qa-report">
       <Findings data={data} result={entry.result} />
+      {ranking && <RankedGroups data={data} ranking={ranking} />}
       {grain && <GrainReport data={data} grain={grain} interpreted={!!insight?.answer} />}
-      {!grain && !checksOnly && (
+      {!grain && !checksOnly && !ranking && (
         <>
+          {step(0)}
           <Answer data={data} entry={entry} path={path}>
             {!!extra.length && (
               <div className="qa-highlights">
@@ -63,6 +70,7 @@ export function Report({ data, entry, path }: Props) {
               tabIndex={-1}
               aria-label={describe(data, part.spec, t)}
             >
+              {step(i + 1)}
               <Answer data={data} entry={part} path={path} step={i + 1} />
             </section>
           ))}
@@ -119,7 +127,7 @@ function download(data: Dataset, entry: Entry, lang: Language) {
   append(doc.head, 'style', printStyles)
 
   const page = doc.body
-  const { grain, report, checksOnly, insight } = entry.result
+  const { grain, report, checksOnly, insight, ranking, deepening } = entry.result
   append(page, 'strong', 'DAIL')
   append(page, 'small', [data.name, data.version, when(entry.time, lang)].join(' · '))
   append(
@@ -128,7 +136,11 @@ function download(data: Dataset, entry: Entry, lang: Language) {
     entry.question ||
       (grain ? t('Структура таблицы', 'Table structure') : describe(data, entry.spec, t)),
   )
-  const { checks, warning, title, basis, checked } = findings(data, entry.result, lang)
+  const { checks, warning, title, basis, checked, why, additional, additionalStep } = findings(
+    data,
+    entry.result,
+    lang,
+  )
   if (warning) append(page, 'p', warning)
   else if (insight?.answer) {
     append(page, 'strong', title)
@@ -140,15 +152,49 @@ function download(data: Dataset, entry: Entry, lang: Language) {
       for (const line of insight.evidence) append(list, 'li', line)
     }
   }
+  if (deepening) {
+    append(page, 'h2', why)
+    append(page, 'p', deepening.reason)
+  }
   if (checks.length) {
     append(page, 'h2', checked)
-    for (const check of checks) {
+    for (const [i, check] of checks.entries()) {
       const row = append(page, 'section')
+      if (deepening && i >= deepening.fromCheck) append(row, 'strong', additional, 'additional')
       append(row, 'b', check.title + ' · ' + check.value)
       append(row, 'small', check.detail)
+      if (check.table) {
+        const table = append(row, 'table')
+        const header = append(append(table, 'thead'), 'tr')
+        for (const name of check.table.headers) append(header, 'th', name).setAttribute('scope', 'col')
+        const body = append(table, 'tbody')
+        for (const group of check.table.rows) {
+          const tr = append(body, 'tr')
+          const th = append(tr, 'th', group.label)
+          th.setAttribute('scope', 'row')
+          if (group.small) append(th, 'small', group.small)
+          append(tr, 'td', group.count)
+          append(tr, 'td', group.share)
+        }
+        append(row, 'small', check.table.note)
+      }
     }
   }
-  if (grain) {
+  if (ranking) {
+    const { title, method, groups, unit, notes } = rankingDetails(data, ranking, lang)
+    append(page, 'h2', title)
+    append(page, 'p', method)
+    for (const group of groups) {
+      const block = append(page, 'section')
+      append(block, 'b', group.name + ' · ' + unit)
+      const list = append(block, 'ol')
+      for (const item of group.items) {
+        const row = append(list, 'li', item.name)
+        append(row, 'b', item.count)
+      }
+    }
+    append(page, 'small', notes.join(' '))
+  } else if (grain) {
     const { ai, keys, rows, columns, missing, fields } = grain
     const names = (ids: string[]) => ids.map((id) => '«' + fieldName(data, id) + '»')
     if (!insight?.answer) {
@@ -225,10 +271,11 @@ function download(data: Dataset, entry: Entry, lang: Language) {
     }
   } else if (!checksOnly) {
     const steps = [entry, ...(report?.more.map((part) => ({ ...entry, ...part })) ?? [])]
-    for (const item of steps) {
+    for (const [i, item] of steps.entries()) {
       const { spec, result: r } = item
       const { n: value, total, summary, scope } = answerDetails(data, item, lang, t)
       const block = append(page, 'article')
+      if (deepening && i >= deepening.fromStep) append(block, 'strong', additionalStep, 'additional')
       append(block, 'h2', describe(data, spec, t))
       append(block, 'strong', total, 'total')
       if (summary) append(block, 'p', summary)
@@ -303,6 +350,12 @@ h1,h2,.total{font:normal clamp(27px,4vw,36px)/1.2 Georgia,serif}
 h2{font-size:23px;margin:1.2em 0 .45em}
 strong{color:#7140bf} .total{font-size:36px}
 small{display:block;color:#625248} p{margin:.5em 0}
+table{width:100%;border-collapse:collapse;table-layout:fixed;margin:1em 0;text-align:end}
+th,td{padding:6px;border-bottom:1px solid #e6ded2} th:first-child{text-align:start;width:40%;white-space:pre-wrap}
+tbody th{font-weight:400} tr{break-inside:avoid}
+ol{padding-inline-start:1.75em}ol li{padding:.35em 0;white-space:pre-wrap}
+ol li b{float:right;padding-inline-start:1em}
+.additional{display:block;font-size:14px}
 section,.group{break-inside:avoid;border-top:1px solid #e6ded2;padding:.65em 0}
 .chart{margin-top:16px;display:grid;grid-template-columns:30% minmax(0,1fr) max-content;gap:12px}
 .group{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center}
