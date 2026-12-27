@@ -113,6 +113,14 @@ export function prepare(
 export const discard = (token: string) =>
   request('/imports/' + token, { method: 'DELETE', keepalive: true }).catch(() => undefined)
 export const number = (n: number, lang: Language) => n.toLocaleString(locale(lang))
+export const dimensions = (table: Pick<Metadata, 'rows' | 'columns'>, lang: Language) =>
+  (lang === 'ru' ? 'Строк' : 'Rows') +
+  ' ' +
+  number(table.rows, lang) +
+  ' · ' +
+  (lang === 'ru' ? 'Столбцов' : 'Columns') +
+  ' ' +
+  number(table.columns.length, lang)
 export const when = (value: string, lang: Language) =>
   new Intl.DateTimeFormat(locale(lang), {
     day: 'numeric',

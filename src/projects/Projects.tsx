@@ -4,6 +4,7 @@ import { Icon, useDail } from '../ui.tsx'
 import {
   bytes,
   describe,
+  dimensions,
   get,
   number,
   pageSize,
@@ -116,8 +117,8 @@ function CreateProject() {
       <form className="paper create-project" onSubmit={create}>
         <p>
           {t(
-            'Задай название и сохрани проект. CSV можно добавить сразу после этого или при следующем открытии.',
-            'Name and save your project. You can add CSV files right away or the next time you open it.',
+            'После создания проекта добавь один или несколько CSV.',
+            'Once the project is saved you can add one or more CSV files.',
           )}
         </p>
         <ProjectForm value={fields} onChange={setFields} />
@@ -176,7 +177,7 @@ function SummaryView({ project }: { project: Overview }) {
               <span>
                 <b>{d.name}</b>
                 <span className="sub">
-                  {d.version} · {number(d.rows, lang)} × {d.columns.length} · {bytes(d.bytes, lang)}
+                  {d.version} · {dimensions(d, lang)}
                 </span>
               </span>
               <span className="caption">{when(d.createdAt, lang)}</span>
@@ -185,6 +186,7 @@ function SummaryView({ project }: { project: Overview }) {
             <button
               type="button"
               className="outline"
+              aria-label={t('Анализ таблицы ', 'Analyze table ') + d.name}
               onClick={() => openAnalysis('project/' + project.id + '/' + d.id)}
             >
               {t('Анализ', 'Analysis')} →
@@ -266,8 +268,7 @@ function History({ project }: { project: Overview }) {
                           {action[e.kind]} ·{' '}
                           {e.kind === 'import' ? (
                             <>
-                              {dataset.encoding.toUpperCase()} · {separator(dataset.delimiter, t)} ·{' '}
-                              {number(dataset.rows, lang)} × {dataset.columns.length}
+                              {dimensions(dataset, lang)} · {bytes(dataset.bytes, lang)}
                             </>
                           ) : e.status === 'ok' ? (
                             number(e.durationMs, lang) + ' ' + t('мс', 'ms')
@@ -363,33 +364,39 @@ function TableView({
         </div>
         <Ask section="table" question={question} />
       </div>
-      <div className="file-stats">
-        <b>
-          {t('Записей', 'Records')} · {number(data.rows, lang)}
-        </b>
-        <b>
-          {t('Полей', 'Fields')} · {data.columns.length}
-        </b>
-        <span>
-          {data.parentId ? t('Исходный CSV · ', 'Source CSV · ') : ''}
-          {data.encoding.toUpperCase()} · {separator(data.delimiter, t)} · {bytes(data.bytes, lang)}
-        </span>
+      <div className="table-details">
+        <div className="file-stats">
+          <b>
+            {t('Записей', 'Records')} · {number(data.rows, lang)}
+          </b>
+          <b>
+            {t('Столбцов', 'Columns')} · {data.columns.length}
+          </b>
+          <details className="file-format">
+            <summary>{t('Формат CSV', 'CSV format')}</summary>
+            <span>
+              {t('Исходный файл', 'Source file')} · {bytes(data.bytes, lang)} ·{' '}
+              {data.encoding.toUpperCase()} · {t('Разделитель', 'Delimiter')} ·{' '}
+              {separator(data.delimiter, t)}
+            </span>
+          </details>
+        </div>
+        {project.datasets.length > 1 && (
+          <label className="table-select">
+            {t('Таблица', 'Table')}
+            <select
+              value={data.id}
+              onChange={(e) => navigate('project/' + project.id + '/' + e.target.value)}
+            >
+              {project.datasets.map((item, i) => (
+                <option key={item.id} value={item.id}>
+                  {i + 1}. {item.name} · {item.version}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
-      {project.datasets.length > 1 && (
-        <label className="table-select">
-          {t('Таблица', 'Table')}
-          <select
-            value={data.id}
-            onChange={(e) => navigate('project/' + project.id + '/' + e.target.value)}
-          >
-            {project.datasets.map((item, i) => (
-              <option key={item.id} value={item.id}>
-                {i + 1}. {item.name} · {number(item.rows, lang)} × {item.columns.length}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       <Tabs active="table" table={table} />
       <form
         className="qa-table-question"
@@ -400,10 +407,7 @@ function TableView({
       >
         <input
           aria-label={t('Вопрос по таблице', 'Question about the table')}
-          placeholder={t(
-            'Что хочешь узнать? Суммы, сравнение групп, динамика…',
-            'Explore totals, compare groups or find trends…',
-          )}
+          placeholder={t('Задай вопрос по таблице', 'Ask about this table')}
           value={question}
           onChange={(e) => write(e.target.value)}
           maxLength={2000}
@@ -412,7 +416,6 @@ function TableView({
           {t('Перейти к анализу', 'Open analysis')} <Icon>→</Icon>
         </button>
       </form>
-      <Dictionary data={data} />
       <VersionTools project={project} data={data} reload={reload} />
       <div className="paper data-view">
         {error ? (
@@ -425,7 +428,7 @@ function TableView({
             offset={value.offset}
             label={
               value.total
-                ? `${number(value.offset + 1, lang)}–${number(value.offset + value.rows.length, lang)} ${t('из', 'of')} ${number(value.total, lang)}`
+                ? `${t('Записи', 'Records')} ${number(value.offset + 1, lang)}–${number(value.offset + value.rows.length, lang)} ${t('из', 'of')} ${number(value.total, lang)}`
                 : t('Нет записей', 'No records')
             }
           />
@@ -480,6 +483,7 @@ function TableView({
           </form>
         )}
       </div>
+      <Dictionary data={data} />
     </>
   )
 }

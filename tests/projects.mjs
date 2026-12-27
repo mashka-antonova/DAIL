@@ -13,8 +13,11 @@ import { versions } from './versions.mjs'
 import { study, studyPages } from './study.mjs'
 import { assistant } from './assistant.mjs'
 import { analysis } from './analysis.mjs'
+import { checkLayout } from './layout.mjs'
 
-const folder = fileURLToPath(new URL('../.checks/projects/', import.meta.url))
+const channel = process.env.DAIL_BROWSER || 'chrome'
+const snapshots = channel === 'msedge' ? 'projects-edge' : 'projects'
+const folder = fileURLToPath(new URL(`../.checks/${snapshots}/`, import.meta.url))
 await mkdir(folder, { recursive: true })
 const temp = await realpath(tmpdir())
 const testDir = await mkdtemp(join(temp, 'dail-e2e-'))
@@ -62,7 +65,7 @@ async function stop() {
     await closed
   }
 }
-const browser = await chromium.launch({ channel: process.env.DAIL_BROWSER || 'chrome', headless: true })
+const browser = await chromium.launch({ channel, headless: true })
 const errors = []
 async function open() {
   const context = await browser.newContext({
@@ -86,14 +89,7 @@ const input = () => page.locator('input[type=file]')
 async function shot(name) {
   await page.mouse.move(0, 0)
   await page.screenshot({ path: join(folder, name + '.png'), fullPage: true, animations: 'disabled' })
-  const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-  assert.equal(extra, 0, name)
-  const clipped = await page
-    .locator('button:visible')
-    .evaluateAll((nodes) =>
-      nodes.filter((n) => n.scrollWidth > n.clientWidth + 3).map((n) => n.innerText),
-    )
-  assert.deepEqual(clipped, [], name)
+  await checkLayout(page, name)
 }
 const upload = async (name, buffer) => {
   await input().setInputFiles({ name, mimeType: 'text/csv', buffer })
@@ -151,6 +147,12 @@ try {
   await start()
   page = await open()
   await shot('home')
+  await click('Справка')
+  await page.locator('.help-start').waitFor()
+  await shot('help')
+  await click('Мои проекты')
+  await page.locator('.empty-project').waitFor()
+  await click('Главная')
   await click('Новый проект')
   await page.getByLabel('Название проекта').fill('Продажи по месяцам')
   await page.getByLabel('Описание').fill('Январь и февраль. Отдельные таблицы.')
@@ -172,6 +174,8 @@ try {
   await page.getByLabel('Показать пробелы').check()
   assert.equal(await page.locator('tbody tr:nth-child(5) td:last-child').innerText(), '␣Касса␣')
   await shot('table')
+  assert.equal(await page.getByRole('button', { name: /Сравнить версии/ }).count(), 0)
+  assert.equal(await page.locator('.data-view tbody tr:first-child [data-number]').count(), 4)
   await quality(page, shot)
   await study(page, shot)
   await click(/^Обзор проекта/)
@@ -221,7 +225,7 @@ try {
   await shot('overview-dark')
   await page.setViewportSize({ width: 390, height: 844 })
   await shot('overview-mobile')
-  await click(/Январь 2026.csv/)
+  await click(/^Январь 2026\.csv/)
   await page.locator('.data-view table').waitFor()
   await shot('table-mobile')
   await page.context().close()
@@ -232,7 +236,7 @@ try {
   await page.locator('.dataset-list').waitFor()
   assert.match(await page.locator('.project-description').textContent(), /Отдельные таблицы/)
   assert.equal(await page.locator('.dataset-entry').count(), 2)
-  await click(/Январь 2026.csv/)
+  await click(/^Январь 2026\.csv/)
   await page.locator('.data-view table').waitFor()
   await quality(page, shot, true)
   const pending = page.waitForEvent('download')
@@ -289,6 +293,7 @@ try {
   await versions(page, shot, sample)
   await assistant(page, shot)
   await analysis(page, shot)
+  await checkAmounts()
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')
@@ -310,4 +315,38 @@ try {
   await stop()
   if (dirname(await realpath(testDir)) === temp && basename(testDir).startsWith('dail-e2e-'))
     await rm(testDir, { recursive: true, maxRetries: 3 })
+}
+async function checkAmounts() {
+  const project = 'Сводный отчёт о продажах и возвратах за ' + '2026'.repeat(12)
+  const source = 'Показатели_' + 'выручка'.repeat(10) + '.csv'
+  const group = 'Восток'.repeat(12)
+  await click('Добавить данные')
+  await upload(
+    source,
+    Buffer.from(
+      'Регион;Выручка;Код\n' + group + ';9876543210,75;0001\nЗапад;-1345678901,25;0070\nЮг;0;0042\n',
+    ),
+  )
+  await page.getByLabel('Название проекта').fill(project)
+  await click('Сохранить таблицу')
+  await page.locator('.data-view table').waitFor()
+  await click(/^Обзор проекта/)
+  await btn('Анализ таблицы ' + source).waitFor()
+  await page.setViewportSize({ width: 320, height: 710 })
+  await shot('long-project')
+  await click('Анализ таблицы ' + source)
+  const field = page.locator('.qa-compose textarea')
+  await field.fill('Сумма выручки по регионам')
+  await field.press('Enter')
+  const total = page.locator('.qa-total')
+  await total.waitFor()
+  assert.equal((await total.innerText()).replace(/\s/g, ''), '8530864309,5')
+  assert.deepEqual(
+    (await page.locator('.qa-bars button b').allTextContents()).map((n) => n.replace(/\s/g, '')),
+    ['9876543210,75', '0', '-1345678901,25'],
+  )
+  await shot('long-amounts-mobile')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await shot('long-amounts')
+  await click('Главная')
 }

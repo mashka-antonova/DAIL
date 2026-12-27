@@ -13,6 +13,25 @@ body {
   .shell[data-dark='true'] {
     --bar-track: var(--hair);
   }
+  :is(
+    table,
+    time,
+    .bar-row,
+    .finding,
+    .library,
+    .ai-body,
+    .ai-settings,
+    .history,
+    .progress,
+    .is-work,
+    .document,
+    .entry .sub
+  ) {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  table :is(td, th)[data-number] {
+    text-align: right;
+  }
   .surface:focus {
     outline: none;
   }
@@ -77,6 +96,33 @@ body {
   .more {
     max-width: 980px;
     width: 100%;
+    margin-inline: auto;
+  }
+  .more .help-start {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    line-height: 1.55;
+    font-size: 15px;
+    max-width: 75ch;
+    margin-bottom: 28px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .more .help-start ol {
+    display: grid;
+    gap: 12px;
+    padding-left: 1.4em;
+    margin: 0;
+  }
+  .help-start li::marker {
+    color: var(--violet);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .more > h3,
+  .help-start h3 {
+    font: 400 24px/1.2 var(--roman);
   }
   .more button.source {
     justify-content: start;

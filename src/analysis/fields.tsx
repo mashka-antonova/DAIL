@@ -90,7 +90,7 @@ export function Builder({
       'There are several interpretations. Review the calculation.',
     ),
     unsupported: t(
-      'Не удалось однозначно подобрать расчёт. Уточни вопрос, выбери доступное действие или попроси ИИ предложить вариант.',
+      'Уточни вопрос, выбери расчёт вручную или попроси ИИ предложить вариант.',
       'Choose a calculation, rephrase the question or ask AI for a suggestion.',
     ),
   }
@@ -144,7 +144,7 @@ export function Builder({
         </label>
         {measure && (
           <label>
-            {t('Значения столбца', 'Measure')}
+            {t('По какому столбцу', 'Measure')}
             <select
               value={spec.measure ?? ''}
               onChange={(e) => patch({ measure: e.target.value || null })}
@@ -198,13 +198,13 @@ export function Builder({
                 value={spec.sort}
                 onChange={(e) => patch({ sort: e.target.value as Spec['sort'] })}
               >
-                <option value="desc">{t('Сначала большие', 'Highest first')}</option>
-                <option value="asc">{t('Сначала меньшие', 'Lowest first')}</option>
+                <option value="desc">{t('По убыванию', 'Highest first')}</option>
+                <option value="asc">{t('По возрастанию', 'Lowest first')}</option>
                 <option value="key">{t('По названию или дате', 'By label or date')}</option>
               </select>
             </label>
             <label>
-              {t('Показать групп (1–100)', 'Groups to show (1–100)')}
+              {t('Число групп (1–100)', 'Groups to show (1–100)')}
               <input
                 type="number"
                 min={1}

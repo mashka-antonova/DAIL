@@ -62,20 +62,20 @@ function Facts({ items }: { items: [string, ReactNode, (() => void)?][] }) {
 
 function Source({ data }: Pick<PanelProps, 'data'>) {
   const { t, state } = useDail()
-  const { n } = useNumbers()
   return (
-    <p className="qp-source">
-      {[
-        data.name,
-        data.version,
-        (data.parentId ? t('Исходный CSV · ', 'Source CSV · ') : '') + bytes(data.bytes, state.lang),
-        data.encoding.toUpperCase(),
-        separator(data.delimiter, t),
-        n(data.rows) + ' × ' + n(data.columns.length),
-      ].map((s, i) => (
-        <span key={i}>{s}</span>
-      ))}
-    </p>
+    <details className="qp-info">
+      <summary>{t('Сведения об исходном CSV', 'Source CSV details')}</summary>
+      <p className="qp-source">
+        <span>{data.name}</span>
+        <span>{bytes(data.bytes, state.lang)}</span>
+        <span>
+          {t('Кодировка', 'Encoding')} · {data.encoding.toUpperCase()}
+        </span>
+        <span>
+          {t('Разделитель', 'Delimiter')} · {separator(data.delimiter, t)}
+        </span>
+      </p>
+    </details>
   )
 }
 
@@ -127,7 +127,6 @@ function Overview({ props, filterType }: { props: Ready; filterType: (type: stri
     .slice(0, 3)
   return (
     <>
-      <Source data={data} />
       <div className="qp-overview">
         <Facts
           items={[
@@ -142,7 +141,7 @@ function Overview({ props, filterType }: { props: Ready; filterType: (type: stri
               () => go('missing'),
             ],
             [
-              t('Полные совпадения · групп', 'Exact matches · groups'),
+              t('Группы полных совпадений', 'Groups of exact matches'),
               exact ? n(exact.groups) : t('Пропущено', 'Skipped'),
               exact ? () => go('duplicates') : undefined,
             ],
@@ -153,9 +152,7 @@ function Overview({ props, filterType }: { props: Ready; filterType: (type: stri
         <MissingChart {...props} compact />
         <Bars
           title={t('Типы столбцов', 'Column types')}
-          axis={
-            t('Число столбцов каждого типа', 'Number of columns per type') + ' · ' + n(profiles.length)
-          }
+          axis={t('Всего столбцов', 'Total columns') + ' · ' + n(profiles.length)}
           total={profiles.length}
           items={types.map((type) => ({
             name: label(type, t),
@@ -192,8 +189,8 @@ function Overview({ props, filterType }: { props: Ready; filterType: (type: stri
           <FindingLinks props={props} items={risks} />
           <p className="caption">
             {t(
-              'Открой находку, проверь исходные строки и отметь решение. Важность зависит от цели исследования.',
-              'Open a finding, inspect the records and record your decision. Relevance depends on the research goal.',
+              'Выбери находку, чтобы проверить записи и сохранить решение.',
+              'Select a finding to inspect records and save a decision.',
             )}
           </p>
         </div>
@@ -206,6 +203,7 @@ function Overview({ props, filterType }: { props: Ready; filterType: (type: stri
           )}
         </p>
       )}
+      <Source data={data} />
     </>
   )
 }
@@ -325,6 +323,7 @@ function Frequency({ base, data, p, run, rows }: ColumnProps) {
             {value.total > 0 && (
               <Matrix
                 caption={title}
+                numeric={[1, 2]}
                 labels={[
                   t('Значение', 'Value'),
                   t('Записи', 'Records'),
@@ -372,14 +371,14 @@ function Statistics({ run, p, data, rows }: ColumnProps) {
           [t('Медиана', 'Median'), n(s.median)],
           [t('Мода', 'Mode'), n(s.mode)],
           [t('Дисперсия', 'Variance'), n(s.variance)],
-          [t('Станд. отклонение', 'Std. deviation'), n(s.std)],
-          ['Q1', n(s.q1)],
-          ['Q3', n(s.q3)],
-          ['IQR', n(s.iqr)],
-          ['P1', n(s.p1)],
-          ['P5', n(s.p5)],
-          ['P95', n(s.p95)],
-          ['P99', n(s.p99)],
+          [t('Стандартное отклонение', 'Standard deviation'), n(s.std)],
+          [t('Нижний квартиль (Q1)', 'Lower quartile (Q1)'), n(s.q1)],
+          [t('Верхний квартиль (Q3)', 'Upper quartile (Q3)'), n(s.q3)],
+          [t('Размах между квартилями', 'Interquartile range'), n(s.iqr)],
+          ...([1, 5, 95, 99] as const).map((p): [string, string] => [
+            t(p + '-й процентиль', 'Percentile ' + p),
+            n(s[`p${p}`]),
+          ]),
           [
             t('Нули', 'Zeros'),
             fraction(s.zero, s.n),
@@ -413,7 +412,7 @@ function Statistics({ run, p, data, rows }: ColumnProps) {
             'For a proportion p, the zero-based position in sorted data is (n − 1) × p. Intermediate values use linear interpolation. Outlier limits',
           )}{' '}
           · Q1 − {n(run.settings.thresholds.iqr)} × IQR … Q3 + {n(run.settings.thresholds.iqr)} × IQR.
-          IQR = Q3 − Q1.
+          {t('Размах между квартилями', 'Interquartile range')} IQR = Q3 − Q1.
         </p>
       </details>
       <Distribution
@@ -593,6 +592,7 @@ function Columns({ props, initialType }: { props: Ready; initialType: string }) 
         {list.length ? (
           <Matrix
             caption={title}
+            numeric={[2, 3, 4, 5]}
             labels={[
               t('Столбец', 'Column'),
               t('Тип', 'Type'),
@@ -670,11 +670,14 @@ function Missing(props: Ready) {
   return (
     <>
       <div className="qp-block">
-        <h3>{t('До и после выбора правил', 'Baseline and selected rules')}</h3>
+        <h3>{t('Сколько данных пропущено', 'Missing data')}</h3>
         <Facts
           items={[
             [t('Только пустые ячейки', 'Empty cells only'), fraction(empty, cells)],
-            [t('По правилам запуска', 'Under these rules'), fraction(missing.total, cells)],
+            [
+              t('Пропуски по выбранным правилам', 'Missing under selected rules'),
+              fraction(missing.total, cells),
+            ],
             [
               t('Строки с пропусками', 'Incomplete records'),
               fraction(total - missing.complete, total),
@@ -709,6 +712,7 @@ function Missing(props: Ready) {
         </div>
         <Matrix
           caption={perColumn}
+          numeric="afterLabel"
           labels={[
             t('Столбец', 'Column'),
             ...Object.values(categories),
@@ -759,6 +763,7 @@ function Missing(props: Ready) {
             </summary>
             <Matrix
               caption={t('Обозначения', 'Markers')}
+              numeric={[2, 3]}
               labels={[
                 t('Столбец', 'Column'),
                 t('Обозначение', 'Marker'),
@@ -805,6 +810,7 @@ function Missing(props: Ready) {
             </p>
             <Matrix
               caption={perRow}
+              numeric="afterLabel"
               labels={[
                 t('В каких столбцах нет данных', 'Missing fields'),
                 t('Число записей', 'Records'),
@@ -940,6 +946,7 @@ function GroupDetail({ match, props }: { match: Match; props: Ready }) {
           </p>
           <Matrix
             caption={title}
+            numeric="afterLabel"
             labels={[
               t('Группа', 'Group'),
               t('Записей', 'Records'),
@@ -984,10 +991,11 @@ function Duplicates(props: Ready) {
         </p>
         <Matrix
           caption={t('Виды совпадений', 'Match types')}
+          numeric="afterLabel"
           labels={[
             t('Проверка', 'Check'),
             t('Групп', 'Groups'),
-            t('Участники', 'Participants'),
+            t('Записей в группах', 'Records in groups'),
             t('Повторы', 'Repeats'),
           ]}
           rows={run.matches.map((m) => [
@@ -1058,8 +1066,8 @@ function Formats(props: Ready) {
         </h3>
         <p className="caption">
           {t(
-            'Предпросмотр. Заголовки исходной таблицы сохраняются. Одинаковые предложения требуют разных уточнений.',
-            'Preview only. The original headers are preserved. Identical suggestions need manual clarification.',
+            'Исходные заголовки сохранены. Если предложения совпадают, выбери разные названия в «Подготовке».',
+            'Original headers are preserved. If suggestions match, choose different names in Preparation.',
           )}
         </p>
         <Matrix
@@ -1082,6 +1090,7 @@ function Formats(props: Ready) {
         <h3>{title}</h3>
         <Matrix
           caption={title}
+          numeric={[3, 4]}
           labels={[
             t('Столбец', 'Column'),
             t('Тип', 'Type'),
@@ -1114,6 +1123,7 @@ function Formats(props: Ready) {
           {!!p.formats.length ? (
             <Matrix
               caption={title}
+              numeric="afterLabel"
               labels={[
                 t('Формат', 'Format'),
                 t('Записей', 'Records'),
@@ -1211,6 +1221,7 @@ function Anomalies(props: Ready) {
         </p>
         <Matrix
           caption={t('Аномалии по столбцам', 'Anomalies per column')}
+          numeric="afterLabel"
           labels={[t('Столбец', 'Column'), ...keys.map((k) => label(k, t))]}
           rows={run.profiles.map((c) => [
             <button
@@ -1265,6 +1276,7 @@ function Rules(props: Ready) {
       <h3>{t('Результаты по условиям запуска', 'Results for rules in this run')}</h3>
       <Matrix
         caption={t('Проверка правил', 'Rule checks')}
+        numeric={[5]}
         labels={[
           t('Правило', 'Rule'),
           t('Столбец', 'Column'),
@@ -1352,12 +1364,11 @@ export function Panels(props: PanelProps) {
       ) : (
         !props.busy && (
           <div className="qp-block">
-            <Source data={props.data} />
             <h3>{t('Проверка всей таблицы', 'Full table audit')}</h3>
             <p>
               {t(
-                'Основной план охватывает названия, заполненность, типы данных, частоты, числовые показатели и совпадения. Открой настройки плана, чтобы уточнить проверки.',
-                'The default plan covers headers, missing values, data types, frequencies, numeric summaries and matches. Adjust the plan to customize checks.',
+                'Нажми «Запустить аудит», чтобы проверить пропуски, дубликаты, названия и форматы. В «Плане проверки» можно изменить правила.',
+                'Run the audit to check missing values, duplicates, headers and formats. Customize the rules in Audit plan.',
               )}
             </p>
             <p className="caption">
@@ -1366,6 +1377,7 @@ export function Panels(props: PanelProps) {
                 'Source values stay unchanged. All calculations run on this computer.',
               )}
             </p>
+            <Source data={props.data} />
           </div>
         )
       )}

@@ -86,12 +86,14 @@ export function VersionTools({ project, data, reload }: Props) {
           {t('История версий', 'Version history')}
           {value && ' · ' + versions.length} <Icon>{view === 'history' ? '▴' : '▾'}</Icon>
         </button>
-        <button
-          className="link"
-          onClick={() => navigate('project/' + project.id + '/' + data.id + '/compare')}
-        >
-          {t('Сравнить версии', 'Compare versions')} <Icon>↗</Icon>
-        </button>
+        {versions.length > 1 && (
+          <button
+            className="link"
+            onClick={() => navigate('project/' + project.id + '/' + data.id + '/compare')}
+          >
+            {t('Сравнить версии', 'Compare versions')} <Icon>↗</Icon>
+          </button>
+        )}
         <button
           className="link vt-save"
           aria-expanded={view === 'export'}
@@ -117,8 +119,8 @@ export function VersionTools({ project, data, reload }: Props) {
         <div className="vt-history">
           <p className="caption">
             {t(
-              'При выборе рабочей версии все остальные сохраняются. Следующая очистка начнётся с выбранной версии.',
-              'Choosing a working version keeps all the others. Preparation starts from the selected version.',
+              'Очистка и анализ начнутся с выбранной версии. Остальные сохранятся.',
+              'Preparation and analysis use the selected version. All other versions are kept.',
             )}
           </p>
           <ol>
@@ -133,8 +135,12 @@ export function VersionTools({ project, data, reload }: Props) {
                     {parent ? (
                       <details>
                         <summary>
-                          {t('Изменено ячеек', 'Cells changed')} · {number(v.changedCells ?? 0, lang)}　
-                          {t('Заголовков', 'Headers')} · {number(v.changedHeaders ?? 0, lang)}
+                          <span>
+                            {t('Изменено ячеек', 'Cells changed')} · {number(v.changedCells ?? 0, lang)}
+                          </span>{' '}
+                          <span>
+                            {t('Заголовков', 'Headers')} · {number(v.changedHeaders ?? 0, lang)}
+                          </span>
                         </summary>
                         {v.actions.map((a, i) => {
                           const name = parent.columns[Number(a.columnId.slice(1))]

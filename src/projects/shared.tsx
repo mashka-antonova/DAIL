@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Icon, useDail } from '../ui.tsx'
+import { numericColumns } from '../core/alignment.ts'
 import { describe, number, type Issue, type ProjectFields } from './api.ts'
+export { numericColumns }
 
 export function Notice({ error, retry }: { error: Issue; retry?: () => void }) {
   const { t } = useDail()
@@ -75,6 +77,8 @@ export function Grid({
 }) {
   const { state, t } = useDail()
   const [visible, toggle] = useState(false)
+  const numeric = numericColumns(rows)
+  const hasEmpty = rows.some((row) => row.includes(''))
   return (
     <section className="raw-grid">
       <div className="grid-heading">
@@ -90,7 +94,7 @@ export function Grid({
             <tr>
               <th scope="col">№</th>
               {columns.map((column, i) => (
-                <th key={i} scope="col">
+                <th key={i} scope="col" data-number={numeric[i] || undefined}>
                   <div>{column}</div>
                 </th>
               ))}
@@ -101,7 +105,11 @@ export function Grid({
               <tr key={offset + i}>
                 <th scope="row">{number(offset + i + 1, state.lang)}</th>
                 {row.map((cell, j) => (
-                  <td key={j} className={cell === '' ? 'empty' : ''}>
+                  <td
+                    key={j}
+                    data-number={numeric[j] || undefined}
+                    className={cell === '' ? 'empty' : ''}
+                  >
                     <div>{cell === '' ? '∅' : visible ? cell.replaceAll(' ', '␣') : cell}</div>
                   </td>
                 ))}
@@ -113,13 +121,12 @@ export function Grid({
           <p className="no-records">{t('Есть заголовки, записей нет.', 'Headers only. No records.')}</p>
         )}
       </div>
-      <p className="caption">
-        {t(
-          '∅ — пустое поле. Номера записей начинаются после заголовка.',
-          '∅ means an empty field. Records are numbered after the header.',
-        )}{' '}
-        {visible && t('␣ — один пробел.', '␣ marks one space.')}
-      </p>
+      {(visible || hasEmpty) && (
+        <p className="caption">
+          {hasEmpty && t('∅ — пустое поле.', '∅ marks an empty field.')}{' '}
+          {visible && t('␣ — один пробел.', '␣ marks one space.')}
+        </p>
+      )}
     </section>
   )
 }

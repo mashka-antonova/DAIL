@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Icon, useDail } from '../ui.tsx'
 import {
   bytes,
+  dimensions,
   discard,
   get,
   importsPath,
@@ -205,8 +206,8 @@ export function ImportCsv({ scope }: { scope?: string }) {
       )}
       <p className="caption privacy">
         {t(
-          'DAIL подготовит временную копию на этом компьютере и добавит её в проект после подтверждения. Исходный файл останется без изменений.',
-          'DAIL creates a temporary local copy and adds it to the project after confirmation. Your original stays unchanged.',
+          'DAIL сохранит копию на этом компьютере после подтверждения. Исходный файл не изменится.',
+          'Confirm to save a local copy. The original file stays unchanged.',
         )}
       </p>
       {file && (
@@ -219,8 +220,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
               <h3>{file.name}</h3>
               <span className="caption">
                 {bytes(file.size, lang)}
-                {preview &&
-                  ` · ${number(preview.rows, lang)} × ${preview.columns.length} · ${separator(preview.delimiter, t)}`}
+                {preview && ' · ' + dimensions(preview, lang)}
               </span>
             </div>
           </div>
@@ -245,7 +245,11 @@ export function ImportCsv({ scope }: { scope?: string }) {
                 disabled={reading || saving}
                 onChange={(e) => void inspect(file, { ...settings, delimiter: e.target.value })}
               >
-                <option value="auto">{t('Автоматически', 'Automatic')}</option>
+                <option value="auto">
+                  {preview && settings.delimiter === 'auto'
+                    ? t('Авто · ', 'Auto · ') + separator(preview.delimiter, t)
+                    : t('Автоматически', 'Automatic')}
+                </option>
                 {[',', ';', '\t'].map((symbol) => (
                   <option key={symbol} value={symbol}>
                     {separator(symbol, t)}
@@ -334,8 +338,8 @@ export function ImportCsv({ scope }: { scope?: string }) {
               <p>
                 {t('В проекте', 'Project')} «{destination?.name}»{' '}
                 {t(
-                  'появится отдельная таблица V1. Остальные таблицы сохранятся.',
-                  'will get a separate V1 table. Other tables stay intact.',
+                  'появится новая таблица. Остальные таблицы сохранятся.',
+                  'will get a new table. Other tables stay intact.',
                 )}
               </p>
             ) : (

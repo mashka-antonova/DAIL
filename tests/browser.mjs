@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, mkdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { checkLayout } from './layout.mjs'
 
 const folder = new URL('../.checks/', import.meta.url)
 const url = new URL('../dist/index.html', import.meta.url).href
@@ -40,16 +41,6 @@ const keyboard = async (page, name, key = 'Enter') => {
   await button.focus()
   await page.keyboard.press(key)
 }
-async function fit(page, name) {
-  const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-  assert.equal(extra, 0, name + ' overflows viewport')
-  const clipped = await page
-    .locator('button:visible')
-    .evaluateAll((nodes) =>
-      nodes.filter((n) => n.scrollWidth > n.clientWidth + 2).map((n) => n.innerText),
-    )
-  assert.deepEqual(clipped, [], name + ' controls clipped')
-}
 async function screenshot(page, name) {
   await page.mouse.move(0, 0)
   await page.evaluate(
@@ -61,7 +52,7 @@ async function screenshot(page, name) {
     fullPage: true,
     animations: 'disabled',
   })
-  await fit(page, name)
+  await checkLayout(page, name)
 }
 const runs = async (page) =>
   Number((await page.locator('.study-meta button').innerText()).match(/\d+$/)[0])
@@ -343,7 +334,7 @@ async function research() {
   await click(page, 'Настройки')
   await click(page, 'Сбросить пример')
   await click(page, 'Отмена')
-  await click(page, 'Вернуться в проект')
+  await click(page, 'Вернуться к примеру')
   assert.equal(await runs(page), 9)
   await click(page, 'Настройки')
   await click(page, 'Сбросить пример')

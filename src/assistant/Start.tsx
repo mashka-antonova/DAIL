@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDail } from '../ui.tsx'
 import {
   get,
+  dimensions,
   post,
   recordPath,
   type Overview,
@@ -88,7 +89,7 @@ export function useSelection() {
   }
 }
 export function PickSource({ choose, close }: { choose: (s: Source) => void; close: () => void }) {
-  const { library, t } = useDail()
+  const { library, t, state } = useDail()
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = dialog.current!
@@ -132,11 +133,16 @@ export function PickSource({ choose, close }: { choose: (s: Source) => void; clo
         <select value={table?.id ?? ''} onChange={(e) => select(e.target.value)}>
           {value?.datasets.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name} · {d.version} · {d.rows} × {d.columns.length}
+              {d.name} · {d.version}
             </option>
           ))}
         </select>
       </label>
+      {table && (
+        <p className="caption ai-selection">
+          {table.name} · {table.version} · {dimensions(table, state.lang)}
+        </p>
+      )}
       <div className="ai-row">
         <button type="button" onClick={close}>
           {t('Отмена', 'Cancel')}

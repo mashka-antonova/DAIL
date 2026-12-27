@@ -59,7 +59,7 @@ export function Issues({ run, open }: { run: Run; open: (f: Finding) => void }) 
     .sort((a, b) => levels.indexOf(a.severity) - levels.indexOf(b.severity) || b.count - a.count)
   return (
     <section className="dq-log">
-      <div className="dq-tools">
+      <div className="dq-tools dq-filters">
         <h2>
           {t('Находки', 'Findings')} · {list.length}
         </h2>
@@ -118,7 +118,7 @@ export function Issues({ run, open }: { run: Run; open: (f: Finding) => void }) 
                 : f.columns.map((c) => run.data.columns[c]).join(' · ')}
             </span>
           </span>
-          <span>
+          <span className="dq-tally">
             {f.code === 'header'
               ? t('Заголовок', 'Header')
               : number(f.count, state.lang) + ' / ' + number(f.total, state.lang)}
@@ -173,8 +173,8 @@ export function Recheck({ run, base, update, busy }: Pick<Props, 'run' | 'base' 
     <section className="dq-recheck">
       <p className="caption">
         {t('Повторная проверка', 'Recheck')} · V{comparison.versionId} → {run.data.version} ·{' '}
-        {t('Исходный запуск', 'Source run')} {when(comparison.time, state.lang)} ·{' '}
-        {comparison.id.slice(0, 8)}
+        {t('Исходный запуск', 'Source run')}{' '}
+        <span title={comparison.id}>{when(comparison.time, state.lang)}</span>
       </p>
       <div className="dq-tools">
         <h3>
@@ -437,7 +437,10 @@ function Rows({ run, base, focus }: { run: Run; base: string; focus: Focus }) {
                   </th>
                   <th>{t('Пропуски', 'Missing')}</th>
                   {run.data.columns.map((col, i) => (
-                    <th key={i}>
+                    <th
+                      key={i}
+                      className={run.profiles[i]?.role === 'number' ? 'dq-number' : undefined}
+                    >
                       <button onClick={() => sortBy(i)}>
                         {col}
                         {glyph(i)}
@@ -454,6 +457,7 @@ function Rows({ run, base, focus }: { run: Run; base: string; focus: Focus }) {
                     {r.values.map((v, i) => (
                       <td
                         key={i}
+                        data-number={run.profiles[i]?.role === 'number' || undefined}
                         className={
                           value.different.includes(i)
                             ? 'diff'
@@ -605,6 +609,7 @@ function Condition({ run, f }: { run: Run; f: Finding }) {
 export function Evidence(props: Props) {
   const { run, base, focus, close, update, configure, start, busy } = props
   const { t, state } = useDail()
+  const { fraction } = useNumbers()
   const dialog = useRef<HTMLDialogElement>(null)
   const f = run.findings.find((item) => item.id === focus.id)
   const details = f && advice(f, t)
@@ -617,8 +622,8 @@ export function Evidence(props: Props) {
   return (
     <dialog ref={dialog} className="dq-modal" onCancel={close} aria-labelledby="dq-title">
       <div className="dq-tools">
-        <p className="minor">
-          {run.data.name} · {run.data.version} · {when(run.time, state.lang)} · {run.id.slice(0, 8)}
+        <p className="minor" title={run.id}>
+          {run.data.name} · {run.data.version} · {when(run.time, state.lang)}
         </p>
         <button className="outline" onClick={close}>
           {t('Закрыть', 'Close')} ×
@@ -641,13 +646,7 @@ export function Evidence(props: Props) {
         <>
           <div className="dq-tools">
             <span className={'dq-tag ' + f.severity}>{label(f.severity, t)}</span>
-            <b>
-              {f.code !== 'header' &&
-                number(f.count, state.lang) +
-                  ' / ' +
-                  number(f.total, state.lang) +
-                  (f.total ? ' · ' + number((100 * f.count) / f.total, state.lang) + '%' : '')}
-            </b>
+            <b>{f.code !== 'header' && fraction(f.count, f.total)}</b>
             <span>{label(f.status ?? 'review', t)}</span>
             {f.repeated && <small>{t('Также в предыдущем запуске', 'Also in previous run')}</small>}
           </div>
@@ -655,7 +654,7 @@ export function Evidence(props: Props) {
           {f.previous && (
             <p className="caption">
               {t('Предыдущее решение', 'Previous decision')} · {label(f.previous.status, t)} ·{' '}
-              {when(f.previous.time, state.lang)} · {f.previous.runId.slice(0, 8)}
+              <span title={f.previous.runId}>{when(f.previous.time, state.lang)}</span>
             </p>
           )}
           <Condition run={run} f={f} />

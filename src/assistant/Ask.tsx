@@ -523,7 +523,7 @@ function Conversation({
           </span>
         )}
       </div>
-      <div className="ai-row">
+      <div className="ai-row ai-task">
         <label className="ai-select">
           {t('Задача', 'Task')}
           <select
@@ -564,10 +564,7 @@ function Conversation({
       <Consent config={config} />
       {enabled && (
         <div className="ai-budget">
-          <span>
-            {!active && !full && !form && !config.value?.busy && t('Готов к работе · ', 'Ready · ')}
-            {t('Обращения на задачу', 'Calls for this task')}
-          </span>
+          <span>{t('Запросы к ИИ в этой задаче', 'AI calls for this task')}</span>
           <b>
             {log.value?.used ?? 0} / {log.value?.limit ?? 2}
           </b>
@@ -623,7 +620,7 @@ function Conversation({
         <>
           {full && enabled && (
             <div className="ai-check">
-              <b>{t('Бюджет задачи исчерпан', 'Task budget reached')}</b>
+              <b>{t('Лимит запросов для этой задачи исчерпан', 'Task request limit reached')}</b>
               <p>
                 {t(
                   'Можно продолжить вручную или закрыть помощника.',
@@ -711,7 +708,7 @@ function Conversation({
                   </button>
                 </div>
               )}
-              <div className="ai-row">
+              <div className="ai-row ai-actions">
                 <button
                   type="button"
                   className="outline"
@@ -726,7 +723,7 @@ function Conversation({
                 <button className="outline" type="button" disabled={busy} onClick={local}>
                   {task
                     ? t('К этапам', 'View steps')
-                    : t('Создать исследование вручную', 'Create a manual study')}
+                    : t('Создать исследование', 'Create an investigation')}
                 </button>
                 {enabled && (
                   <button
@@ -747,8 +744,8 @@ function Conversation({
               {!enabled && (
                 <small>
                   {t(
-                    'Вручную можно составить план, проверить данные и сравнить группы. Вопрос сохранится в новой задаче.',
-                    'You can build a plan, audit data and compare groups manually. Your question will be saved in the new task.',
+                    'Для расчёта открой «Анализ». В «Исследованиях» проверяй данные по шагам.',
+                    'Use Analysis for a calculation or Investigations for a step-by-step check.',
                   )}
                 </small>
               )}

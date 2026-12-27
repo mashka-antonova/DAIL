@@ -298,7 +298,7 @@ function Editor({
               'DAIL recognised a sensitive header. Its description stays local.',
             )
           : t(
-              'В контексте со смыслом можно передать тип, описание, единицу и роль. Перед отправкой ты сможешь проверить текст.',
+              'Можно передать описание, тип, единицу и роль поля. Перед отправкой проверь текст.',
               'You can include the semantic type, description, unit and role in a request with meanings. Review the text before sending.',
             )}
       </p>
@@ -504,8 +504,8 @@ function warning(code: string, t: T) {
       'Review the question. Remove numbers, project or file names, paths, personal data and secrets. Keep only selected field aliases.',
     ],
     cells: [
-      'В вопросе или описании есть совпадение со значением из таблицы. Переформулируй текст или выбери минимальный контекст.',
-      'A word or phrase matches a table value. Rephrase it or use minimal context.',
+      'В вопросе или описании есть совпадение со значением из таблицы. Переформулируй текст или выбери «Только метки и типы».',
+      'A word or phrase matches a table value. Rephrase it or select Aliases and types only.',
     ],
     unsafeMeaning: [
       'Часть описаний скрыта из-за возможных личных сведений, заголовков или чисел.',
@@ -684,14 +684,16 @@ export function ContextForm({
           disabled={lock}
           onChange={(e) => setMeaning(e.target.value === 'meaning')}
         >
-          <option value="minimal">{t('Минимальный контекст', 'Minimal context')}</option>
-          <option value="meaning">{t('Контекст со смыслом', 'Context with meanings')}</option>
+          <option value="minimal">{t('Только метки и типы', 'Aliases and types only')}</option>
+          <option value="meaning">
+            {t('С описаниями из словаря', 'Include dictionary descriptions')}
+          </option>
         </select>
       </label>
       <p className="dict-note">
         {t(
-          'Включены метки и типы выбранных полей.',
-          'Aliases and types of selected fields are included.',
+          'Вместо названий столбцов ИИ получит метки, например column_01.',
+          'AI receives aliases such as column_01 instead of column names.',
         )}
         {meaning &&
           ' ' +
@@ -801,7 +803,8 @@ export function ContextForm({
             <strong>{t('Ожидается подтверждение отправки', 'Awaiting your confirmation')}</strong>
             <p>{result.payload.question}</p>
             <p className="dict-note">
-              {t('Столбцов', 'Columns')} · {result.payload.columns.length}　
+              {t('Столбцов', 'Columns')} · {result.payload.columns.length}
+              {' · '}
               {t('Показателей', 'Metrics')} · {result.payload.facts.length}
             </p>
             {section === 'analysis' &&

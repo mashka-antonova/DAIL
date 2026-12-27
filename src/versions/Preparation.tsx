@@ -116,7 +116,7 @@ function Recommendations({
   return (
     <>
       <p className="caption">
-        {t('Аудит', 'Audit')} · {when(run.time, lang)} · {run.id.slice(0, 8)}
+        {t('По итогам аудита', 'Based on the audit')} · {when(run.time, lang)}
       </p>
       {!suggestions.length ? (
         <p>
@@ -172,8 +172,8 @@ function Recommendations({
       )}
       <p className="caption">
         {t(
-          'Здесь показаны предложения по заголовкам и пробелам. Остальные находки и твои решения доступны в аудите.',
-          'Suggestions here cover headers and whitespace. See the audit for all findings and your decisions.',
+          'Все замечания и решения — в разделе «Качество данных».',
+          'See Data quality for all findings and decisions.',
         )}
       </p>
     </>
@@ -386,7 +386,7 @@ function Plan({
       )}
       <div className="prep-tools prep-next">
         <span className="caption">
-          {t('Исходник останется без изменений.', 'Your original will be preserved.')}
+          {t('Исходная таблица сохранится.', 'Your original will be preserved.')}
         </span>
         <button
           className="primary"
@@ -432,7 +432,10 @@ function PreviewDetails({
   const metrics = [
     [t('Изменено заголовков', 'Headers changed'), n(preview.changedHeaders)],
     [t('Изменено ячеек', 'Cells changed'), n(preview.changedCells)],
-    [t('Затронуто записей', 'Affected records'), n(preview.changedRows) + ' / ' + n(data.rows)],
+    [
+      t('Затронуто записей', 'Affected records'),
+      n(preview.changedRows) + t(' из ', ' of ') + n(data.rows),
+    ],
     [t('Новых пустых ячеек', 'New empty cells'), n(preview.newEmpty)],
   ]
   return (
@@ -493,7 +496,7 @@ function PreviewDetails({
         <section>
           <h3>{t('Пробелы по краям', 'Outer whitespace')}</h3>
           <div
-            className="table-scroll"
+            className="table-scroll prep-trim"
             role="region"
             tabIndex={0}
             aria-label={t('Результаты по столбцам', 'Results by column')}
@@ -504,18 +507,20 @@ function PreviewDetails({
                   <th>{t('Столбец', 'Column')}</th>
                   <th>{t('Изменено ячеек', 'Changed cells')}</th>
                   <th>{t('Станут пустыми', 'New empty cells')}</th>
-                  <th>{t('Объединено написаний', 'Spellings combined')}</th>
-                  <th>{t('Получилось значений', 'Resulting values')}</th>
+                  <th>{t('Вариантов до', 'Variants before')}</th>
+                  <th>{t('Вариантов после', 'Variants after')}</th>
                 </tr>
               </thead>
               <tbody>
                 {preview.columns.map((c) => (
                   <tr key={c.columnId}>
                     <td>{show(c.name)}</td>
-                    <td>{n(c.changedCells)}</td>
-                    <td>{n(c.newEmpty)}</td>
-                    <td>{n(c.mergedValues + c.mergedGroups)}</td>
-                    <td>{n(c.mergedGroups)}</td>
+                    <td data-label={t('Изменено ячеек', 'Changed cells')}>{n(c.changedCells)}</td>
+                    <td data-label={t('Станут пустыми', 'New empty cells')}>{n(c.newEmpty)}</td>
+                    <td data-label={t('Вариантов до', 'Variants before')}>
+                      {n(c.mergedValues + c.mergedGroups)}
+                    </td>
+                    <td data-label={t('Вариантов после', 'Variants after')}>{n(c.mergedGroups)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -523,8 +528,8 @@ function PreviewDetails({
           </div>
           <p className="caption">
             {t(
-              'В последних двух столбцах учтены только те написания, которые объединятся после удаления пробелов. Все строки сохранятся.',
-              'The last two columns count only spellings that merge after trimming. All records are preserved.',
+              'Считаем только варианты написания, которые объединятся после удаления пробелов. Все строки сохранятся.',
+              'Only variants that merge after trimming are counted. All rows are preserved.',
             )}
             {preview.mergedValues > 0 &&
               ' ' +
@@ -631,7 +636,8 @@ export function Preparation({ project, data, runId }: Props) {
         <div>
           <h1>{t('Подготовка', 'Preparation')}</h1>
           <p className="caption">
-            {t('Основа', 'Source')} · {data.version} · {n(data.rows)} × {n(data.columns.length)}
+            {data.version} · {t('Записей', 'Records')} {n(data.rows)} · {t('Столбцов', 'Columns')}{' '}
+            {n(data.columns.length)}
           </p>
         </div>
         <Ask section="preparation" auditId={run?.id} />

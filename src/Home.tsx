@@ -116,6 +116,9 @@ export function Home() {
             <button
               className="loaded ai-loaded"
               onClick={() => sourceChoice.select()}
+              aria-label={
+                t('Убрать таблицу ', 'Remove table ') + selected.name + ' · V' + selected.versionId
+              }
               title={selected.name}
             >
               <b>{selected.name}</b> · V{selected.versionId} ×
@@ -196,15 +199,16 @@ export function OtherPage() {
         <>
           <h2>{t('Настройки', 'Settings')}</h2>
           {live && <CodexSettings />}
+          <h3>{t('Учебный пример', 'Demo example')}</h3>
           <p className="copy">
             {t(
-              'Язык, тема и прогресс демопримера сохраняются в этом браузере. Сброс примера не затрагивает проекты с твоими CSV.',
-              'Language, theme and demo progress are stored in this browser. Resetting the example leaves your CSV projects intact.',
+              'Сброс удалит только прогресс в примере с купонами. Твои проекты сохранятся.',
+              'Resetting clears progress in the coupon example only. Your own projects are kept.',
             )}
           </p>
           <label className="check">
             <input type="checkbox" checked={state.hints} onChange={() => send({ type: 'hints' })} />
-            {t('Показывать рекомендации в исследовании', 'Show recommendations in research')}
+            {t('Показывать подсказки в примере', 'Show hints in the example')}
           </label>
           <div className="bar">
             <button className="outline" onClick={() => show({ kind: 'reset' })}>
@@ -212,7 +216,7 @@ export function OtherPage() {
             </button>
             {state.project && (
               <button className="primary" onClick={() => send({ type: 'open', time: now() })}>
-                {t('Вернуться в проект', 'Return to project')}
+                {t('Вернуться к примеру', 'Resume example')}
                 <Icon>→</Icon>
               </button>
             )}
@@ -223,23 +227,58 @@ export function OtherPage() {
         <>
           <h2>{t('Как начать', 'Getting started')}</h2>
           {live && (
-            <p className="copy">
-              {t(
-                'Загрузи CSV или выбери сохранённую таблицу на главной. Задай вопрос и выбери «Быстрый ответ» для локального расчёта или «Исследование» для работы по этапам. Открой «Анализ» сразу после загрузки или после очистки. Например, спроси «Сумма выручки по регионам», а затем «А теперь по месяцам?». В каждой версии своя история вопросов. «Спросить DAIL» открывает помощника. Для отправки вопроса в Codex нужно отдельное подтверждение.',
-                'Upload a CSV or choose a saved table on the home page. Ask a question and choose Quick answer for a local calculation or Research to work step by step. Open Analysis immediately after import or after cleaning. Try “Total sales by region” and then “Now by month”. Each version has its own question history. Ask DAIL opens the assistant. Sending a question to Codex requires separate confirmation.',
-              )}
-            </p>
+            <section className="help-start">
+              <h3>{t('Свои данные', 'Your data')}</h3>
+              <ol>
+                <li>
+                  <b>{t('Добавь CSV.', 'Add a CSV.')}</b>{' '}
+                  {t(
+                    'На главной нажми «Добавить данные» и выбери проект. Для загруженного файла нажми «Выбрать таблицу».',
+                    'On the home page choose Add data and pick a project. Use Select a table for an existing file.',
+                  )}
+                </li>
+                <li>
+                  <b>{t('Задай вопрос в «Анализе».', 'Ask a question in Analysis.')}</b>{' '}
+                  {t(
+                    'Например, «Сумма продаж по регионам», затем «А теперь по месяцам?». Нажми на полосу графика, чтобы увидеть записи.',
+                    'Try “Total sales by region”, then “Now by month”. Select a bar to see the records.',
+                  )}
+                </li>
+                <li>
+                  <b>{t('Если нужно, проверь таблицу.', 'Check your table if needed.')}</b>{' '}
+                  {t(
+                    'В «Качестве данных» найди пропуски и повторы. В «Подготовке» сохрани исправления и нажми «Анализировать V2».',
+                    'Find missing values and duplicates in Data quality. Save changes in Preparation and select Analyze V2.',
+                  )}
+                </li>
+              </ol>
+              <p>
+                {t(
+                  'Для пошагового плана и протокола открой «Исследования». Вопросы по каждой версии хранятся в «Анализе».',
+                  'Open Investigations for a step-by-step plan and report. Analysis keeps questions for each version.',
+                )}
+              </p>
+              <p>
+                {t(
+                  '«Получить ответ» запускает расчёт на компьютере. «Спросить ИИ» позволяет проверить и подтвердить запрос перед отправкой в Codex.',
+                  'Get answer runs a local calculation. Ask AI lets you review and confirm a request before sending it to Codex.',
+                )}
+              </p>
+              <div className="bar">
+                <button className="primary" onClick={() => navigate('import')}>
+                  {t('Добавить данные', 'Add data')} <Icon>→</Icon>
+                </button>
+                <button className="outline" onClick={() => navigate('projects')}>
+                  {t('Мои проекты', 'My projects')}
+                </button>
+              </div>
+            </section>
           )}
+          <h3>{t('Учебный пример с купонами', 'Coupon example')}</h3>
           <p className="copy">
             {t(
-              'Выбери «Взять пример». Чтобы изучить каждый шаг, нажми «Составить план», затем «Запустить этап». Для готовой сводки выбери «Быстрый ответ» и нажми «Получить ответ».',
-              'Try the example. Choose Build a plan, then Run step to explore each stage. For a summary, choose Quick answer and Get answer.',
-            )}
-          </p>
-          <p className="copy">
-            {t(
-              'Нажми на находку или полосу диаграммы, чтобы проверить исходные записи. Каждый запуск сохраняется в истории с отдельным протоколом. Подсказки подготовлены для демо. Подключения к ИИ нет.',
-              'Choose a finding or chart bar to inspect source records. History keeps each run with its own report. The demo uses local guidance without AI.',
+              'Нажми «Взять пример». Для готовой сводки выбери «Быстрый ответ» → «Получить ответ». Чтобы пройти все шаги, выбери «Исследование» → «Составить план». Пример работает без ИИ.',
+              'Choose Try an example. Use Quick answer → Get answer for a summary, or Research → Build a plan to go through each step. The example runs without AI.',
             )}
           </p>
           <button className="primary" onClick={() => send({ type: 'example' })}>

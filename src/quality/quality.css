@@ -23,6 +23,12 @@
     justify-content: space-between;
     gap: 17px;
   }
+  .dq-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    font-variant-numeric: tabular-nums;
+  }
   .dq-head h1 {
     font-size: clamp(29px, 3.3cqw, 39px);
     margin-bottom: 5px;
@@ -134,12 +140,16 @@
     width: 100%;
     padding: 12px 4px;
     gap: 12px;
-    grid-template-columns: 150px minmax(0, 1fr) minmax(110px, auto) 165px;
+    grid-template-columns: 150px minmax(0, 1fr) 160px 165px;
     text-align: left;
     border-radius: 0;
     border-top: 1px solid var(--hair);
     font-size: 13px;
     overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .dq-tally {
+    text-align: right;
   }
   .dq-item small {
     text-align: right;
@@ -215,6 +225,12 @@
   .dq-evidence :is(th, td) {
     white-space: pre;
     text-align: left;
+    vertical-align: middle;
+    font-variant-numeric: tabular-nums;
+  }
+  .dq-evidence :is(th, td):nth-child(-n + 2),
+  .dq-evidence :is(th.dq-number, td[data-number]) {
+    text-align: right;
   }
   .dq-evidence td div {
     max-width: min(420px, 64cqw);
@@ -232,6 +248,9 @@
     position: sticky;
     left: 0;
     z-index: 1;
+  }
+  .dq-evidence thead th:first-child {
+    z-index: 3;
   }
   .dq-evidence thead th {
     z-index: 2;
@@ -253,10 +272,17 @@
 @container (max-width:950px) {
   #dail-solstice .library .dq {
     .dq-item {
-      grid-template-columns: 1fr 2fr;
+      grid-template-columns: minmax(108px, 1fr) minmax(0, 2fr);
     }
-    .dq-item small {
+    .dq-item small,
+    .dq-tally {
       text-align: left;
+    }
+    .dq-filters h2 {
+      flex-basis: 100%;
+    }
+    .dq-filters select {
+      flex: 1 1 152px;
     }
     .dq-advice,
     .dq-review-fields {
@@ -272,6 +298,23 @@
     }
     .dq-tools {
       gap: 7px;
+    }
+  }
+}
+@container (max-width:600px) {
+  #dail-solstice .library .dq .dq-head > .dq-tools {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    & > button {
+      min-height: 38px;
+      padding-inline: 6px;
+      justify-content: center;
+      text-align: center;
+    }
+    & > button:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
   }
 }

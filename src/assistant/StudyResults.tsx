@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, useDail } from '../ui.tsx'
 import { get, pageSize, when } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
-import { Loading, Notice } from '../projects/shared.tsx'
+import { Loading, Notice, numericColumns } from '../projects/shared.tsx'
 import { Bars, Pages, useNumbers } from '../quality/Charts.tsx'
 import '../quality/panels.css'
 import { columnOf, methodOf, nameOf, type Audit, type Counts, type Run, type Task } from './studies.ts'
@@ -141,6 +141,7 @@ function Records({
     rows: { id: number; values: string[] }[]
   }>(url, (s) => get(url, s))
   const selected = run.params.columnId
+  const numeric = numericColumns(value?.rows.map((r) => r.values) ?? [])
   return (
     <Modal rows title={group.title} close={close}>
       <div className="inline">
@@ -166,7 +167,7 @@ function Records({
                 <tr>
                   <th scope="col">№</th>
                   {task.columns.map((name, i) => (
-                    <th key={i} scope="col">
+                    <th key={i} scope="col" data-number={numeric[i] || undefined}>
                       <div>{name}</div>
                     </th>
                   ))}
@@ -177,7 +178,11 @@ function Records({
                   <tr key={r.id}>
                     <th scope="row">{n(r.id)}</th>
                     {r.values.map((cell, i) => (
-                      <td key={i} className={selected === 'c' + i ? 'is-hit' : ''}>
+                      <td
+                        key={i}
+                        data-number={numeric[i] || undefined}
+                        className={selected === 'c' + i ? 'is-hit' : ''}
+                      >
                         <div>{visible(cell)}</div>
                       </td>
                     ))}
@@ -188,8 +193,8 @@ function Records({
           </div>
           <p className="caption">
             {t(
-              '∅ — пустое поле. ␣ — пробел. Номера записей в таблице начинаются после заголовка.',
-              '∅ marks an empty field. ␣ marks a space. Record numbers start after the header.',
+              '∅ — пустое поле. ␣ — пробел. № — номер записи в таблице.',
+              '∅ marks an empty field. ␣ marks a space. № is the record number.',
             )}
           </p>
         </div>

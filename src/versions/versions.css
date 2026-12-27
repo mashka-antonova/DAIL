@@ -1,6 +1,7 @@
 #dail-solstice .library {
   .version-tools {
     display: grid;
+    font-variant-numeric: tabular-nums;
     gap: 14px;
     grid-template-columns: minmax(0, 1fr);
     padding-block: 10px;
@@ -46,6 +47,13 @@
   .vt-history summary {
     cursor: pointer;
   }
+  .vt-history summary span {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .vt-history summary span + span {
+    margin-inline-start: 14px;
+  }
   .vt-history p,
   .vt-history time,
   .vt-history small {
@@ -84,6 +92,31 @@
     .vt-history li :is(button, strong) {
       grid-column: 2;
       justify-self: start;
+    }
+  }
+  @container (max-width:515px) {
+    .version-tools > .vt-line:first-child {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 12px;
+      align-items: stretch;
+    }
+    .version-tools > .vt-line:first-child > * {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      text-align: left;
+      min-height: 36px;
+    }
+    .version-tools > .vt-line:first-child > :first-child:nth-last-child(3) {
+      grid-column: 1 / -1;
+    }
+    .vt-history summary span + span {
+      display: block;
+      margin: 3px 0 0 1.05em;
+    }
+    .vt-export .vt-line > * {
+      width: 100%;
     }
   }
 }

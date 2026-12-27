@@ -234,15 +234,15 @@ function Workspace({
       <div className="dq-head">
         <div>
           <h1>{t('Качество данных', 'Data quality')}</h1>
-          <p className="caption">
-            {data.version} · {data.rows.toLocaleString(language)} × {data.columns.length}
-            {run &&
-              ' · ' +
-                when(run.time, language) +
-                ' · ' +
-                (run.durationMs / 1000).toLocaleString(language) +
-                ' ' +
-                t('с', 's')}
+          <p className="caption dq-meta">
+            <span>{data.version}</span>
+            <span>
+              {t('Строк', 'Rows')} · {data.rows.toLocaleString(language)}
+            </span>
+            <span>
+              {t('Столбцов', 'Columns')} · {data.columns.length}
+            </span>
+            {run && <span>{when(run.time, language)}</span>}
           </p>
         </div>
         {mode !== 'report' && (
@@ -347,11 +347,7 @@ function Workspace({
           </button>
         </div>
       )}
-      {saved && !changed && !draft && (
-        <p role="status">
-          {t('План сохранён', 'Plan saved')} · {history.revision}
-        </p>
-      )}
+      {saved && !changed && !draft && <p role="status">{t('План сохранён', 'Plan saved')}</p>}
       {mode === 'plan' && (
         <>
           <h2>{t('План проверки', 'Audit plan')}</h2>
@@ -382,14 +378,12 @@ function Workspace({
               <b>
                 № {history.runs.length - i} · {label(r.state, t)}
               </b>
-              <span>
-                {when(r.time, language)} · {r.id.slice(0, 8)}
-              </span>
-              <span>
-                {t('План', 'Plan')} {r.revision} · {r.algorithm}
+              <span title={r.id}>{when(r.time, language)}</span>
+              <span title={r.algorithm}>
+                {t('План', 'Plan')} № {r.revision}
               </span>
               <small>
-                {r.durationMs} {t('мс', 'ms')} {r.state === 'done' ? '↗' : ''}
+                {r.durationMs.toLocaleString(language)} {t('мс', 'ms')} {r.state === 'done' ? '↗' : ''}
               </small>
             </button>
           ))}
@@ -400,7 +394,7 @@ function Workspace({
           <div className="dq-line">
             <span>
               {t('Аудит исходной версии', 'Source audit')} · V{source.versionId} ·{' '}
-              {when(source.time, language)} · {source.id.slice(0, 8)}.{' '}
+              <span title={source.id}>{when(source.time, language)}</span>.{' '}
               {t(
                 'Для подтверждения исправлений нужны те же правила.',
                 'Use the same rules to verify fixes.',
@@ -422,8 +416,8 @@ function Workspace({
           </div>
         )}
         {run && history.runs.find((r) => r.state === 'done')?.id !== run.id && (
-          <p className="dq-line">
-            {t('Открыт прошлый запуск', 'Historical result')} · {run.id.slice(0, 8)}
+          <p className="dq-line" title={run.id}>
+            {t('Открыт прошлый запуск', 'Historical result')} · {when(run.time, language)}
           </p>
         )}
         {(changed || unsynced) && !busy && (

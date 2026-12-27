@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDail } from '../ui.tsx'
 import { get, pageSize, recordPath, when, type Dataset, type Overview } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
-import { Back, Loading, Notice } from '../projects/shared.tsx'
+import { Back, Loading, Notice, numericColumns } from '../projects/shared.tsx'
 import { Chart, Matrix, Pages, useNumbers } from '../quality/Charts.tsx'
 import '../quality/panels.css'
 import './compare.css'
@@ -94,8 +94,7 @@ function Selector({ history, base }: { history: History; base: string }) {
   const options = versions.map((v) => (
     <option key={v.versionId} value={v.versionId}>
       {v.version}
-      {v.versionId === 1 ? t(' · Оригинал', ' · Original') : ''}
-      {v.versionId === activeVersionId ? t(' · Активная', ' · Active') : ''} ·{' '}
+      {' · '}
       {when(v.createdAt, state.lang)}
     </option>
   ))
@@ -138,11 +137,8 @@ function Selector({ history, base }: { history: History; base: string }) {
             </label>
           </div>
           <p className="caption">
-            {t('Активная версия', 'Active version')} · V{activeVersionId}.{' '}
-            {t(
-              'Здесь можно сравнить любые две версии без переключения рабочей таблицы.',
-              'Compare any two versions without changing your working table.',
-            )}
+            {t('Сейчас открыта', 'Current version')} V{activeVersionId}.{' '}
+            {t('Сравнение не меняет рабочую версию.', 'Comparing versions does not change it.')}
           </p>
         </div>
       ) : (
@@ -182,8 +178,8 @@ function Changes({ a, b, base, diff }: Pair & { diff: Difference }) {
   const path = offset ? diffPath(base, a, b, offset) : ''
   const { value, error, refresh } = useResource<Difference>(path, (s) => get(path, s))
   const page = offset ? value : diff
-  const before = t('До', 'Before') + ' · ' + a.version
-  const after = t('После', 'After') + ' · ' + b.version
+  const before = t('До', 'Before') + ' ' + a.version
+  const after = t('После', 'After') + ' ' + b.version
   const facts: [string, number][] = [
     [t('Изменено заголовков', 'Headers changed'), diff.changedHeaders],
     [t('Изменено ячеек', 'Cells changed'), diff.changedCells],
@@ -213,6 +209,7 @@ function Changes({ a, b, base, diff }: Pair & { diff: Difference }) {
               <h3>{t('Изменённые заголовки', 'Changed headers')}</h3>
               <Matrix
                 caption={t('Изменённые заголовки', 'Changed headers')}
+                numeric={[0]}
                 labels={[t('№ столбца', 'Column no.'), before, after]}
                 rows={diff.headers.map((h) => [
                   n(indexOf(h.columnId) + 1),
@@ -233,6 +230,7 @@ function Changes({ a, b, base, diff }: Pair & { diff: Difference }) {
               ) : page ? (
                 <Matrix
                   caption={t('Изменённые ячейки', 'Changed cells')}
+                  numeric={[0]}
                   labels={[t('№ записи', 'Record no.'), t('Столбец', 'Column'), before, after]}
                   rows={page.changes.map((c) => [
                     n(c.record),
@@ -246,23 +244,25 @@ function Changes({ a, b, base, diff }: Pair & { diff: Difference }) {
               )}
             </>
           )}
-          <SpaceGuide />
+          <SpaceGuide
+            values={[...diff.headers, ...(page?.changes ?? [])].flatMap((c) => [c.before, c.after])}
+          />
         </div>
       )}
     </>
   )
 }
 
-function SpaceGuide() {
+function SpaceGuide({ values }: { values: string[] }) {
   const { t } = useDail()
-  return (
-    <p className="caption">
-      {t(
-        '␣ — пробел, ⍽ — неразрывный пробел, ⇥ — табуляция, ↵ — перенос строки, ∅ — пустое поле.',
-        '␣ space, ⍽ non-breaking space, ⇥ tab, ↵ line break, ∅ empty field.',
-      )}
-    </p>
-  )
+  const marks = [
+    values.some((s) => s.includes(' ')) && t('␣ — пробел', '␣ space'),
+    values.some((s) => s.includes('\u00a0')) && t('⍽ — неразрывный пробел', '⍽ non-breaking space'),
+    values.some((s) => s.includes('\t')) && t('⇥ — табуляция', '⇥ tab'),
+    values.some((s) => /[\r\n]/.test(s)) && t('↵ и ␍ — переносы строк', '↵ and ␍ line endings'),
+    values.includes('') && t('∅ — пустая ячейка', '∅ empty cell'),
+  ].filter(Boolean)
+  return marks.length ? <p className="caption">{marks.join(' · ')}</p> : null
 }
 
 function useDistribution(base: string, snapshot: Snapshot, columnId: string, enabled = true) {
@@ -299,8 +299,11 @@ function Charts({ a, b, base, initial }: Pair & { initial: string }) {
           </select>
         </label>
         <p className="caption">
-          {t('Все записи', 'All records')} · {a.version} · {n(a.rows)}
-          {a !== b && '   /   ' + b.version + ' · ' + n(b.rows)}
+          {t('Записей', 'Records')} · {n(a.rows)}
+          {a !== b &&
+            (a.rows === b.rows
+              ? t(' в каждой версии', ' in each version')
+              : ' (' + a.version + ') / ' + n(b.rows) + ' (' + b.version + ')')}
         </p>
         <Ask
           section="comparison"
@@ -350,7 +353,7 @@ function CategoryChart({ panels, column, show }: GraphProps & { column: number }
       items.push({ bucket: 'other', title: t('∑ Остальные', '∑ Other'), count: result.other })
     items.push({
       bucket: 'missing',
-      title: t('∅ Пропуски', '∅ Missing'),
+      title: t('∅ Пусто', '∅ Missing'),
       count: result.missing[column]!,
     })
     return { snapshot, total: result.total, items }
@@ -360,9 +363,10 @@ function CategoryChart({ panels, column, show }: GraphProps & { column: number }
     <div className="qp-block">
       <Chart
         title={t('Частоты категорий', 'Category frequencies')}
+        numeric={[3, 4]}
         axis={t(
-          'Высота столбца показывает число записей. Доля рассчитана от всех записей версии. Нажми на столбец, чтобы открыть записи.',
-          'Height shows record count. Shares use all records of that version. Choose a bar to see the records.',
+          'Для каждой категории показаны число записей и доля от общего числа в версии. Нажми на столбец, чтобы увидеть записи.',
+          'Each category shows its count and share of all records in that version. Select a bar to see the records.',
         )}
         labels={[
           t('Версия', 'Version'),
@@ -448,7 +452,7 @@ function CategoryChart({ panels, column, show }: GraphProps & { column: number }
           )}
         </p>
       )}
-      <SpaceGuide />
+      <SpaceGuide values={panels.flatMap((p) => p.result.categories.map((c) => c.value))} />
     </div>
   )
 }
@@ -461,9 +465,10 @@ function MissingChart({ panels, show }: GraphProps) {
     <div className="qp-block">
       <Chart
         title={t('Доли пропусков', 'Missing shares')}
+        numeric={[2, 3, 4]}
         axis={t(
-          'Длина полосы — доля пустых ячеек от всех записей версии, от 0 до 100 %. Здесь учитываем только поля нулевой длины.',
-          'Each bar shows empty cells divided by all records in that version, from 0 to 100%. Only zero-length fields count here.',
+          'Доля пустых ячеек от всех записей версии. Ячейки с пробелами считаются заполненными.',
+          'Share of all records with an empty cell. Cells containing spaces count as filled.',
         )}
         labels={[
           t('Версия', 'Version'),
@@ -513,7 +518,12 @@ function MissingChart({ panels, show }: GraphProps) {
                     <span className="vc-track">
                       <i style={{ width: (100 * count) / result.total + '%' }} />
                     </span>
-                    <b>{fraction(count, result.total)}</b>
+                    <b>
+                      <span>
+                        {n(count)} / {n(result.total)}
+                      </span>{' '}
+                      <span>{pct(count, result.total)}</span>
+                    </b>
                   </>
                 )
                 return count ? (
@@ -557,6 +567,7 @@ function Records({ focus, base, close }: { focus: Focus; base: string; close: ()
       limit: String(pageSize),
     })
   const { value, error, refresh } = useResource<RecordsPage>(path, (s) => get(path, s))
+  const numeric = numericColumns(value?.rows.map((r) => r.values) ?? [])
   useEffect(() => {
     const d = dialog.current!
     d.showModal()
@@ -587,7 +598,7 @@ function Records({ focus, base, close }: { focus: Focus; base: string; close: ()
                 <tr>
                   <th scope="col">№</th>
                   {snapshot.columns.map((v, i) => (
-                    <th key={i} scope="col">
+                    <th key={i} scope="col" data-number={numeric[i] || undefined}>
                       <div>{v}</div>
                     </th>
                   ))}
@@ -598,7 +609,11 @@ function Records({ focus, base, close }: { focus: Focus; base: string; close: ()
                   <tr key={r.id}>
                     <th scope="row">{n(r.id)}</th>
                     {r.values.map((v, i) => (
-                      <td key={i} className={column === i ? 'vc-hit' : ''}>
+                      <td
+                        key={i}
+                        className={column === i ? 'vc-hit' : ''}
+                        data-number={numeric[i] || undefined}
+                      >
                         <div>{visible(v)}</div>
                       </td>
                     ))}
@@ -607,7 +622,7 @@ function Records({ focus, base, close }: { focus: Focus; base: string; close: ()
               </tbody>
             </table>
           </div>
-          <SpaceGuide />
+          <SpaceGuide values={value.rows.flatMap((r) => r.values)} />
         </div>
       ) : (
         <Loading />

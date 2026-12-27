@@ -119,6 +119,7 @@ export function failure(code: string, t: T) {
 
 export function Limits({ info }: { info: Info }) {
   const { t, state } = useDail()
+  if (!info.model && !info.windows?.length && info.tokens == null) return null
   return (
     <div className="ai-usage">
       {info.model && <span>Codex · {info.model}</span>}
@@ -134,7 +135,7 @@ export function Limits({ info }: { info: Info }) {
       ))}
       {info.tokens != null && (
         <span>
-          {t('Токенов', 'Tokens')} · {info.tokens}
+          {t('Токенов', 'Tokens')} · {info.tokens.toLocaleString(state.lang)}
         </span>
       )}
     </div>
@@ -182,12 +183,12 @@ export function Consent({ config }: { config: ReturnType<typeof useConfig> }) {
           {t('Проверяю установленную версию Codex…', 'Checking the installed Codex version…')}
         </small>
       )}
-      {config.value?.cli && <small>{config.value.cli}</small>}
+
       {config.value?.cliError && <p role="alert">{failure(config.value.cliError, t)}</p>}
       <p>
         {t(
-          'Каждая отправка в Codex требует твоего подтверждения. Запрос расходует лимит ChatGPT. После его исчерпания могут использоваться купленные кредиты. Проверка не резервирует остаток и не гарантирует нулевой расход.',
-          'Each send to Codex requires confirmation and uses your ChatGPT allowance. Purchased credits may apply when it runs out. The check cannot reserve allowance or guarantee zero cost.',
+          'Каждый запрос требует подтверждения и расходует лимит ChatGPT. Когда лимит закончится, возможен расход купленных кредитов. Проверка не резервирует лимит.',
+          'Each request requires confirmation and uses your ChatGPT allowance. Purchased credits may apply if it runs out. A check does not reserve your allowance.',
         )}
       </p>
       {(issue || config.error) && <Notice error={(issue ?? config.error)!} />}
@@ -220,8 +221,8 @@ function CheckSteps({ run }: { run: Status }) {
         else if (running(run)) result = '…'
         else if (reached >= 0 && index > reached) result = t('Не проверялось', 'Not checked')
         return (
-          <div className="ai-row" key={key}>
-            {label}
+          <div className="ai-row ai-step" key={key}>
+            <span>{label}</span>
             <b>{result}</b>
           </div>
         )
@@ -294,11 +295,17 @@ export function CodexSettings() {
       <h3>{t('Помощник DAIL', 'DAIL assistant')}</h3>
       <p>
         {t(
-          'Подключение через Codex и твой аккаунт ChatGPT. Включение действует до остановки DAIL и само по себе не отправляет вопрос. В ручном режиме все расчёты доступны локально.',
+          'ИИ работает через Codex с твоим аккаунтом ChatGPT до закрытия DAIL. Включение не отправляет вопрос. Все расчёты доступны и без ИИ.',
           'Use Codex with your ChatGPT account. Enabling lasts until DAIL stops and sends no question by itself. All calculations are available locally in manual mode.',
         )}
       </p>
       <Consent config={config} />
+      {config.value?.cli && !run && (
+        <details className="ai-details">
+          <summary>{t('Версия Codex', 'Codex version')}</summary>
+          <small>{config.value.cli}</small>
+        </details>
+      )}
       {!preview && !running(run) && (
         <button className="ai-ask" disabled={busy} onClick={() => void act('preview')}>
           {t('Проверить подключение', 'Check connection')}
@@ -308,11 +315,14 @@ export function CodexSettings() {
         <div className="ai-check">
           <strong>
             {t(
-              'Для проверки будет отправлен один запрос Codex. Он может израсходовать часть лимита вашей подписки. Будут использованы только синтетические данные.',
+              'После подтверждения Codex получит один запрос с учебными данными. Он может израсходовать часть лимита подписки.',
               'One Codex request will be sent. It may use part of your subscription allowance. Only synthetic data will be used.',
             )}
           </strong>
-          <pre>{preview.prompt}</pre>
+          <details className="ai-details">
+            <summary>{t('Точный текст запроса', 'Exact request text')}</summary>
+            <pre tabIndex={0}>{preview.prompt}</pre>
+          </details>
           {!config.value?.enabled && (
             <p>{t('Для отправки включи ИИ выше.', 'Enable AI above to send.')}</p>
           )}
@@ -338,11 +348,13 @@ export function CodexSettings() {
                 : t('Проверка не завершена', 'Check incomplete')}
           </b>
           <div>{when(run.time, state.lang)}</div>
+          {run.error && <p role="alert">{failure(run.error, t)}</p>}
           <CheckSteps run={run} />
           <Limits info={run.info} />
           {run.info.durationMs != null && (
             <span>
-              {run.info.durationMs} {t('мс', 'ms')}
+              {t('Время проверки', 'Check duration')} · {run.info.durationMs.toLocaleString(state.lang)}
+               {t('мс', 'ms')}
             </span>
           )}
           {running(run) && (
@@ -350,16 +362,10 @@ export function CodexSettings() {
               {t('Остановить', 'Stop')}
             </button>
           )}
-          {run.error && <p role="alert">{failure(run.error, t)}</p>}
         </div>
       )}
       {!id && (
-        <p className="caption">
-          {t(
-            'Модуль установлен. Настоящее подключение ещё не проверено.',
-            'Adapter installed. A live connection has not been tested yet.',
-          )}
-        </p>
+        <p className="caption">{t('Подключение ещё не проверено.', 'Connection not checked yet.')}</p>
       )}
       {error && <Notice error={error} />}
     </section>

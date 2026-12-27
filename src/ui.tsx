@@ -1,4 +1,5 @@
 import { createContext, useContext, type Dispatch, type ReactNode } from 'react'
+import { numericColumns } from './core/alignment.ts'
 import { locale, translate, type Language } from './core/demo.ts'
 import type { Action, State } from './core/state.ts'
 import type { Library } from './projects/library.ts'
@@ -138,23 +139,27 @@ export function ErrorMessage() {
 }
 
 export function Table({ rows, label }: { rows: string[][]; label: string }) {
+  const values = rows.slice(1)
+  const numeric = numericColumns(values)
   return (
     <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
       <table>
         <thead>
           <tr>
             {rows[0]?.map((cell, i) => (
-              <th key={i} scope="col">
+              <th key={i} scope="col" data-number={numeric[i] || undefined}>
                 {cell}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.slice(1).map((row, i) => (
+          {values.map((row, i) => (
             <tr key={i}>
               {row.map((cell, j) => (
-                <td key={j}>{cell}</td>
+                <td key={j} data-number={numeric[j] || undefined}>
+                  {cell}
+                </td>
               ))}
             </tr>
           ))}

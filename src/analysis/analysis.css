@@ -53,6 +53,7 @@
   }
   .qa-work {
     scroll-margin-top: 12px;
+    container: qa-work / inline-size;
   }
   .qa-work > div:empty {
     display: none;
@@ -90,6 +91,9 @@
     flex: 1;
   }
   .qa-actions .primary {
+    min-height: 38px;
+  }
+  .qa-compose .qa-actions button {
     min-height: 38px;
   }
   .qa-chips {
@@ -138,12 +142,19 @@
   .qa-list {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
     max-height: 65vh;
     overflow: auto;
+    scrollbar-width: thin;
     gap: 4px;
   }
   .qa-list button {
-    display: block;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 5px;
+    white-space: normal;
     text-align: left;
     word-break: break-word;
     border-radius: 10px;
@@ -152,7 +163,7 @@
   }
   .qa-list button small {
     display: block;
-    margin-top: 5px;
+    font-variant-numeric: tabular-nums;
     font-size: 12px;
     color: var(--mut);
     font-weight: 400;
@@ -171,21 +182,24 @@
     background: var(--soft);
     border-radius: 6px;
   }
-  .qa-builder .qa-params {
+  .qa-builder .qa-params,
+  .qa-builder .qa-filter {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
   }
-  .qa-builder .qa-filter {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-    align-items: end;
+  .qa-builder :is(.qa-params, .qa-filter) label {
+    align-content: end;
   }
-  .qa-filter label {
-    flex: 1 1 124px;
+  .qa-filter label:nth-of-type(3) {
+    grid-area: 1 / 3;
+    padding-right: 38px;
   }
-  .qa-filter button {
+  .qa-builder .qa-filter button {
+    grid-area: 1 / 3;
+    place-self: end;
+    height: 42px;
+    width: 32px;
     font-size: 20px;
   }
   .qa-parent {
@@ -201,8 +215,12 @@
     color: var(--mut);
     font-size: 12px;
   }
+  .qa-suggestion {
+    margin-top: 8px;
+  }
   .qa-ai-body,
   .qa-suggestion {
+    gap: 12px;
     border: 1px solid var(--hair);
     padding: 14px;
     border-radius: 12px;
@@ -214,32 +232,22 @@
     line-height: 1.55;
   }
   .qa-table-question {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px;
     padding: 12px 16px;
     border-radius: 14px;
     background: var(--cardx);
     border: 1px solid var(--hair);
   }
-  .qa-table-question input {
-    flex: 1 1 210px;
-  }
   .qa-table-question .primary {
     min-height: 40px;
   }
   .qa-overview {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
     gap: 10px;
-  }
-  .qa-overview button.dataset-entry {
-    flex: 1 1 300px;
-    min-width: 0;
-  }
-  .qa-overview + .qa-overview {
     border-top: 1px solid var(--hair);
   }
   @container (max-width:1050px) {
@@ -254,28 +262,99 @@
       max-height: 320px;
     }
   }
-  @container (max-width:650px) {
+  @container (max-width:910px) {
     .qa-tabs {
-      gap: 0 6px;
+      gap: 0 4px;
     }
     .qa-tabs button {
       font-size: 12px;
       padding: 7px 4px;
     }
-    .qa-compose .qa-actions button {
-      flex-grow: 1;
-    }
+  }
+  @container (max-width:650px) {
     .qa-actions .qa-fill {
       display: none;
-    }
-    .qa-filter label {
-      flex-basis: 100%;
-    }
-    .qa-overview {
-      padding-bottom: 10px;
     }
     .qa-table-question {
       padding: 10px;
     }
+  }
+  @container (max-width:530px) {
+    .qa-tabs {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      align-items: stretch;
+      gap: 4px;
+      border: 0;
+    }
+    .qa-tabs button {
+      grid-column: span 2;
+      min-height: 39px;
+      text-align: center;
+      border: 1px solid var(--hair);
+      border-radius: 9px;
+    }
+    .qa-tabs button:nth-last-child(-n + 2) {
+      grid-column: span 3;
+    }
+    .qa-tabs button[aria-current] {
+      background: var(--haze);
+    }
+    .qa-table-question {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .qa-overview button.dataset-entry {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px;
+    }
+    .qa-overview .file-mark {
+      display: none;
+    }
+    .qa-overview .outline {
+      padding-inline: 9px;
+      font-size: 12px;
+    }
+  }
+}
+@container qa-work (max-width: 685px) {
+  #dail-solstice .library .qa-builder .qa-params {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #dail-solstice .library .qa-builder .qa-filter {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--hair);
+    padding-top: 12px;
+  }
+  #dail-solstice .library .qa-filter label:first-child {
+    grid-area: 1 / 1 / 2 / -1;
+    padding-right: 38px;
+  }
+  #dail-solstice .library .qa-builder .qa-filter button {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  #dail-solstice .library .qa-filter label:nth-of-type(3) {
+    grid-area: auto;
+    padding-right: 0;
+  }
+}
+@container qa-work (max-width: 490px) {
+  #dail-solstice .library .qa-builder :is(.qa-params, .qa-filter) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #dail-solstice .library .qa-compose .qa-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    .qa-fill {
+      display: none;
+    }
+    .link {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
+  }
+}
+@container qa-work (max-width: 355px) {
+  #dail-solstice .library .qa-compose .qa-actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -173,8 +173,9 @@
   }
   .qp-facts > div {
     display: grid;
-    gap: 2px;
-    align-content: space-between;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 4px;
     min-width: 0;
   }
   dt {
@@ -185,11 +186,15 @@
     margin: 0;
     font: 600 14px/1.5 var(--font);
     font-variant-numeric: tabular-nums;
+    line-height: 1.5;
   }
   dd button.qp-link {
     padding: 0;
     font: inherit;
     font-variant-numeric: tabular-nums;
+    display: block;
+    text-align: left;
+    min-height: 0;
   }
   .qp-overview .qp-facts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -204,10 +209,12 @@
   }
   .qp-overview dd {
     font: 400 clamp(18px, 2.1cqw, 26px)/1.17 var(--roman);
+    font-variant-numeric: tabular-nums lining-nums;
     letter-spacing: -0.03em;
   }
   .qp-overview dd button.qp-link {
     font: inherit;
+    font-variant-numeric: inherit;
     letter-spacing: inherit;
   }
   .qp-flags,
@@ -297,6 +304,20 @@
   }
   .qp-grid td:not(:first-child) > button {
     min-width: min(70px, 22cqw);
+  }
+  .qp-grid :is(th, td).qp-number {
+    text-align: right;
+  }
+  .qp-grid td.qp-number,
+  .qp-grid td.qp-number > button.qp-link {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .qp-grid td.qp-number > button.qp-link {
+    justify-content: flex-end;
+    padding-inline: 0;
+    max-width: none;
+    text-align: right;
   }
   .qp-grid td > button,
   .qp-grid code,
@@ -446,6 +467,9 @@
     opacity: 1;
   }
   .qp-bars {
+    display: grid;
+    grid-template-columns: minmax(54px, 32%) minmax(0, 1fr) max-content;
+    align-content: start;
     max-height: 325px;
     overflow: auto;
     min-width: 0;
@@ -453,7 +477,8 @@
   }
   .qp-bar {
     display: grid;
-    grid-template-columns: minmax(54px, 32%) minmax(0, 1fr) max-content;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     gap: 10px;
     align-items: center;
     text-align: left;
@@ -492,6 +517,8 @@
   }
   .qp-bar b {
     font-size: 12px;
+    text-align: right;
+    white-space: nowrap;
   }
   .qp-heat {
     max-height: 445px;
@@ -504,6 +531,10 @@
   .qp-heat th span {
     padding: 8px;
     max-width: min(128px, 32cqw);
+  }
+  .qp-heat thead th:not(:first-child) span {
+    margin-inline: auto;
+    text-align: center;
   }
   .qp-heat th:first-child {
     left: 0;
@@ -564,7 +595,7 @@
   .qp-box {
     height: 70px;
     position: relative;
-    margin: 19px 6px 9px;
+    margin: 29px 0 21px;
     background: linear-gradient(var(--soft), var(--soft)) center center/100% 1px no-repeat;
   }
   .qp-box > * {
@@ -603,7 +634,7 @@
     border: 1px solid var(--qp-alert);
     border-radius: 50%;
     background: var(--pop);
-    margin-left: -4px;
+    margin-left: -4.5px;
   }
 }
 @container quality-panel (max-width:790px) {

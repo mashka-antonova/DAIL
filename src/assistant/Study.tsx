@@ -156,12 +156,12 @@ function Tasks({ data, path, table }: Source) {
         <p className="caption">
           {quick
             ? t(
-                'DAIL выполнит расчёты на этом компьютере и при необходимости запустит аудит. Таблица останется прежней.',
-                'DAIL will calculate locally and run a quality check when needed. Your table will stay intact.',
+                'DAIL посчитает ответ на компьютере и при необходимости запустит аудит.',
+                'DAIL calculates locally and runs a quality check if needed.',
               )
             : t(
-                'DAIL предложит план на этом компьютере. Его можно изменить вручную или запросить вариант у ИИ. Каждый этап запускаешь ты.',
-                'DAIL will prepare a local plan. Edit it or ask AI to propose one. You control when each step runs.',
+                'Проверь план, измени его при необходимости и запускай этапы по очереди.',
+                'Review the plan, edit it if needed and run each step when ready.',
               )}
         </p>
         {failed && <Notice error={failed} />}
@@ -174,7 +174,11 @@ function Tasks({ data, path, table }: Source) {
                 : t('Составить план', 'Build a plan')}
             <Icon>→</Icon>
           </button>
-          <span className="caption">{t('Без отправки в Codex', 'No request to Codex')}</span>
+          {!quick && (
+            <span className="caption">
+              {t('План составляется на компьютере', 'Plan created locally')}
+            </span>
+          )}
         </div>
       </form>
       <section className="is-stack">

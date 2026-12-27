@@ -74,7 +74,7 @@ const names: Record<string, [string, string]> = {
   special: ['Особые символы', 'Special characters'],
   scripts: ['Кириллица и латиница', 'Mixed alphabets'],
   generic: ['Типовое название', 'Generic name'],
-  reserved: ['Слово SQL', 'SQL keyword'],
+  reserved: ['Название совпадает со служебным словом SQL', 'Name matches a reserved SQL word'],
   database: ['Риск для имени в базе', 'Database naming risk'],
   required: ['Обязательное поле', 'Required'],
   unique: ['Уникальность', 'Unique'],

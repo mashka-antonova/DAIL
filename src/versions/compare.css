@@ -23,12 +23,18 @@
   }
   .vc-frequencies > section {
     min-width: 0;
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 2;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
   }
   .vc-label {
     font-weight: 600;
     font-size: 13px;
     margin-bottom: 8px;
     overflow-wrap: anywhere;
+    align-self: end;
   }
   .vc-label:before {
     content: '';
@@ -50,6 +56,7 @@
     grid-auto-columns: minmax(88px, 1fr);
     grid-template-rows: 159px auto auto;
     row-gap: 6px;
+    height: 100%;
   }
   .vc-columns:not(:has(> button:nth-child(5))) {
     grid-auto-columns: minmax(63px, 1fr);
@@ -128,10 +135,12 @@
   }
   .vc-columns small {
     margin-top: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .vc-fields {
     overflow: auto;
-    max-height: min(460px, 50dvh);
+    max-height: min(670px, 70dvh);
     scrollbar-width: thin;
     padding: 3px;
   }
@@ -143,7 +152,7 @@
     width: 100%;
     display: grid;
     align-items: center;
-    grid-template-columns: minmax(115px, 27%) minmax(50px, 1fr) minmax(152px, 23%);
+    grid-template-columns: minmax(115px, 27%) minmax(50px, 1fr) minmax(208px, 23%);
     text-align: left;
     gap: 10px;
     padding: 6px 8px;
@@ -156,6 +165,12 @@
   .vc-line b {
     text-align: right;
     font-weight: 500;
+    display: grid;
+    grid-template-columns: 1fr 74px;
+    gap: 8px;
+  }
+  .vc-line b span {
+    white-space: nowrap;
   }
   button.vc-line b {
     color: var(--violet);
@@ -197,6 +212,10 @@
   .vc-records .vc-hit {
     background: var(--haze);
   }
+  .qp-toolbar .caption {
+    line-height: 1.4;
+    margin-block-end: 11px;
+  }
   #vc-record-title {
     max-height: 16dvh;
     overflow: auto;
@@ -211,7 +230,28 @@
       overflow-wrap: anywhere;
     }
     .vc-changes .qp-grid :is(th, td) {
-      padding-inline: 7px;
+      padding-inline: 5px;
+      font-size: 12px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .vc-changes .qp-grid :is(th, td):first-child {
+      width: 24%;
+      min-width: 0;
+      white-space: normal;
+    }
+    .vc-changes .qp-grid .qp-wrap {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .vc-changes .qp-grid table {
+      table-layout: fixed;
+    }
+    .qp-toolbar .caption {
+      margin-block-end: 0;
+    }
+    .vc-fields:not(:has(> div:nth-child(7))) {
+      max-height: none;
     }
     .vc-select {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -223,8 +263,11 @@
       align-self: center;
     }
     .vc-line {
-      grid-template-columns: minmax(0, 1fr) minmax(112px, 48%);
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: 7px;
+    }
+    .vc-line b {
+      grid-template-columns: 1fr 60px;
     }
     .vc-track {
       grid-column: 1 / -1;

@@ -121,12 +121,13 @@ export function Analysis({ data, project, questionId }: Props) {
     box.current?.focus()
   }
   const hints =
-    loaded && follow
+    loaded && follow && entry.spec.metric !== 'rows'
       ? [
-          ...(entry.spec.measure && entry.spec.metric !== 'distinct'
+          ...(entry.spec.measure && entry.spec.metric !== 'distinct' && entry.spec.metric !== 'avg'
             ? [t('А теперь среднее', 'Now average')]
             : []),
-          ...((fields.value?.fields ?? []).some((f) => f.suggestedRole === 'time')
+          ...(entry.spec.period !== 'month' &&
+          (fields.value?.fields ?? []).some((f) => f.suggestedRole === 'time')
             ? [t('А теперь по месяцам', 'Now by month')]
             : []),
           ...(fields.value?.fields ?? [])
@@ -188,8 +189,8 @@ export function Analysis({ data, project, questionId }: Props) {
           {!loaded && entry.source === 'ai' && (
             <p>
               {t(
-                'ИИ предложит, что посчитать. Проверь параметры перед запуском. Значения для отбора укажи на компьютере.',
-                'AI can suggest a calculation. Review it and enter filter values locally before running.',
+                'Проверь предложение ИИ и задай условия отбора на компьютере.',
+                'Review the AI suggestion and enter filter values locally.',
               )}
             </p>
           )}
@@ -303,8 +304,8 @@ export function Analysis({ data, project, questionId }: Props) {
         </div>
         <p className="caption">
           {t(
-            'Enter запускает расчёт на компьютере. Для отправки вопроса в ИИ нужно отдельное подтверждение.',
-            'Enter runs a local calculation. AI requests need separate confirmation.',
+            'Enter — расчёт на компьютере. Отправка в ИИ только после подтверждения.',
+            'Enter runs locally. Sending to AI requires confirmation.',
           )}
         </p>
         <div className="qa-chips">
@@ -342,8 +343,8 @@ export function Analysis({ data, project, questionId }: Props) {
       <div className="project-head qa-head">
         <div>
           <span className="minor">
-            {t('Рабочая версия', 'Working version')} · {data.version} ·{' '}
-            {data.rows.toLocaleString(state.lang)} {t('зап.', 'records')}
+            {t('Рабочая версия', 'Working version')} · {data.version} · {t('Записей', 'Records')} ·{' '}
+            {data.rows.toLocaleString(state.lang)}
           </span>
           <h1>{t('Анализ данных', 'Data analysis')}</h1>
         </div>

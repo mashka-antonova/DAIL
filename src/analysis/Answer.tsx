@@ -3,7 +3,7 @@ import { locale, type T } from '../core/demo.ts'
 import { useDail, Icon } from '../ui.tsx'
 import { get, pageSize, type Dataset } from '../projects/api.ts'
 import { useResource } from '../projects/library.ts'
-import { Loading, Notice } from '../projects/shared.tsx'
+import { Loading, Notice, numericColumns } from '../projects/shared.tsx'
 import { Pages } from '../quality/Charts.tsx'
 import { metricLabel, opLabel, periodLabel, type Entry, type Result, type Spec } from './types.ts'
 import './answer.css'
@@ -133,6 +133,7 @@ function Records({ data, entry, path, bucket }: Props & { bucket?: number }) {
     (offset / pageSize + 1) +
     (bucket === undefined ? '' : '&bucket=' + bucket)
   const { value, error, refresh } = useResource<RowPage>(url, (signal) => get(url, signal))
+  const numeric = numericColumns(value?.rows.map((r) => r.cells) ?? [])
   const { spec } = entry
   const marked = new Set([spec.group, spec.measure, ...spec.filters.map((f) => f.column)])
   const title = t('Записи таблицы', 'Source records') + ' · ' + data.version
@@ -160,7 +161,7 @@ function Records({ data, entry, path, bucket }: Props & { bucket?: number }) {
               <tr>
                 <th scope="col">№</th>
                 {data.columns.map((name, i) => (
-                  <th key={i} scope="col">
+                  <th key={i} scope="col" data-number={numeric[i] || undefined}>
                     <div>{name}</div>
                   </th>
                 ))}
@@ -171,7 +172,11 @@ function Records({ data, entry, path, bucket }: Props & { bucket?: number }) {
                 <tr key={r.id}>
                   <th scope="row">{r.id.toLocaleString(locale(state.lang))}</th>
                   {r.cells.map((cell, i) => (
-                    <td key={i} className={marked.has('c' + i) ? 'qa-mark' : ''}>
+                    <td
+                      key={i}
+                      data-number={numeric[i] || undefined}
+                      className={marked.has('c' + i) ? 'qa-mark' : ''}
+                    >
                       <div>
                         {cell === ''
                           ? '∅'
@@ -196,7 +201,7 @@ function Records({ data, entry, path, bucket }: Props & { bucket?: number }) {
 }
 
 function Drilldown({ close, bucket, ...props }: Props & { close: () => void; bucket: number | null }) {
-  const { t } = useDail()
+  const { t, state } = useDail()
   const node = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = node.current!
@@ -225,7 +230,8 @@ function Drilldown({ close, bucket, ...props }: Props & { close: () => void; buc
               'Здесь показаны все отобранные записи. В расчёт вошло ',
               'Showing all matching records. Values used in this calculation · ',
             )}
-            {used} {t('из', 'of')} {count}.
+            {used.toLocaleString(locale(state.lang))} {t('из', 'of')}{' '}
+            {count.toLocaleString(locale(state.lang))}.
           </p>
         )}
         <Records {...props} bucket={bucket ?? undefined} />
@@ -255,6 +261,7 @@ function Breakdown({
   const headers = [heading, metric]
   if (spec.measure) headers.push(t('Записей', 'Records'), t('В расчёте', 'Used'))
   const values = r.groups.map((g) => g.value ?? 0)
+  const wideValues = r.groups.some((g) => n(g.value).length > 15)
   const lo = Math.min(0, ...values),
     hi = Math.max(0, ...values)
   const scale = 100 / (hi - lo || 1)
@@ -308,7 +315,7 @@ function Breakdown({
           </table>
         </div>
       ) : (
-        <div className="qa-bars">
+        <div className={wideValues ? 'qa-bars qa-bars-wide' : 'qa-bars'}>
           {r.groups.map((g, i) => {
             const label = name(g),
               v = g.value ?? 0
@@ -347,8 +354,8 @@ function Breakdown({
               n(r.groupCount) +
               '. '}
           {table
-            ? t('Нажми на название, чтобы увидеть записи.', 'Select a label to see the records.')
-            : t('Нажми на полосу, чтобы увидеть записи.', 'Select a bar to see the records.')}
+            ? t('Нажми на название для просмотра записей.', 'Select a label to see the records.')
+            : t('Нажми на полосу для просмотра записей.', 'Select a bar to see the records.')}
         </span>
         {!truncated && (
           <button
@@ -406,7 +413,7 @@ function Method({ entry, data }: Pick<Props, 'entry' | 'data'>) {
           'SQL — запрос, который DAIL выполнил на компьютере.',
           'SQL is the query DAIL ran on your computer.',
         )}{' '}
-        {t('Источник', 'Source')} · src.{' '}
+        {t('В запросе src обозначает таблицу.', 'Here src refers to the table.')}{' '}
         {Array.from(ids)
           .filter(Boolean)
           .map((id) => id + ' → ' + field(data, id))
@@ -445,21 +452,33 @@ function AnswerBody(props: Props) {
         })
   const summary = insight(entry, t, n, ratio)
   const rows = spec.metric === 'rows'
+  const total = n(rows ? r.matched : r.value)
   const title = rows
     ? t('Найдено записей', 'Records found')
     : [metricLabel(spec.metric, t), field(data, spec.measure)].filter(Boolean).join(' · ')
   return (
     <section className="qa-answer" aria-label={t('Ответ по данным', 'Answer from your data')}>
-      <div className="qa-top">
+      <div className={total.length > 10 ? 'qa-top qa-top-wide' : 'qa-top'}>
         <div>
           <span className="qa-title">{title}</span>
-          <strong className="qa-total">{n(rows ? r.matched : r.value)}</strong>
+          <strong
+            className="qa-total"
+            style={total.length > 10 ? { fontSize: `min(46px, ${160 / total.length}cqw)` } : undefined}
+          >
+            {total}
+          </strong>
         </div>
         <div className="qa-summary">
           {summary && <p>{summary}</p>}
           <span className="caption">
-            {t('Отобрано записей', 'Matching records')} · {n(r.matched)} {t('из', 'of')} {n(r.total)}
-            {spec.measure && ' · ' + t('В расчёте', 'Used') + ' ' + n(r.valid)}
+            {spec.filters.length > 0
+              ? t('Отобрано записей', 'Matching records') +
+                ' · ' +
+                n(r.matched) +
+                t(' из ', ' of ') +
+                n(r.total)
+              : t('Всего записей', 'Total records') + ' · ' + n(r.total)}
+            {spec.measure && r.valid !== r.matched && ' · ' + t('В расчёте', 'Used') + ' ' + n(r.valid)}
           </span>
         </div>
       </div>

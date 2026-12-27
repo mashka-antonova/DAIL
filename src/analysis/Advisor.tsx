@@ -70,7 +70,7 @@ export function Advisor({
             ? t('Обсудить ответ с ИИ', 'Discuss with AI')
             : t('Подобрать расчёт с ИИ', 'Ask AI for a calculation')}
         </button>
-        {log.value && (
+        {log.value && (form || log.value.used > 0) && (
           <small>
             {t('Обращения к ИИ', 'AI calls')} · {log.value.used} / {log.value.limit}
           </small>
@@ -154,16 +154,18 @@ export function Advisor({
             )}
             {!config.value?.enabled && (
               <p>
-                {t(
-                  'Можно закрыть это окно и выполнить расчёт на компьютере. Подключение ИИ необязательно.',
-                  'You can close this panel and run locally. AI is optional.',
-                )}
+                {t('Расчёты на компьютере доступны и без ИИ.', 'You can calculate locally without AI.')}
               </p>
             )}
             {config.value?.enabled &&
               (full ? (
                 <div className="qa-actions">
-                  <span>{t('Бюджет задачи исчерпан', 'Task budget reached')}</span>
+                  <span>
+                    {t(
+                      'Лимит обращений по этому вопросу исчерпан',
+                      'No more AI calls for this question',
+                    )}
+                  </span>
                   <button
                     type="button"
                     className="outline"

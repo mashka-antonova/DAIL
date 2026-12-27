@@ -23,18 +23,22 @@ export function Matrix({
   labels,
   rows,
   caption,
+  numeric = [],
 }: {
   labels: string[]
   rows: ReactNode[][]
   caption: string
+  numeric?: number[] | 'afterLabel'
 }) {
+  const align = (index: number) =>
+    (numeric === 'afterLabel' ? index > 0 : numeric.includes(index)) ? 'qp-number' : undefined
   return (
     <div className="table-scroll qp-grid" role="region" aria-label={caption} tabIndex={0}>
       <table>
         <thead>
           <tr>
             {labels.map((v, i) => (
-              <th key={i} scope="col">
+              <th key={i} scope="col" className={align(i)}>
                 {v}
               </th>
             ))}
@@ -44,7 +48,9 @@ export function Matrix({
           {rows.map((row, i) => (
             <tr key={i}>
               {row.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td key={j} className={align(j)}>
+                  {v}
+                </td>
               ))}
             </tr>
           ))}
@@ -60,12 +66,14 @@ export function Chart({
   children,
   labels,
   rows,
+  numeric = 'afterLabel',
 }: {
   title: string
   axis: string
   children: ReactNode
   labels: string[]
   rows: ReactNode[][]
+  numeric?: number[] | 'afterLabel'
 }) {
   const { t } = useDail()
   const [data, setData] = useState(false)
@@ -83,7 +91,7 @@ export function Chart({
         </button>
       </figcaption>
       <div className="caption">{axis}</div>
-      {data ? <Matrix caption={title} labels={labels} rows={rows} /> : children}
+      {data ? <Matrix caption={title} labels={labels} rows={rows} numeric={numeric} /> : children}
     </figure>
   )
 }
@@ -280,8 +288,14 @@ export function Distribution({
     'По горизонтали — интервалы, по вертикали — число записей. Верхняя граница включена только в последний интервал.',
     'Value ranges along the horizontal axis, record counts vertically. Only the last interval includes its upper bound.',
   )
+  // Reserve half a marker at each extreme, using the same scale for all marks.
   const pos = (value: number) =>
-    max === min ? 50 : Math.min(100, Math.max(0, 100 * ((value - min) / (max - min))))
+    max === min ? 0.5 : Math.min(1, Math.max(0, (value - min) / (max - min)))
+  const left = (value: number) => `calc(6px + (100% - 12px) * ${pos(value)})`
+  const span = (start: number, end: number) => ({
+    left: left(start),
+    width: `calc((100% - 12px) * ${pos(end) - pos(start)})`,
+  })
   const whiskerLow = stats.whiskerMin ?? min,
     whiskerHigh = stats.whiskerMax ?? max
   const points: [[string, number], ...[string, number][]] = [
@@ -342,20 +356,17 @@ export function Distribution({
           role="img"
           aria-label={points.map(([name, v]) => name + ' ' + n(v)).join(' · ')}
         >
-          <span
-            className="qp-whiskers"
-            style={{ left: pos(whiskerLow) + '%', width: pos(whiskerHigh) - pos(whiskerLow) + '%' }}
-          />
+          <span className="qp-whiskers" style={span(whiskerLow, whiskerHigh)} />
           <span
             className="qp-quartiles"
             title={'Q1 ' + n(q1) + ' · Q3 ' + n(q3)}
-            style={{ left: pos(q1) + '%', width: pos(q3) - pos(q1) + '%' }}
+            style={span(q1, q3)}
           />
           {points.map(([name, v], i) => (
-            <i key={i} data-point={i} title={name + ' · ' + String(v)} style={{ left: pos(v) + '%' }} />
+            <i key={i} data-point={i} title={name + ' · ' + n(v)} style={{ left: left(v) }} />
           ))}
           {stats.outlierExamples?.map((v, i) => (
-            <b key={i} title={String(v)} style={{ left: pos(v) + '%' }} />
+            <b key={i} title={n(v)} style={{ left: left(v) }} />
           ))}
         </div>
         <div className="qp-row caption">
@@ -379,8 +390,7 @@ export function Distribution({
         )}
         {outliers > 0 && (
           <small className="caption">
-            {t('Отмечены примеры, всего за границами', 'Example points shown. Total outside bounds')} ·{' '}
-            {n(outliers)}
+            {t('Точки показывают примеры выбросов.', 'Dots show examples of outliers.')}
           </small>
         )}
       </Chart>

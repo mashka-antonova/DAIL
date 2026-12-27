@@ -4,6 +4,7 @@ import { stageName } from './core/words.ts'
 import type { T } from './core/demo.ts'
 import { Icon, now, useDail, useStudy } from './ui.tsx'
 import { navigate } from './projects/library.ts'
+import { live } from './projects/api.ts'
 
 export const statusLabel = (key: ReturnType<typeof status>, t: T) =>
   ({
@@ -121,7 +122,7 @@ export function Navigation() {
         <Plan />
       ) : (
         <div className="pins">
-          <div className="minor">{t('Закреплено', 'Pinned')}</div>
+          <div className="minor">{live ? t('Учебный пример', 'Demo') : t('Закреплено', 'Pinned')}</div>
           <button
             onClick={() => send({ type: 'open', time: now() })}
             aria-current={pageShown === 'study' ? 'page' : undefined}

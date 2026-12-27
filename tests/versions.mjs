@@ -119,6 +119,7 @@ export async function versions(page, shot, sample) {
   }
   await click(/^История версий/)
   await btn('Вернуться к V1').waitFor()
+  await btn('Сравнить версии').waitFor()
   await shot('versions')
   await click('Вернуться к V1')
   await page
