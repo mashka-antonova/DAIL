@@ -14,26 +14,39 @@ function ctxFor(c: HTMLCanvasElement) {
   return { g, w, h }
 }
 
-function drawThumbnail(canvas: HTMLCanvasElement) {
+const patterns = {
+  petals: ['--lilac', '--thumb-ink'],
+  wave: ['--pop', '--wave-ink'],
+  rings: ['--mint', '--ring-ink'],
+} as const
+type Pattern = keyof typeof patterns
+function drawThumbnail(canvas: HTMLCanvasElement, pattern: Pattern) {
   const ctx = ctxFor(canvas)
   if (!ctx) return
   const { g, w, h } = ctx
   const style = getComputedStyle(canvas)
-  g.fillStyle = style.getPropertyValue('--lilac').trim()
+  const [paper, ink] = patterns[pattern]
+  g.fillStyle = style.getPropertyValue(paper).trim()
   g.fillRect(0, 0, w, h)
-  g.strokeStyle = style.getPropertyValue('--thumb-ink').trim()
+  g.strokeStyle = style.getPropertyValue(ink).trim()
   g.lineWidth = 0.85
   for (let m = 0; m < 14; m++) {
     g.beginPath()
-    g.ellipse(
-      w * 0.5,
-      h * 0.5,
-      h * (0.18 + 0.019 * m),
-      h * (0.69 - 0.018 * m),
-      0.2 + m * 0.135,
-      0,
-      Math.PI * 2,
-    )
+    if (pattern === 'wave') {
+      g.moveTo(-2, 33 - 2.6 * m)
+      g.bezierCurveTo(22, 51 - 2 * m, 26, -22 + 2.7 * m, 55, 3 + m * 2.7)
+    } else if (pattern === 'rings') {
+      g.arc(w * 0.28, h * 0.7, 2 + m * 2.4, 0, Math.PI * 2)
+    } else
+      g.ellipse(
+        w * 0.5,
+        h * 0.5,
+        h * (0.18 + 0.019 * m),
+        h * (0.69 - 0.018 * m),
+        0.2 + m * 0.135,
+        0,
+        Math.PI * 2,
+      )
     g.stroke()
   }
 }
@@ -248,14 +261,23 @@ function drawMountains(sky: HTMLCanvasElement, dark: boolean) {
   g.globalCompositeOperation = 'source-over'
 }
 
-export function Artwork({ kind, dark }: { kind: 'mountains' | 'thumb'; dark: boolean }) {
+export function Artwork({
+  kind,
+  dark,
+  pattern = 'petals',
+}: {
+  kind: 'mountains' | 'thumb'
+  dark: boolean
+  pattern?: Pattern
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const canvas = ref.current!
-    const paint = () => (kind === 'thumb' ? drawThumbnail(canvas) : drawMountains(canvas, dark))
+    const paint = () =>
+      kind === 'thumb' ? drawThumbnail(canvas, pattern) : drawMountains(canvas, dark)
     const observer = new ResizeObserver(paint)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [dark, kind])
+  }, [dark, kind, pattern])
   return <canvas className={kind} aria-hidden="true" ref={ref} />
 }

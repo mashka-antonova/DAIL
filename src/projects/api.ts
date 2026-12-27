@@ -1,0 +1,181 @@
+import type { Language, T } from '../core/demo.ts'
+import { locale } from '../core/demo.ts'
+
+export const live = location.protocol !== 'file:' && !import.meta.env.DEV
+export const pageSize = 50
+export const apiRoot = '/api/v1'
+export const recordPath = (project: string, table: string) => `/projects/${project}/datasets/${table}`
+export type ProjectFields = { name: string; description: string }
+export type Summary = ProjectFields & {
+  id: string
+  createdAt: string
+  updatedAt: string
+  tableCount: number
+}
+export type Settings = { encoding: 'utf-8' | 'windows-1251'; delimiter: string }
+export type Metadata = Settings & {
+  id: string
+  name: string
+  columns: string[]
+  rows: number
+  version: 'V1'
+  bytes: number
+  sha256: string
+  singleColumn: boolean
+  quote: string
+}
+export type Preview = Metadata & { sample: string[][] }
+export type Dataset = Metadata & { createdAt: string }
+export type Overview = Omit<Summary, 'tableCount'> & { datasets: Dataset[] }
+export type EventItem = {
+  id: number
+  time: string
+  kind: 'import' | 'create'
+  datasetId: string | null
+  durationMs: number
+}
+export type DataPage = {
+  datasetId: string
+  rows: string[][]
+  total: number
+  offset: number
+  columns: string[]
+}
+export type Saved = { projectId: string; datasetId: string }
+export type Issue = {
+  code: string
+  row?: number
+  column?: number
+  limit?: number
+  expected?: number
+  actual?: number
+}
+export function problem(error: unknown): Issue {
+  return typeof error === 'object' && error && 'code' in error && typeof error.code === 'string'
+    ? (error as Issue)
+    : { code: 'offline' }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(apiRoot + path, {
+    ...init,
+    headers: { 'X-DAIL-Client': '1', ...init?.headers },
+    cache: 'no-store',
+  })
+  if (!response.ok) throw await response.json().catch(() => ({ code: 'storage' }))
+  return response.json()
+}
+export const get = <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal })
+export const post = <T>(path: string, body: object) =>
+  request<T>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+export const importsPath = (scope?: string) => (scope ? '/projects/' + scope : '') + '/imports'
+export function prepare(
+  file: File,
+  scope: string | undefined,
+  settings: Settings,
+  signal: AbortSignal,
+) {
+  return request<Preview>(importsPath(scope) + '?' + new URLSearchParams(settings), {
+    method: 'POST',
+    body: file,
+    signal,
+    headers: {
+      'X-DAIL-Filename': encodeURIComponent(file.name),
+      'Content-Type': 'application/octet-stream',
+    },
+  })
+}
+export const discard = (token: string) =>
+  request('/imports/' + token, { method: 'DELETE', keepalive: true }).catch(() => undefined)
+export const number = (n: number, lang: Language) => n.toLocaleString(locale(lang))
+export const when = (value: string, lang: Language) =>
+  new Intl.DateTimeFormat(locale(lang), {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value))
+export function bytes(size: number, lang: Language) {
+  const index = size < 1024 ? 0 : size < 1048576 ? 1 : 2
+  const unit = (lang === 'ru' ? ['Б', 'КиБ', 'МиБ'] : ['B', 'KiB', 'MiB'])[index]
+  return (size / 1024 ** index).toLocaleString(locale(lang), { maximumFractionDigits: 2 }) + ' ' + unit
+}
+export const separator = (symbol: string, t: T) =>
+  symbol === ','
+    ? t('Запятая', 'Comma')
+    : symbol === ';'
+      ? t('Точка с запятой', 'Semicolon')
+      : t('Табуляция', 'Tab')
+export function describe(error: Issue, t: T) {
+  const answers: Record<string, string> = {
+    offline: t(
+      'Нет связи с DAIL. Открой DAIL.cmd и повтори попытку.',
+      'DAIL is offline. Open DAIL.cmd and retry.',
+    ),
+    project_missing: t(
+      'Проект не найден. Открой список проектов.',
+      'Project not found. Open the project list.',
+    ),
+    table_missing: t(
+      'В этом проекте такой таблицы нет. Вернись к обзору.',
+      'Table not found in this project. Return to the overview.',
+    ),
+    expired: t(
+      'Время предварительного просмотра истекло. Прочитай файл ещё раз.',
+      'Preview expired. Read the file again.',
+    ),
+    size_limit: t(
+      `Файл больше допустимого размера (${(error.limit ?? 0) / 1048576} МиБ). Раздели его на несколько CSV.`,
+      `File exceeds ${(error.limit ?? 0) / 1048576} MiB. Split it into smaller CSV files.`,
+    ),
+    row_limit: t(
+      `Слишком много записей. Максимум — ${error.limit}.`,
+      `Too many records. Limit — ${error.limit}.`,
+    ),
+    column_limit: t(
+      `Слишком много полей. Допустимо до ${error.limit}. Проверь разделитель.`,
+      `Column limit is ${error.limit}. Check the delimiter.`,
+    ),
+    filename: t('Выбери один файл с расширением .csv.', 'Choose one file with a .csv extension.'),
+    encoding: t(
+      'Не удалось прочитать символы. Попробуй другую кодировку.',
+      'Cannot read the characters. Try another encoding.',
+    ),
+    binary: t(
+      'Похоже, это не текстовый CSV. Сохрани файл как CSV в UTF-8.',
+      'This looks like a binary file. Save it as UTF-8 CSV.',
+    ),
+    format: t('Проверь кодировку и разделитель.', 'Check the encoding and delimiter.'),
+    width: t(
+      `Запись № ${error.row}. Найдено полей — ${error.actual}, в заголовке — ${error.expected}. Проверь разделитель и кавычки.`,
+      `Record ${error.row}. Fields found — ${error.actual}, expected — ${error.expected}. Check the delimiter and quotes.`,
+    ),
+    quotes: t(
+      `Проверь кавычки и разделитель ${error.row ? 'в записи № ' + error.row : 'в заголовке'}.`,
+      `Check quotes and delimiter in ${error.row ? 'record ' + error.row : 'the header'}.`,
+    ),
+    empty: t('Файл пуст или отсутствует строка заголовков.', 'File is empty or missing a header row.'),
+    empty_header: t(
+      `Столбец № ${error.column} без названия. Заполни заголовок.`,
+      `Column ${error.column} needs a name.`,
+    ),
+    duplicate_header: t(
+      `Название столбца № ${error.column} повторяется. Задай разные названия.`,
+      `Duplicate name in column ${error.column}. Use unique names.`,
+    ),
+    one_column: t('Подтверди, что в файле один столбец.', 'Confirm that the file has one column.'),
+    project_name: t('Введи название проекта.', 'Enter a project name.'),
+    invalid: t('Проверь заполнение полей.', 'Check the form fields.'),
+    origin: t('Открой DAIL через DAIL.cmd на этом компьютере.', 'Open DAIL.cmd on this computer.'),
+    storage: t(
+      'Не удалось прочитать или сохранить данные. Проверь свободное место и доступ к папке DAIL в профиле Windows.',
+      'Could not read or save data. Check free disk space and access to DAIL in your Windows profile.',
+    ),
+  }
+  return answers[error.code] ?? answers.storage!
+}

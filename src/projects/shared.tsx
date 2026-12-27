@@ -1,0 +1,134 @@
+import { useState } from 'react'
+import { Icon, useDail } from '../ui.tsx'
+import { describe, number, type Issue, type ProjectFields } from './api.ts'
+
+export function Notice({ error, retry }: { error: Issue; retry?: () => void }) {
+  const { t } = useDail()
+  return (
+    <div className="notice" role="alert">
+      {describe(error, t)}
+      {retry && (
+        <button className="link" type="button" onClick={retry}>
+          {t('Повторить', 'Retry')}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function Loading() {
+  const { t } = useDail()
+  return (
+    <p className="caption" role="status">
+      {t('Открываю…', 'Opening…')}
+    </p>
+  )
+}
+
+export function ProjectForm({
+  value,
+  onChange,
+}: {
+  value: ProjectFields
+  onChange: (fields: ProjectFields) => void
+}) {
+  const { t } = useDail()
+  return (
+    <div className="project-fields">
+      <label>
+        {t('Название проекта', 'Project name')}
+        <input
+          required
+          maxLength={120}
+          value={value.name}
+          placeholder={t('Например, продажи за год', 'For example, annual sales')}
+          onChange={(e) => onChange({ ...value, name: e.target.value })}
+        />
+      </label>
+      <label>
+        {t('Описание', 'Description')}
+        <textarea
+          rows={3}
+          maxLength={2000}
+          value={value.description}
+          placeholder={t(
+            'Что хочешь изучить? Необязательно.',
+            'What do you want to explore? Optional.',
+          )}
+          onChange={(e) => onChange({ ...value, description: e.target.value })}
+        />
+      </label>
+    </div>
+  )
+}
+
+export function Grid({
+  columns,
+  rows,
+  offset = 0,
+  label,
+}: {
+  columns: string[]
+  rows: string[][]
+  offset?: number
+  label: string
+}) {
+  const { state, t } = useDail()
+  const [visible, toggle] = useState(false)
+  return (
+    <section className="raw-grid">
+      <div className="grid-heading">
+        <h3>{label}</h3>
+        <label className="space-toggle">
+          <input type="checkbox" checked={visible} onChange={(e) => toggle(e.target.checked)} />
+          {t('Показать пробелы', 'Show spaces')}
+        </label>
+      </div>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">№</th>
+              {columns.map((column, i) => (
+                <th key={i} scope="col">
+                  <div>{column}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={offset + i}>
+                <th scope="row">{number(offset + i + 1, state.lang)}</th>
+                {row.map((cell, j) => (
+                  <td key={j} className={cell === '' ? 'empty' : ''}>
+                    <div>{cell === '' ? '∅' : visible ? cell.replaceAll(' ', '␣') : cell}</div>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && (
+          <p className="no-records">{t('Есть заголовки, записей нет.', 'Headers only. No records.')}</p>
+        )}
+      </div>
+      <p className="caption">
+        {t(
+          '∅ — пустое поле. Номера записей начинаются после заголовка.',
+          '∅ means an empty field. Records are numbered after the header.',
+        )}{' '}
+        {visible && t('␣ — один пробел.', '␣ marks one space.')}
+      </p>
+    </section>
+  )
+}
+
+export function Back({ onClick, children }: { onClick: () => void; children: string }) {
+  return (
+    <button type="button" className="link back" onClick={onClick}>
+      <Icon>←</Icon>
+      {children}
+    </button>
+  )
+}

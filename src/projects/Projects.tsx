@@ -1,0 +1,445 @@
+import { useState, type FormEvent } from 'react'
+import { Artwork } from '../Artwork.tsx'
+import { Icon, useDail } from '../ui.tsx'
+import {
+  apiRoot,
+  bytes,
+  get,
+  number,
+  pageSize,
+  post,
+  problem,
+  recordPath,
+  separator,
+  when,
+  type Dataset,
+  type DataPage,
+  type EventItem,
+  type Issue,
+  type Overview,
+  type Summary,
+} from './api.ts'
+import { navigate, useResource } from './library.ts'
+import { Back, Grid, Loading, Notice, ProjectForm } from './shared.tsx'
+import { ImportCsv } from './ImportCsv.tsx'
+
+export function NewProjectLink() {
+  const { t } = useDail()
+  return (
+    <button className="outline new-project" onClick={() => navigate('new')}>
+      <Icon>＋</Icon>
+      {t('Новый проект', 'New project')}
+    </button>
+  )
+}
+
+function ProjectItem({ entry, index }: { entry: Summary; index: number }) {
+  const { state, t } = useDail()
+  return (
+    <button className="entry" onClick={() => navigate('project/' + entry.id)}>
+      <Artwork kind="thumb" dark={state.dark} pattern={index % 2 ? 'rings' : 'wave'} />
+      <span>
+        <span className="bold">{entry.name}</span>
+        <span className="sub">
+          {t('Таблиц', 'Tables')} · {entry.tableCount}
+          {entry.description ? ' · ' + entry.description : ''}
+        </span>
+      </span>
+      <time dateTime={entry.updatedAt}>{when(entry.updatedAt, state.lang)}</time>
+      <Icon>↗</Icon>
+    </button>
+  )
+}
+
+export function Recent({ all = false }: { all?: boolean }) {
+  const { library, t } = useDail()
+  const { value, error, refresh } = library.items
+  if (error) return <Notice error={error} retry={refresh} />
+  if (!value) return <Loading />
+  if (all && value.length === 0)
+    return (
+      <div className="empty-project">
+        <h3>{t('Здесь будут твои проекты', 'Your projects will appear here')}</h3>
+        <p>
+          {t(
+            'Можно создать пустой проект или начать с CSV и дать проекту имя перед сохранением.',
+            'Create an empty project or start with a CSV and name the project before saving.',
+          )}
+        </p>
+        <button className="outline" type="button" onClick={() => navigate('import')}>
+          <Icon>＋</Icon>
+          {t('Добавить данные', 'Add data')}
+        </button>
+      </div>
+    )
+  return (
+    <>
+      {value.slice(0, all ? undefined : 3).map((entry, index) => (
+        <ProjectItem entry={entry} index={index} key={entry.id} />
+      ))}
+    </>
+  )
+}
+
+function CreateProject() {
+  const { t, library } = useDail()
+  const [fields, setFields] = useState({ name: '', description: '' })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<Issue>()
+  async function create(e: FormEvent) {
+    e.preventDefault()
+    if (saving || !fields.name.trim()) return
+    setSaving(true)
+    setError(undefined)
+    try {
+      const project = await post<{ projectId: string }>('/projects', fields)
+      library.items.refresh()
+      navigate('project/' + project.projectId)
+    } catch (err) {
+      setError(problem(err))
+      setSaving(false)
+    }
+  }
+  return (
+    <>
+      <Back onClick={() => navigate('projects')}>{t('Проекты', 'Projects')}</Back>
+      <h1>{t('Новый проект', 'New project')}</h1>
+      <form className="paper create-project" onSubmit={create}>
+        <p>
+          {t(
+            'Задай название и сохрани проект. CSV можно добавить сразу после этого или при следующем открытии.',
+            'Name and save your project. You can add CSV files right away or the next time you open it.',
+          )}
+        </p>
+        <ProjectForm value={fields} onChange={setFields} />
+        {error && <Notice error={error} />}
+        <div className="actions">
+          <button className="primary" disabled={saving || !fields.name.trim()}>
+            {saving ? t('Сохраняю…', 'Saving…') : t('Создать проект', 'Create project')} <Icon>→</Icon>
+          </button>
+          <button type="button" onClick={() => navigate('projects')}>
+            {t('Отмена', 'Cancel')}
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function SummaryView({ project }: { project: Overview }) {
+  const { state, t } = useDail()
+  const { lang } = state
+  return (
+    <>
+      <Back onClick={() => navigate('projects')}>{t('Все проекты', 'All projects')}</Back>
+      <div className="project-head">
+        <div>
+          <p className="minor">{t('Обзор проекта', 'Project overview')}</p>
+          <h1>{project.name}</h1>
+        </div>
+        <button className="primary" onClick={() => navigate('import/' + project.id)}>
+          <Icon>＋</Icon>
+          {t('Добавить данные', 'Add data')}
+        </button>
+      </div>
+      {project.description && <p className="project-description">{project.description}</p>}
+      <section className="paper dataset-list">
+        <h2>
+          {t('Таблицы', 'Tables')} <span>· {project.datasets.length}</span>
+        </h2>
+        {!project.datasets.length && (
+          <p className="caption">
+            {t(
+              'Файлов пока нет. Нажми «Добавить данные», чтобы выбрать CSV.',
+              'No tables yet. Choose Add data to select a CSV.',
+            )}
+          </p>
+        )}
+        {project.datasets.map((d) => (
+          <button
+            key={d.id}
+            className="dataset-entry"
+            onClick={() => navigate('project/' + project.id + '/' + d.id)}
+          >
+            <span className="file-mark">
+              <Icon>▦</Icon>
+            </span>
+            <span>
+              <b>{d.name}</b>
+              <span className="sub">
+                {d.version} · {number(d.rows, lang)} × {d.columns.length} · {bytes(d.bytes, lang)}
+              </span>
+            </span>
+            <span className="caption">{when(d.createdAt, lang)}</span>
+            <Icon>↗</Icon>
+          </button>
+        ))}
+      </section>
+      <History project={project} />
+    </>
+  )
+}
+
+function History({ project }: { project: Overview }) {
+  const { state, t } = useDail()
+  const { lang } = state
+  const [filter, setFilter] = useState('')
+  const [offset, setOffset] = useState(0)
+  const limit = 10
+  const byId = new Map(project.datasets.map((d) => [d.id, d]))
+  const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+  if (filter) query.set('dataset_id', filter)
+  const key = '/projects/' + project.id + '/events?' + query
+  const { value, error, refresh } = useResource<{ items: EventItem[]; total: number }>(key, (signal) =>
+    get(key, signal),
+  )
+  return (
+    <section className="history-list">
+      <div className="grid-heading">
+        <h2>{t('История загрузок', 'Upload history')}</h2>
+        {project.datasets.length > 1 && (
+          <select
+            aria-label={t('История по таблице', 'History by table')}
+            value={filter}
+            onChange={(e) => {
+              setFilter(e.target.value)
+              setOffset(0)
+            }}
+          >
+            <option value="">{t('Все таблицы', 'All tables')}</option>
+            {project.datasets.map((d, i) => (
+              <option value={d.id} key={d.id}>
+                {i + 1}. {d.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {error ? (
+        <Notice error={error} retry={refresh} />
+      ) : !value ? (
+        <Loading />
+      ) : (
+        <>
+          <ol>
+            {value.items.map((e) => {
+              const dataset = e.datasetId && byId.get(e.datasetId)
+              return (
+                <li key={e.id} data-kind={e.kind}>
+                  <span className="pin" />
+                  <span>
+                    {dataset ? (
+                      <>
+                        <b>{dataset.name}</b> · {dataset.version}
+                        <small>
+                          {dataset.encoding.toUpperCase()} · {separator(dataset.delimiter, t)} ·{' '}
+                          {number(dataset.rows, lang)} × {dataset.columns.length}
+                        </small>
+                      </>
+                    ) : (
+                      t('Проект создан', 'Project created')
+                    )}
+                  </span>
+                  <time dateTime={e.time}>{when(e.time, lang)}</time>
+                </li>
+              )
+            })}
+          </ol>
+          {value.total > limit && (
+            <div className="pager">
+              <button
+                className="outline"
+                type="button"
+                disabled={!offset}
+                onClick={() => setOffset(offset - limit)}
+              >
+                {t('Новее', 'Newer')}
+              </button>
+              <span>
+                {offset + 1}–{offset + value.items.length} {t('из', 'of')} {number(value.total, lang)}
+              </span>
+              <button
+                className="outline"
+                type="button"
+                disabled={offset + limit >= value.total}
+                onClick={() => setOffset(offset + limit)}
+              >
+                {t('Старее', 'Older')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function TableView({ project, data }: { project: Overview; data: Dataset }) {
+  const { state, t } = useDail()
+  const { lang } = state
+  const [page, setPage] = useState(1)
+  const [input, setInput] = useState('1')
+  const count = Math.max(1, Math.ceil(data.rows / pageSize))
+  const path = recordPath(project.id, data.id)
+  const key = path + '/versions/1/rows?offset=' + (page - 1) * pageSize + '&limit=' + pageSize
+  const { value, error, refresh } = useResource<DataPage>(key, (signal) => get(key, signal))
+  const go = (n: number) => {
+    const target = Math.min(count, Math.max(1, Math.trunc(n) || 1))
+    setPage(target)
+    setInput(String(target))
+  }
+  return (
+    <>
+      <Back onClick={() => navigate('project/' + project.id)}>
+        {t('Обзор проекта', 'Project overview') + ' · ' + project.name}
+      </Back>
+      <div className="project-head">
+        <div>
+          <p className="minor">
+            {t('Исходные данные', 'Original data')} · {data.version}
+          </p>
+          <h1>{data.name}</h1>
+        </div>
+        <a className="download" href={apiRoot + path + '/original'} download={data.name}>
+          {t('Скачать оригинал', 'Download original')} <Icon>↓</Icon>
+        </a>
+      </div>
+      <div className="file-stats">
+        <b>
+          {t('Записей', 'Records')} · {number(data.rows, lang)}
+        </b>
+        <b>
+          {t('Полей', 'Fields')} · {data.columns.length}
+        </b>
+        <span>
+          {data.encoding.toUpperCase()} · {separator(data.delimiter, t)} · {bytes(data.bytes, lang)}
+        </span>
+      </div>
+      {project.datasets.length > 1 && (
+        <label className="table-select">
+          {t('Таблица', 'Table')}
+          <select
+            value={data.id}
+            onChange={(e) => navigate('project/' + project.id + '/' + e.target.value)}
+          >
+            {project.datasets.map((item, i) => (
+              <option key={item.id} value={item.id}>
+                {i + 1}. {item.name} · {number(item.rows, lang)} × {item.columns.length}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="paper data-view">
+        {error ? (
+          <Notice error={error} retry={refresh} />
+        ) : value ? (
+          <Grid
+            key={value.offset}
+            columns={value.columns}
+            rows={value.rows}
+            offset={value.offset}
+            label={
+              value.total
+                ? `${number(value.offset + 1, lang)}–${number(value.offset + value.rows.length, lang)} ${t('из', 'of')} ${number(value.total, lang)}`
+                : t('Нет записей', 'No records')
+            }
+          />
+        ) : (
+          <Loading />
+        )}
+        {count > 1 && (
+          <form
+            className="pager"
+            onSubmit={(e) => {
+              e.preventDefault()
+              go(Number(input))
+            }}
+          >
+            <button
+              type="button"
+              aria-label={t('Предыдущая страница', 'Previous page')}
+              className="outline"
+              disabled={page <= 1}
+              onClick={() => go(page - 1)}
+            >
+              <Icon>←</Icon>
+            </button>
+            <div>
+              <label>
+                {t('Страница', 'Page')}{' '}
+                <input
+                  type="number"
+                  min={1}
+                  max={count}
+                  required
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                />
+              </label>
+              <span>
+                {t('из', 'of')} {number(count, lang)}
+              </span>
+            </div>
+            <button type="submit" className="link">
+              {t('Перейти', 'Go')}
+            </button>
+            <button
+              type="button"
+              aria-label={t('Следующая страница', 'Next page')}
+              className="outline"
+              disabled={page >= count}
+              onClick={() => go(page + 1)}
+            >
+              <Icon>→</Icon>
+            </button>
+          </form>
+        )}
+      </div>
+    </>
+  )
+}
+
+function Project({ id, table }: { id: string; table?: string }) {
+  const { t } = useDail()
+  const key = '/projects/' + id
+  const { value, error, refresh } = useResource<Overview>(key, (signal) => get(key, signal))
+  if (error)
+    return (
+      <>
+        <Back onClick={() => navigate('projects')}>{t('Проекты', 'Projects')}</Back>
+        <Notice error={error} retry={refresh} />
+      </>
+    )
+  if (!value) return <Loading />
+  const data = value.datasets.find((d) => d.id === table)
+  if (data) return <TableView key={data.id} project={value} data={data} />
+  return <SummaryView project={value} />
+}
+
+export function ProjectArea() {
+  const { library, send, t } = useDail()
+  const { screen, id, table } = library
+  return (
+    <section className="library" key={library.path}>
+      {screen === 'new' ? (
+        <CreateProject />
+      ) : screen === 'import' ? (
+        <ImportCsv scope={id} />
+      ) : screen === 'project' && id ? (
+        <Project id={id} table={table} />
+      ) : (
+        <>
+          <Back onClick={() => send({ type: 'page', page: 'home' })}>{t('На главную', 'Home')}</Back>
+          <div className="project-head">
+            <h1>{t('Проекты', 'Projects')}</h1>
+            <NewProjectLink />
+          </div>
+          <div className="project-items">
+            <Recent all />
+          </div>
+        </>
+      )}
+    </section>
+  )
+}

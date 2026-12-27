@@ -1,0 +1,553 @@
+/* Project workspaces share the palette, typography and spacing of the approved start screen. */
+#dail-solstice {
+  .listtitle .new-project {
+    margin-left: auto;
+    padding: 6px 11px;
+    color: var(--violet);
+    font-weight: 600;
+  }
+  .shell .entry > span:not(.glyph) {
+    min-width: 0;
+  }
+  .entry .bold {
+    overflow-wrap: anywhere;
+  }
+  .entry .sub {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-width: 52cqw;
+  }
+  .entry time {
+    flex: none;
+  }
+  .library {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+    min-width: 0;
+    width: 100%;
+    max-width: 1280px;
+    padding: 24px var(--p) 54px;
+    margin-inline: auto;
+    overflow-wrap: anywhere;
+  }
+  .library > * {
+    min-width: 0;
+  }
+  .library h1 {
+    font: 400 clamp(30px, 3.8cqw, 44px)/1.12 var(--roman);
+    letter-spacing: -0.04em;
+  }
+  .library h2 {
+    font: 400 25px/1.2 var(--roman);
+    letter-spacing: -0.024em;
+  }
+  .library h2 span,
+  .library .minor {
+    color: var(--violet);
+  }
+  .library .back {
+    align-self: flex-start;
+    color: var(--mut);
+    overflow-wrap: anywhere;
+  }
+  .library .paper {
+    padding-bottom: 22px;
+  }
+  .library :is(button, input, select, textarea):disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .library :is(input, textarea, select, a):focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 3px;
+  }
+  .library :is(label, .caption, .sub) {
+    font-size: 13px;
+  }
+  .library label {
+    display: grid;
+    align-content: start;
+    gap: 7px;
+    min-width: 0;
+    font-weight: 600;
+  }
+  .library label.check {
+    display: flex;
+    margin-bottom: 0;
+    font-weight: 400;
+  }
+  .library input[type='checkbox'] {
+    accent-color: var(--violet);
+    height: 16px;
+    width: 16px;
+    flex-shrink: 0;
+    margin: 0;
+  }
+  .library :is(input:not([type='checkbox']), textarea, select) {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    font: 400 14px/1.45 var(--font);
+    padding: 10px 12px;
+    border: 1px solid var(--hair);
+    border-radius: 9px;
+    color: var(--ink);
+    background: var(--cardx);
+    margin: 0;
+  }
+  .library textarea {
+    resize: vertical;
+    min-height: 84px;
+    max-height: 280px;
+  }
+  .library select {
+    cursor: pointer;
+    text-overflow: ellipsis;
+  }
+  .project-head,
+  .file-summary,
+  .file-stats,
+  .grid-heading,
+  .library .pager {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .project-head,
+  .grid-heading {
+    justify-content: space-between;
+  }
+  .project-head > div {
+    flex: 1;
+    min-width: min(100%, 240px);
+    display: grid;
+    gap: 7px;
+  }
+  .project-head .new-project {
+    color: var(--violet);
+    font-weight: 600;
+  }
+  .project-description {
+    white-space: pre-wrap;
+    line-height: 1.55;
+    max-width: 80ch;
+    font-size: 15px;
+  }
+  .empty-project {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+    padding: 24px;
+    border: 1px dashed var(--hair);
+    border-radius: 16px;
+  }
+  .empty-project h3 {
+    font: 400 23px var(--roman);
+  }
+  .empty-project p {
+    color: var(--mut);
+    margin-bottom: 5px;
+  }
+  .project-fields,
+  .import-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 17px;
+  }
+  .create-project {
+    max-width: 690px;
+  }
+  .create-project p {
+    max-width: 64ch;
+    line-height: 1.6;
+  }
+  .file-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 39px;
+    height: 39px;
+    border-radius: 10px;
+    color: var(--violet);
+    background: var(--haze);
+  }
+  .file-mark .glyph {
+    font-size: 21px;
+  }
+  .dataset-list {
+    gap: 0;
+  }
+  .library .dataset-list {
+    padding-block: 22px 10px;
+  }
+  .dataset-list h2 {
+    margin-bottom: 14px;
+  }
+  .dataset-list > .caption {
+    padding-bottom: 14px;
+  }
+  .library button.dataset-entry {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 2px;
+    width: 100%;
+    border-radius: 0;
+    border-top: 1px solid var(--hair);
+    font-size: 15px;
+  }
+  .dataset-entry b {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .dataset-entry .sub {
+    margin-top: 5px;
+    font-weight: 400;
+  }
+  .dataset-entry > .glyph {
+    color: var(--violet);
+  }
+  .history-list {
+    padding: 8px 0;
+  }
+  .library .history-list select {
+    width: auto;
+    max-width: min(100%, 310px);
+    font-size: 13px;
+    padding: 7px 10px;
+  }
+  .history-list ol {
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .history-list li {
+    border-top: 1px solid var(--hair);
+    padding: 13px 2px;
+    display: grid;
+    grid-template-columns: 16px 1fr auto;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .history-list li[data-kind='create'] .pin {
+    background: var(--pop);
+  }
+  .history-list small,
+  .history-list time {
+    font-size: 12px;
+    color: var(--mut);
+  }
+  .history-list small {
+    display: block;
+    margin-top: 3px;
+  }
+  .history-list b {
+    font-weight: 600;
+  }
+  .library .download {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 38px;
+    padding: 8px 13px;
+    color: var(--violet);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid var(--hair);
+    border-radius: 10px;
+  }
+  .library .download:hover {
+    background: var(--soft);
+  }
+  .file-stats {
+    font-size: 13px;
+    gap: 7px 22px;
+  }
+  .file-stats b {
+    font-weight: 600;
+  }
+  .file-stats span {
+    color: var(--mut);
+  }
+  .library .table-select {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    max-width: 500px;
+    gap: 11px;
+  }
+  .library .data-view {
+    padding: 18px 20px;
+    gap: 15px;
+  }
+  .library .raw-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .library .raw-grid .table-scroll {
+    max-height: 54dvh;
+    overscroll-behavior: contain;
+  }
+  .library .preview .table-scroll {
+    max-height: 34dvh;
+  }
+  .library .raw-grid th,
+  .library .raw-grid td {
+    white-space: pre;
+    text-align: left;
+    vertical-align: middle;
+  }
+  .library .raw-grid :is(th, td) div {
+    max-width: min(450px, 58cqw);
+    max-height: 9em;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .library .raw-grid tbody th {
+    font-weight: 400;
+    text-align: right;
+    top: auto;
+    border-top: 1px solid var(--hair);
+    color: var(--mut);
+  }
+  .library .raw-grid th:first-child {
+    position: sticky;
+    left: 0;
+    border-right: 1px solid var(--hair);
+    font-variant-numeric: tabular-nums;
+  }
+  .library .raw-grid thead th {
+    z-index: 2;
+  }
+  .library .raw-grid thead th:first-child {
+    z-index: 3;
+  }
+  .library .raw-grid .empty {
+    color: var(--violet);
+  }
+  .library .raw-grid .caption {
+    font-size: 12px;
+  }
+  .no-records {
+    text-align: center;
+    padding: 15px;
+    color: var(--mut);
+  }
+  .library .space-toggle {
+    display: inline-flex;
+    align-items: center;
+    font-weight: 400;
+    cursor: pointer;
+  }
+  .library .pager {
+    justify-content: flex-end;
+    gap: 9px;
+    font-size: 13px;
+  }
+  .library .pager div {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .library .pager label {
+    display: inline-flex;
+    align-items: center;
+    font-weight: 400;
+  }
+  .library .pager input[type='number'] {
+    width: 80px;
+    text-align: right;
+    padding: 6px 4px;
+    line-height: 1;
+  }
+  .library .pager button {
+    min-height: 32px;
+    padding: 6px 8px;
+  }
+  .library button.drop-zone {
+    flex-direction: column;
+    gap: 9px;
+    min-height: 240px;
+    padding: 28px 14px;
+    border: 1px dashed color-mix(in srgb, var(--violet) 45%, var(--hair));
+    background: var(--cardx);
+    border-radius: 16px;
+    text-align: center;
+    box-shadow: var(--depth);
+    color: var(--mut);
+    font-weight: 400;
+    font-size: 14px;
+  }
+  .library button.drop-zone > * {
+    pointer-events: none;
+  }
+  .library button.drop-zone b {
+    font: 400 28px var(--roman);
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+  .drop-zone .file-mark {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 6px;
+    border-radius: 17px;
+  }
+  .drop-zone .file-mark .glyph {
+    font-size: 28px;
+  }
+  .drop-zone small {
+    font-size: 12px;
+  }
+  .library button.drop-zone:is(:hover, .drag) {
+    border-color: var(--violet);
+    background: var(--haze);
+  }
+  .privacy {
+    max-width: 80ch;
+  }
+  .file-summary > div {
+    min-width: 0;
+    flex: 1;
+  }
+  .format-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.65fr;
+    gap: 16px;
+    align-items: end;
+  }
+  .format-options .caption {
+    padding-bottom: 2px;
+  }
+  .reading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .reading progress {
+    width: 88px;
+    accent-color: var(--violet);
+  }
+  .library .notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .save-area label {
+    max-width: 690px;
+  }
+}
+
+@container (max-width:850px) {
+  #dail-solstice {
+    .library {
+      gap: 16px;
+      padding-top: 16px;
+    }
+    .format-options {
+      grid-template-columns: 1fr 1fr;
+    }
+    .format-options .caption {
+      grid-column: 1/-1;
+    }
+    .library button.dataset-entry {
+      gap: 10px;
+    }
+    .dataset-entry > .caption {
+      display: none;
+    }
+    .library button.dataset-entry {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+    .listtitle .new-project {
+      padding: 4px 7px;
+      font-size: 12px;
+    }
+  }
+}
+@container (max-width:570px) {
+  #dail-solstice {
+    .listtitle:has(.new-project) h2 {
+      width: 100%;
+    }
+    .listtitle button.new-project {
+      margin-left: 0;
+    }
+    .library .paper {
+      padding: 15px 13px;
+    }
+    .library .project-head {
+      align-items: start;
+      gap: 14px;
+    }
+    .history-list li {
+      grid-template-columns: 14px 1fr;
+      gap: 3px 8px;
+    }
+    .history-list time {
+      grid-column: 2;
+    }
+    .library .pager {
+      gap: 6px;
+      justify-content: center;
+    }
+    .library .pager label {
+      font-size: 12px;
+    }
+    .library .pager input[type='number'] {
+      width: 65px;
+    }
+    .library .pager button {
+      padding: 4px;
+    }
+    .library .raw-grid .table-scroll {
+      max-height: 55dvh;
+    }
+    .format-options {
+      gap: 12px;
+    }
+    .library .format-options select {
+      padding: 9px 5px;
+    }
+    .library .table-select {
+      grid-template-columns: 1fr;
+    }
+    .library .dataset-entry .sub {
+      font-size: 12px;
+    }
+    .library .dataset-entry b {
+      font-size: 14px;
+    }
+    .library .grid-heading h3 {
+      font-size: 15px;
+    }
+    .library button.drop-zone {
+      min-height: 210px;
+    }
+  }
+}
+@container (max-width:385px) {
+  #dail-solstice .format-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #dail-solstice .library .pager {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    justify-items: center;
+    gap: 9px 16px;
+  }
+  #dail-solstice .library .pager div {
+    grid-row: 1;
+    grid-column: 1/-1;
+  }
+  #dail-solstice .library .pager button {
+    width: 100%;
+  }
+}

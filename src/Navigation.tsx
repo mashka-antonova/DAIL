@@ -47,13 +47,14 @@ function Plan() {
 }
 
 export function Navigation() {
-  const { state, send, t } = useDail()
+  const { state, send, t, library } = useDail()
   const [open, setOpen] = useState(false)
-  const study = state.page === 'study' && state.mode === 'research'
+  const pageShown = library.screen ? (library.screen === 'import' ? 'sources' : 'projects') : state.page
+  const study = pageShown === 'study' && state.mode === 'research'
   const go = (page: Page, icon: string, label: string) => (
     <button
       onClick={() => send({ type: 'page', page })}
-      aria-current={state.page === page ? 'page' : undefined}
+      aria-current={pageShown === page ? 'page' : undefined}
     >
       <Icon>{icon}</Icon>
       {label}
@@ -105,7 +106,7 @@ export function Navigation() {
           <div className="minor">{t('Закреплено', 'Pinned')}</div>
           <button
             onClick={() => send({ type: 'open', time: now() })}
-            aria-current={state.page === 'study' ? 'page' : undefined}
+            aria-current={pageShown === 'study' ? 'page' : undefined}
           >
             <span className="pin" />
             {t('Купоны', 'Coupons')}

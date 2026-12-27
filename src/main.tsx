@@ -8,8 +8,12 @@ import { Navigation } from './Navigation.tsx'
 import { Home, OtherPage } from './Home.tsx'
 import { Study } from './Study.tsx'
 import { Dialog } from './Dialog.tsx'
+import { live } from './projects/api.ts'
+import { navigate, useLibrary } from './projects/library.ts'
+import { ProjectArea } from './projects/Projects.tsx'
 import './design.css'
 import './study.css'
+import './projects/projects.css'
 
 const root = document.getElementById('dail-solstice')!
 const reducer = reducerFor(csv)
@@ -24,8 +28,15 @@ const loaded = loadState()
 
 function App() {
   const [state, dispatch] = useReducer(reducer, loaded.state)
+  const library = useLibrary()
   const preserveUnreadable = useRef(loaded.error)
   function send(action: Action) {
+    if (live && action.type === 'page' && (action.page === 'projects' || action.page === 'sources')) {
+      navigate(action.page === 'projects' ? 'projects' : 'import')
+      return
+    }
+    if (['page', 'open', 'example', 'attach', 'start', 'reset', 'select'].includes(action.type))
+      navigate('')
     if (action.type === 'reset') preserveUnreadable.current = false
     dispatch(action)
   }
@@ -52,10 +63,10 @@ function App() {
   useLayoutEffect(() => {
     window.scrollTo(0, 0)
     main.current?.focus({ preventScroll: true })
-  }, [state.page, state.project?.selected, state.page === 'study' && state.mode])
+  }, [library.path, state.page, state.project?.selected, state.page === 'study' && state.mode])
 
   return (
-    <Context.Provider value={{ state, send, show }}>
+    <Context.Provider value={{ state, send, show, library }}>
       <div className="shell" data-dark={state.dark}>
         <Navigation />
         <main className="surface" ref={main} tabIndex={-1}>
@@ -68,7 +79,15 @@ function App() {
               )}
             </div>
           )}
-          {state.page === 'home' ? <Home /> : state.page === 'study' ? <Study /> : <OtherPage />}
+          {library.screen ? (
+            <ProjectArea />
+          ) : state.page === 'home' ? (
+            <Home />
+          ) : state.page === 'study' ? (
+            <Study />
+          ) : (
+            <OtherPage />
+          )}
         </main>
         {overlay && <Dialog overlay={overlay} />}
       </div>

@@ -4,6 +4,14 @@ dist/
 *.tsbuildinfo
 *.local
 *.log
+__pycache__/
+.venv/
+.pytest_cache/
+*.sqlite3*
+*.parquet
+# Local exports are private. Only the synthetic example belongs to the project.
+*.csv
+!src/data/coupons_demo.csv
 
 # Local settings and credentials
 .env

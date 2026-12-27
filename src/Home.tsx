@@ -2,6 +2,8 @@ import { Artwork } from './Artwork.tsx'
 import { source } from './core/demo.ts'
 import { stageName } from './core/words.ts'
 import { ErrorMessage, Icon, Modes, dateText, now, useDail } from './ui.tsx'
+import { live } from './projects/api.ts'
+import { Recent, NewProjectLink } from './projects/Projects.tsx'
 
 function ProjectEntry() {
   const { state, send, t } = useDail()
@@ -66,6 +68,12 @@ export function Home() {
           }}
         />
         <div className="controls">
+          {(live || !state.attached) && (
+            <button className="secondary" onClick={() => send({ type: 'page', page: 'sources' })}>
+              <Icon>＋</Icon>
+              {t('Добавить данные', 'Add data')}
+            </button>
+          )}
           {state.attached ? (
             <button
               className="loaded"
@@ -77,15 +85,9 @@ export function Home() {
               <Icon>×</Icon>
             </button>
           ) : (
-            <>
-              <button className="secondary" onClick={() => send({ type: 'page', page: 'sources' })}>
-                <Icon>＋</Icon>
-                {t('Добавить данные', 'Add data')}
-              </button>
-              <button className="sample" onClick={() => send({ type: 'example' })}>
-                {t('Взять пример', 'Try an example')}
-              </button>
-            </>
+            <button className="sample" onClick={() => send({ type: 'example' })}>
+              {t('Взять пример', 'Try an example')}
+            </button>
           )}
           <span className="spacer" />
           <button className="primary" onClick={start}>
@@ -98,11 +100,13 @@ export function Home() {
       <div className="recent">
         <div className="listtitle">
           <h2>{t('Недавние проекты', 'Recent projects')}</h2>
+          {live && <NewProjectLink />}
           <button onClick={() => send({ type: 'page', page: 'projects' })}>
             {t('Все проекты', 'All projects')}
             <Icon>→</Icon>
           </button>
         </div>
+        {live && <Recent />}
         <ProjectEntry />
       </div>
     </div>
@@ -129,8 +133,8 @@ export function OtherPage() {
           <h2>{t('Добавить данные', 'Add data')}</h2>
           <p className="copy">
             {t(
-              'В P0 доступен один синтетический CSV о погашении купонов. Свои файлы пока загрузить нельзя. Все вычисления выполняются в браузере.',
-              'P0 includes one synthetic CSV of coupon redemptions. Uploads are unavailable. All calculations run in your browser.',
+              'Открыт автономный демопример. Для своих CSV и сохранённых проектов запусти DAIL.cmd в папке DAIL.',
+              'You opened the offline demo. For personal CSV files and saved projects, run DAIL.cmd in the DAIL folder.',
             )}
           </p>
           <button className="source" onClick={() => send({ type: 'attach' })}>
@@ -145,8 +149,8 @@ export function OtherPage() {
           <h2>{t('Настройки', 'Settings')}</h2>
           <p className="copy">
             {t(
-              'Язык, тема и прогресс демопримера сохраняются в этом браузере.',
-              'Language, theme and demo progress are stored in this browser.',
+              'Язык, тема и прогресс демопримера сохраняются в этом браузере. Сброс примера не затрагивает проекты с твоими CSV.',
+              'Language, theme and demo progress are stored in this browser. Resetting the example leaves your CSV projects intact.',
             )}
           </p>
           <label className="check">
@@ -169,6 +173,14 @@ export function OtherPage() {
       {page === 'help' && (
         <>
           <h2>{t('Как начать', 'Getting started')}</h2>
+          {live && (
+            <p className="copy">
+              {t(
+                'Для своих таблиц выбери «Добавить данные» или «Новый проект». Проверь первые записи и сохрани CSV. В разделе «Проекты» можно снова открыть таблицу и скачать её оригинал. План и быстрый ответ пока работают на примере купонов.',
+                'Choose Add data or New project for your own tables. Review the first records and save the CSV. Reopen the table and download its original in Projects. Research plans and quick answers currently use the coupon demo.',
+              )}
+            </p>
+          )}
           <p className="copy">
             {t(
               'Выбери «Взять пример». Чтобы изучить каждый шаг, нажми «Составить план», затем «Запустить этап». Для готовой сводки выбери «Быстрый ответ» и нажми «Получить ответ».',

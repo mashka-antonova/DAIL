@@ -1,10 +1,15 @@
 {
-  "name": "dail-p0",
-  "version": "0.1.0",
+  "name": "dail",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "scripts": {
+    "start": "node scripts/local.mjs start",
+    "setup": "node scripts/local.mjs setup",
+    "test:server": "node scripts/local.mjs test",
+    "test:projects": "node scripts/local.mjs setup && node tests/projects.mjs",
+    "bench:csv": "node scripts/local.mjs bench",
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test tests/*.test.ts",

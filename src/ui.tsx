@@ -1,6 +1,7 @@
 import { createContext, useContext, type Dispatch, type ReactNode } from 'react'
 import { locale, translate, type Language } from './core/demo.ts'
 import type { Action, State } from './core/state.ts'
+import type { Library } from './projects/library.ts'
 
 export type Overlay =
   | { kind: 'rows'; ids: number[]; title: string }
@@ -8,6 +9,7 @@ export type Overlay =
   | { kind: 'history' | 'reset' | 'plan' }
 
 type Session = {
+  library: Library
   state: State
   send: Dispatch<Action>
   show: (dialog: Overlay | null) => void
