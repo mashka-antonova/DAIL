@@ -2,7 +2,52 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'csv-parse/sync'
 
+async function missingValues(page, shot) {
+  const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).first()
+  const click = (name) => button(name).click()
+  await click('Добавить данные')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'Проверка пропусков.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('id,income,region\n1,,   \n2,0,Ufa\n3,NA,Perm\n4,,Kazan\n5,5000,\n'),
+  })
+  await click('Сохранить таблицу')
+  await click('Качество данных')
+  await click(/^Запустить аудит/)
+  await page.locator('.dq-item').first().waitFor()
+  await click(/^Подготовка/)
+  await click('Заполнить пропуски · income')
+  const fill = page.getByLabel('Чем заполнить · income', { exact: true })
+  await fill.waitFor()
+  assert.equal(await button('Предпросмотр').isDisabled(), true)
+  await fill.fill('1250')
+  const field = (name) => page.locator('.prep-form').getByRole('combobox', { name, exact: true })
+  await field('Столбец').selectOption('c2')
+  await field('Действие').selectOption('normalize_missing')
+  await field('Что считать пропуском').selectOption('blank')
+  await click('Добавить действие')
+  await shot('missing-plan')
+  await click('Предпросмотр')
+  const preview = page.locator('.prep-preview')
+  await preview.waitFor()
+  assert.match(await preview.innerText(), /Заполнено\s+2 из 2/)
+  assert.match(await preview.innerText(), /Приведено к пустым\s+1 из 2/)
+  await click('Применить и сохранить')
+  await page.locator('.prep-saved').getByRole('button', { name: 'К таблице' }).click()
+  await page.locator('.project-head .minor').filter({ hasText: /V2/ }).waitFor()
+  await page.reload()
+  const rows = page.locator('.data-view tbody tr')
+  await rows.nth(4).waitFor()
+  assert.deepEqual(await rows.locator('th').allTextContents(), ['1', '2', '3', '4', '5'])
+  assert.deepEqual(await rows.locator('td:nth-of-type(2)').allTextContents(), [
+    '1250', '0', 'NA', '1250', '5000',
+  ])
+  assert.equal(await rows.first().locator('td:last-child').textContent(), '∅')
+  await click('Главная')
+}
+
 export async function versions(page, shot, sample) {
+  await missingValues(page, shot)
   const btn = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).first()
   const click = (name) => btn(name).click()
   const combo = (name) => page.getByRole('combobox', { name, exact: true })

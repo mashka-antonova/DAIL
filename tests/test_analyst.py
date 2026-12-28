@@ -1,6 +1,7 @@
 """Real project API and calculations, with synthetic CSVs and no Codex process."""
 
 import json
+import sqlite3
 import threading
 import time
 import unittest
@@ -10,6 +11,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from server import codex_transport
+from server.analyst import history
+from server.analyst_plan import render, read_decision, evidence
 from tests.local_server import local_server
 
 
@@ -37,6 +40,22 @@ def query(sql):
 
 def payload(text):
     return json.loads(text.rsplit("\nDATA\n", 1)[1])
+
+
+class HistoryTests(unittest.TestCase):
+    def test_recent_context_and_older_agreements_before_recalculation(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE analyst_messages(id,dialogId,state,memory,body)")
+        for i in range(20):
+            db.execute("INSERT INTO analyst_messages VALUES(?,?,?,?,?)", (
+                i, "sales", "error" if i == 16 else "done", str(i if i != 17 else 10),
+                json.dumps(dict(question=i, answer="", method="", queries=[])),
+            ))
+        turns, agreements = history(db, "sales", before=18)
+        self.assertEqual([turn["question"] for turn in turns], [11,12,13,14,15,17])
+        self.assertEqual(agreements, [str(i) for i in [4,5,6,7,8,9,11,12,13,14,15,10]])
 
 
 class AnalystTests(unittest.TestCase):
@@ -113,6 +132,8 @@ class AnalystTests(unittest.TestCase):
         self.assertEqual(first["limitations"], ["Минимум — 7."])
         self.assertEqual(first["next"], ["Проверить S?"])
         self.assertEqual(first["queries"][0]["chart"], "bar")
+        self.assertEqual(first["queries"][0]["sentRows"], 2)
+        self.assertFalse(first["unverifiedNumbers"])
         self.assertEqual(self.prompts[0], payload(preview["prompt"]))
         self.assertEqual(self.prompts[1]["results"][0]["rows"], [["N", 1000.5], ["S", 7]])
         self.assertEqual(self.post(self.base + "/ask", {"token": token}, 409)["code"], "preview_stale")
@@ -126,6 +147,26 @@ class AnalystTests(unittest.TestCase):
         self.assertEqual(self.prompts[-1]["agreements"], [MEMORY])
         self.assertEqual(self.prompts[-1]["previous"][0]["answer"], first["answer"])
         self.assertEqual(len(self.get(self.thread)["messages"]), 2)
+
+    def test_dictionary_keys_and_unverified_result(self):
+        body = {"epoch": 0, "question": "Что означает одна строка?", "mode": "dictionary",
+                "requestId": "1234567890abcdef1234567890abcdef"}
+        self.post(self.table + "/versions/1/questions", body)
+        table = payload(self.preview()["prompt"])["tables"][0]
+        self.assertEqual(table["verifiedKeys"], [["c1"], ["c2"]])
+        self.assertNotIn("c3", table["columns"])
+        message = self.ask(query(TOTAL), reply(answer="У [[1:1:1]] продажи 999999."))
+        self.assertTrue(message["unverifiedNumbers"])
+
+    def test_evidence_keeps_small_decimals_and_never_cites_overflow(self):
+        rows = [[1.3e-11, 1000.0]] + [["строка " * 35] * 2 for _ in range(60)]
+        sent = evidence([dict(rows=rows, sql=TOTAL, columns=["a","b"], error=None, truncated=False)])
+        self.assertTrue(sent[0]["truncated"])
+        self.assertTrue(1 < len(sent[0]["rows"]) < len(rows))
+        decision = read_decision(reply(answer="1. Топ-3\n2. [[1:1:1]] / [[1:1:2]]"), sent)
+        rendered = render(decision, sent, "ru")
+        self.assertIn("0,000000000013 / 1\u00a0000", rendered["answer"])
+        self.assertFalse(rendered["unverifiedNumbers"])
 
     def test_snapshot_change_requires_a_new_confirmation_and_recalculation(self):
         sql = "SELECT count(DISTINCT c2) FROM t1"

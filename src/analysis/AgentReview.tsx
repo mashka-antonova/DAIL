@@ -443,6 +443,11 @@ export function AgentReview({ data, draft, onResult, onEdit, onManual }: Props) 
               </p>
             ) : interpret ? (
               <p>
+                {p.payload.task === 'structure' &&
+                  t(
+                    'DAIL сообщит, какие поля вместе отличают каждую строку. Сами коды останутся на компьютере. ',
+                    'DAIL will share which fields uniquely identify each row. Actual codes stay on your computer. ',
+                  )}
                 {t(
                   'Для вывода Codex получит те же сведения и сводные показатели без названий групп и значений фильтров. DAIL может скрыть часть групп. Группы, где меньше пяти строк, скрыты всегда.',
                   'For interpretation, Codex receives the same information and aggregates without group names or filter values. Some groups may be hidden, including groups with fewer than five rows.',

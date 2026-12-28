@@ -298,6 +298,7 @@ try {
   await analysis(page, shot)
   await checkAmounts()
   await management(page, shot)
+  await checkBatchImport()
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')
@@ -319,6 +320,87 @@ try {
   await stop()
   if (dirname(await realpath(testDir)) === temp && basename(testDir).startsWith('dail-e2e-'))
     await rm(testDir, { recursive: true, maxRetries: 3 })
+}
+async function checkBatchImport() {
+  const project = 'Заказы и платежи одним импортом'
+  const csv = (name, data) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(data) })
+  const files = [
+    csv('Заказы.csv', 'order_id,city\n001,Омск\n002,Казань\n'),
+    csv('Сбой.csv', 'order_id,amount\n001\n'),
+    csv('Платежи.csv', 'order_id;amount;currency\n001;25;RUB\n'),
+  ]
+  const confirmations = []
+  const observe = (request) => {
+    if (request.method() === 'POST' && /\/imports\/[^/]+\/confirm$/.test(request.url()))
+      confirmations.push(request.postDataJSON())
+  }
+  page.on('request', observe)
+  try {
+    await click('Добавить данные')
+    await input().setInputFiles(files)
+    await page.getByText(/Файлов проверено\s*·\s*3 \/ 3/).waitFor()
+    await page.getByLabel('Название проекта').fill(project)
+    const items = page.locator('.batch-files button')
+    const save = btn(/^Сохранить таблицы/)
+    const separator = page.getByLabel('Разделитель')
+    const preview = page.locator('.preview tbody td')
+    assert.equal(await items.count(), 3)
+    assert.ok(await save.isDisabled())
+    assert.match(await separator.locator('option:checked').innerText(), /Запятая/)
+    assert.deepEqual(await preview.allTextContents(), ['001', 'Омск', '002', 'Казань'])
+    await items.filter({ hasText: 'Платежи.csv' }).click()
+    assert.match(await separator.locator('option:checked').innerText(), /Точка с запятой/)
+    assert.deepEqual(await preview.allTextContents(), ['001', '25', 'RUB'])
+    const broken = items.filter({ hasText: 'Сбой.csv' })
+    assert.match(await broken.innerText(), /Ошибка чтения/)
+    await broken.click()
+    assert.match(await page.getByRole('alert').innerText(), /Запись № 1/)
+    assert.equal(await preview.count(), 0)
+    await shot('batch-import-error')
+    await click('Убрать из списка')
+    assert.equal(await broken.count(), 0)
+    assert.equal(await items.count(), 2)
+    assert.ok(await save.isEnabled())
+    // A one-column reading of one file must require consent for that file only.
+    await items.filter({ hasText: 'Платежи.csv' }).click()
+    await separator.selectOption(',')
+    const oneColumn = page.getByLabel(/Подтверждаю/)
+    await oneColumn.waitFor()
+    assert.ok(await save.isDisabled())
+    await oneColumn.check()
+    assert.ok(await save.isEnabled())
+    await separator.selectOption('auto')
+    await preview.nth(2).waitFor()
+    assert.equal(await oneColumn.count(), 0)
+    assert.deepEqual(await preview.allTextContents(), ['001', '25', 'RUB'])
+    await items.filter({ hasText: 'Заказы.csv' }).click()
+    assert.deepEqual(await preview.allTextContents(), ['001', 'Омск', '002', 'Казань'])
+    assert.equal(confirmations.length, 0)
+    await shot('batch-import-ready')
+    await save.click()
+    await page.getByRole('heading', { name: project, exact: true }).waitFor()
+    const projectId = new URL(page.url()).hash.split('/')[1]
+    assert.equal(confirmations.length, 2)
+    assert.equal(confirmations[0].name, project)
+    assert.equal(confirmations[1].projectId, projectId)
+    assert.equal(confirmations[1].oneColumn, false)
+    await page.reload()
+    await page.getByRole('heading', { name: project, exact: true }).waitFor()
+    const entries = page.locator('.dataset-list .dataset-entry')
+    assert.equal(await entries.count(), 2)
+    assert.match(
+      await entries.filter({ hasText: 'Заказы.csv' }).innerText(),
+      /Строк\s+2 · Столбцов\s+2/,
+    )
+    assert.match(
+      await entries.filter({ hasText: 'Платежи.csv' }).innerText(),
+      /Строк\s+1 · Столбцов\s+3/,
+    )
+    await click('Главная')
+    await page.locator('.landing').waitFor()
+  } finally {
+    page.off('request', observe)
+  }
 }
 async function checkAmounts() {
   const project = 'Сводный отчёт о продажах и возвратах за ' + '2026'.repeat(12)

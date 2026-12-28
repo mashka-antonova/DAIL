@@ -1,6 +1,7 @@
 """Reviewed project context and validated tool calls. No provider or file tools."""
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -50,6 +51,17 @@ def shared(value):
     return HIDDEN if private(value) or CONTACT.search(value) else value
 
 
+def verified_keys(context, data, fields):
+    """Only proofs for this immutable version, never key values or hidden columns."""
+    with context.catalog.connection() as db:
+        row = db.execute(
+            """SELECT json_extract(result,'$.grain.keys') FROM questions
+               WHERE dataset=? AND versionId=? AND json_type(result,'$.grain.keys')='array'
+               ORDER BY time DESC, rowid DESC LIMIT 1""", (data["id"], data["versionId"])
+        ).fetchone()
+    return [key for key in json.loads(row[0]) if key and all(c in fields for c in key)][:16] if row else []
+
+
 def project_context(context, sources, focus):
     tables, hidden = [], {}
     for i, data in enumerate(sources, 1):
@@ -73,6 +85,8 @@ def project_context(context, sources, focus):
             if audit:
                 profile = audit["profiles"][j]
                 col.update(missing=profile["missing"], distinct=profile["distinct"])
+                if profile["missing"] != profile["empty"] + profile["space"]:
+                    col["blank"] = profile["empty"] + profile["space"]
             # Representative labels help map "in Moscow" to the actual field/value.
             # Do not include an example of every unique identifier or unbounded text.
             if field["suggestion"] != "identifier" and card["semantic"] != "identifier":
@@ -86,6 +100,7 @@ def project_context(context, sources, focus):
             "table": key, "name": shared(data["name"]), "version": data["versionId"],
             "focus": data["id"] == focus, "rows": data["rows"], "columns": fields,
             "typesFrom": "audit" if audit else "sample",
+            "verifiedKeys": verified_keys(context, data, fields),
         })
     return tables, hidden
 
@@ -140,6 +155,15 @@ def read_decision(raw, results):
         raise Unavailable("invalid_reply") from exc
 
 
+def uncited_number(text):
+    # Ignore list numbering, field aliases and ranking instructions, but flag
+    # literal amounts even when the answer also cites an unrelated cell.
+    plain = REFERENCE.sub(" ", text)
+    plain = re.sub(r"(?m)^\s*\d{1,2}[.)]\s+", " ", plain)
+    plain = re.sub(r"(?i)\b(?:top|топ)[ -]?\d{1,3}\b", " ", plain)
+    return bool(re.search(r"(?<!\w)\d", plain))
+
+
 def render(decision, results, lang):
     """The model addresses cells, DAIL verifies them and substitutes their values."""
     cited = set()
@@ -154,7 +178,9 @@ def render(decision, results, lang):
         require(not item["error"] and value is not None and value != HIDDEN, "unverified")
         cited.add(i)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            text = f"{value:,}" if isinstance(value, int) else f"{value:,.10f}".rstrip("0").rstrip(".")
+            text = format(Decimal(str(value)), ",f")
+            if "." in text:
+                text = text.rstrip("0").rstrip(".")
             return text.replace(",", "\u00a0").replace(".", ",") if lang == "ru" else text
         return str(value)
 
@@ -167,5 +193,8 @@ def render(decision, results, lang):
     if decision.kind == "answer" and any(r["rows"] for r in results):
         require(cited, "unverified")
     return {"answer": answer, "method": format_text(decision.method),
+            "unverifiedNumbers": decision.kind == "answer" and any(
+                uncited_number(v) for v in [decision.answer, decision.method, *decision.limitations]
+            ),
             "limitations": [format_text(v) for v in decision.limitations if v.strip()],
             "next": [format_text(v) for v in decision.next if v.strip()]}

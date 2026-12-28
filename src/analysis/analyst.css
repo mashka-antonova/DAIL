@@ -170,6 +170,32 @@
   .va-controls:empty {
     display: none;
   }
+  .va-jumps {
+    gap: 8px 20px;
+  }
+  .va-jumps .link,
+  .va-index .link {
+    padding: 3px 0;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .va-index .link {
+    display: block;
+    min-height: 32px;
+    white-space: normal;
+    width: 100%;
+  }
+  .va-sql pre {
+    margin: 6px 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .va-sql code {
+    font-family: var(--mono);
+  }
+  .va-end b {
+    color: var(--violet);
+    font-weight: 600;
+  }
   .va-progress {
     padding-block: 8px;
   }
@@ -215,6 +241,7 @@
     font-size: 16px;
   }
   .va-query {
+    scroll-margin-top: 16px;
     justify-items: stretch;
     border-top: 1px solid var(--hair);
     padding-block-start: 18px;

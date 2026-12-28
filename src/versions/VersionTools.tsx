@@ -15,6 +15,7 @@ import {
 } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
+import { actionTitle, scopeTitle, type Action } from './actions.ts'
 import './versions.css'
 
 type Entry = {
@@ -25,7 +26,7 @@ type Entry = {
   columns: string[]
   changedCells?: number
   changedHeaders?: number
-  actions: { kind: 'trim_text' | 'rename_column'; columnId: string; newName?: string }[]
+  actions: Action[]
 }
 type History = { activeVersionId: number; epoch: number; versions: Entry[] }
 type Props = { project: Overview; data: Dataset; reload: () => void }
@@ -146,10 +147,14 @@ export function VersionTools({ project, data, reload }: Props) {
                           const name = parent.columns[Number(a.columnId.slice(1))]
                           return (
                             <p key={i}>
-                              {a.kind === 'trim_text'
-                                ? t('Убрать крайние пробелы', 'Trim outer whitespace')
-                                : t('Переименовать', 'Rename')}{' '}
-                              · <code>{name}</code>
+                              {actionTitle(a.kind, t)} · <code>{name}</code>
+                              {'scope' in a && <> · {scopeTitle(a.scope, t)}</>}
+                              {a.kind === 'fill_missing' && (
+                                <>
+                                  {' '}
+                                  → <code>{a.value}</code>
+                                </>
+                              )}
                               {a.kind === 'rename_column' && (
                                 <>
                                   {' '}

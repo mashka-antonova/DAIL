@@ -25,6 +25,8 @@ Use ONLY these facts. Never invent results, dates, units, category meanings, peo
 For structure, explain the likely unit of observation and what the checks establish about it.
 Missing facts or groups may be withheld. Do not rank incomplete groups. Distinguish exact duplicate
 copies beyond the first from repeated people or transactions. A complete tuple has no missing field.
+When complete and unique_tuples for the same columns both equal rows, that combination is a
+verified key in this snapshot. Report it explicitly. Uniqueness alone does not establish meaning.
 For group_missing_pct the denominator is the size of that group, not the table. Cite the group
 via its [[g...]] token next to its percentage. For partial=true, compare ONLY the displayed groups,
 explicitly qualify the scope and never claim a global winner. Do not generalize from small groups.
@@ -280,6 +282,21 @@ def evidence_for(context, control, spec, result):
     for item in result.get("checks", []):
         evidence.check(item, projection)
     if "grain" in result:
+        # A verified key discloses only two counts already equal to table size,
+        # never codes, frequencies, values, or any unselected or sensitive field.
+        named = {col["id"] for col in payload["columns"] if col.get("title")}
+        for key in result["grain"]["keys"]:
+            indices = {int(col[1:]) for col in key}
+            if (not indices or not indices <= projection.selected
+                    or indices.intersection(data["sensitiveColumns"])
+                    or not projection.counts.allow(data["rows"])):
+                continue
+            ids = {alias(i) for i in indices}
+            if not ids <= named or any(f["metric"] == "unique_tuples" and set(f["columns"]) == ids
+                                       for f in evidence.facts):
+                continue
+            evidence.add("complete", data["rows"], key)
+            evidence.add("unique_tuples", data["rows"], key)
         for field in result["grain"]["fields"]:
             col = field["columnId"]
             if int(col[1:]) not in projection.selected or int(col[1:]) in projection.protected:

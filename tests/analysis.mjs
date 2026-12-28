@@ -139,7 +139,7 @@ export async function analysis(page, shot) {
   await current.locator('.va-download').click()
   const html = await readFile(await (await download).path(), 'utf8')
   assert.match(html, /Восток.*145.*Запад.*110,5/s)
-  assert.doesNotMatch(html, /<script|\[\[1:/i)
+  assert.doesNotMatch(html, /<script|\[\[1:|va-meta|ai-usage|Лимит подписки/i)
   const original = page.url()
   await page.reload()
   await answer.waitFor()

@@ -4,7 +4,7 @@ import { when } from '../projects/api.ts'
 import { failure, Limits } from '../assistant/Codex.tsx'
 import type { T } from '../core/demo.ts'
 import { cellText, type Link, type Message, type Table } from './analyst.ts'
-import { Results } from './Results.tsx'
+import { Results, sqlIssue } from './Results.tsx'
 import { saveReport } from './saveReport.ts'
 
 export function explanation(code: string, t: T) {
@@ -73,7 +73,7 @@ export function Sources({ tables, label }: { tables: Table[]; label: string }) {
       </summary>
       <div className="va-tables">
         {tables.map((table, i) => (
-          <div className="va-source" key={table.id}>
+          <div className="va-source" data-table={'t' + (i + 1)} key={table.id}>
             <strong>
               t{i + 1} · <bdi>{table.name}</bdi> · V{table.versionId}
             </strong>
@@ -119,6 +119,9 @@ function LinkSide({ link, side, tables }: { link: Link; side: 'left' | 'right'; 
         {' · '}
         {t('Пустых', 'Blank')} · {format(left ? link.leftBlank : link.rightBlank)}
       </small>
+      {(left ? link.repeatedLeft : link.repeatedRight) && (
+        <b>{t('Есть строки, которые повторятся', 'Some rows will repeat')}</b>
+      )}
     </div>
   )
 }
@@ -132,16 +135,35 @@ function Relationship({ link, tables }: { link: Link; tables: Table[] }) {
     one_to_many: t('Один ко многим', 'One to many'),
     many_to_many: t('Многие ко многим', 'Many to many'),
   }
+  const rows =
+    link.chainRows ??
+    link.outputRows ??
+    link.joinedRows + (link.how === 'LEFT' ? link.leftRows - link.leftMatched : 0)
+  const via = link.via?.replace(/t(\d+)\.c(\d+)/gi, (key, i, j) => {
+    const table = tables[Number(i) - 1]
+    return table?.columns[Number(j)] ? table.name + ' · ' + table.columns[Number(j)] : key
+  })
   return (
     <section className="va-relation">
+      {via && (
+        <p className="qa-caption">
+          {t('После первого соединения', 'After the first join')} · {via}
+        </p>
+      )}
       <div className="qa-actions">
         <b>{kind[link.kind]}</b>
         <span className="qa-caption">
           {t('Общих значений', 'Common values')} · {format(link.matched)}
         </span>
         <span className="qa-fill" />
-        <strong>
+        <span className="qa-caption">
           {t('Пар строк', 'Matching row pairs')} · {format(link.joinedRows)}
+        </span>
+        <strong>
+          {via
+            ? t('Строк во всей цепочке', 'Rows across joins')
+            : t('Строк после объединения', 'Rows after join')}{' '}
+          · {format(rows)}
         </strong>
       </div>
       <div className="va-ends">
@@ -160,14 +182,21 @@ function Relationship({ link, tables }: { link: Link; tables: Table[] }) {
               'Only rows with matches in both tables are included.',
             )}
       </p>
-      {link.kind === 'many_to_many' && (
+      {(link.fanout ?? link.kind === 'many_to_many') ? (
         <p className="qa-note">
           {t(
             'Значения повторяются с обеих сторон. Одна строка может попасть в расчёт несколько раз и завысить итог.',
             'Values repeat on both sides. A row can be counted more than once, inflating the result.',
           )}
         </p>
-      )}
+      ) : link.repeatedLeft || link.repeatedRight ? (
+        <p className="qa-note">
+          {t(
+            'Для одной строки найдено несколько пар. При сложении повторяющихся сумм итог будет завышен.',
+            'A row matches multiple records. Adding repeated amounts would overstate the total.',
+          )}
+        </p>
+      ) : null}
     </section>
   )
 }
@@ -181,8 +210,8 @@ function Relationships({ message }: { message: Message }) {
       ))}
       <p className="qa-caption">
         {t(
-          'Число пар рассчитано по совпадениям без пустых значений и до других фильтров. Исходные таблицы останутся без изменений.',
-          'Pairs are counted before other filters and exclude blank values. The original tables stay unchanged.',
+          'Размер объединения рассчитан до фильтров и группировки. Пустые ключи не образуют пар. Исходные таблицы не изменятся.',
+          'Row counts are before filters and grouping. Blank keys do not match. Source tables stay unchanged.',
         )}
       </p>
     </>
@@ -202,6 +231,13 @@ function Relationships({ message }: { message: Message }) {
   )
 }
 
+// Keep generated prose as text. Only paired inline emphasis becomes markup.
+function prose(text: string) {
+  return text
+    .split(/\*\*([^*\r\n]+)\*\*/g)
+    .map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))
+}
+
 export function AnalystReport({
   message,
   children,
@@ -215,6 +251,13 @@ export function AnalystReport({
   const report = useRef<HTMLElement>(null)
   const { answer, queries, method, limitations, links, stale, tables } = message
   const completed = message.state === 'done'
+  const failures = queries.filter((q) => q.error)
+  const partial = queries.some((q) => q.sentRows != null && q.sentRows < q.rows.length)
+  function showCalculation(index: number) {
+    const target = report.current?.querySelectorAll<HTMLElement>('.va-query')[index]
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'start' })
+  }
   const downloading =
     completed ||
     ((message.state === 'stopped' || message.state === 'error') && queries.some((q) => q.rows.length))
@@ -269,7 +312,38 @@ export function AnalystReport({
           {!message.calls && t('Вопрос в Codex не отправлялся.', 'No question was sent to Codex.')}
         </p>
       )}
-      {answer && <div className="va-text">{answer}</div>}
+      {message.unverifiedNumbers && (
+        <p className="qa-note">
+          {t(
+            'Не все числа в тексте удалось сверить с расчётами. Перед использованием проверь их в таблицах ниже.',
+            'Some figures in the text could not be verified against the calculations. Check the tables before relying on them.',
+          )}
+        </p>
+      )}
+      {answer && <div className="va-text">{prose(answer)}</div>}
+      {(limitations.length > 0 || partial || failures.length > 0) && (
+        <section className="va-limits">
+          <h3>{t('Что важно учитывать', 'Limitations')}</h3>
+          <ul>
+            {limitations.map((item, i) => (
+              <li key={i}>{prose(item)}</li>
+            ))}
+            {partial && (
+              <li>
+                {t(
+                  'Часть строк не поместилась в запрос к Codex. Подробности указаны у соответствующих расчётов.',
+                  'Some results exceeded the request size. See individual calculations for coverage.',
+                )}
+              </li>
+            )}
+            {failures.map((item, i) => (
+              <li key={'error' + i}>
+                <strong>{item.title}.</strong> {sqlIssue(item.error!, t)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {message.agreement && (
         <p className="qa-caption">
           <strong>{t('Для следующих вопросов', 'For follow-up questions')}</strong> ·{' '}
@@ -279,24 +353,27 @@ export function AnalystReport({
       {method && (
         <section className="va-method">
           <h3>{t('Как проверили', 'Method')}</h3>
-          <p>{method}</p>
+          <p>{prose(method)}</p>
         </section>
       )}
       {!!links.length && <Relationships message={message} />}
       {message.state !== 'running' && children}
-      {queries.map((query, i) => (
-        <Results key={i} query={query} />
-      ))}
-      {limitations.length > 0 && (
-        <section className="va-limits">
-          <h3>{t('Что важно учитывать', 'Limitations')}</h3>
-          <ul>
-            {limitations.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        </section>
+      {queries.length > 1 && (
+        <details className="va-controls va-index">
+          <summary>
+            {t('Перейти к расчёту', 'Go to calculation')} · {queries.length}
+          </summary>
+          {queries.map((q, i) => (
+            <button key={i} type="button" className="link" onClick={() => showCalculation(i)}>
+              {i + 1}. {q.title}
+              {q.error && t(' · ошибка', ' · failed')}
+            </button>
+          ))}
+        </details>
       )}
+      {queries.map((query, i) => (
+        <Results key={i} query={query} tables={tables} />
+      ))}
       <Sources tables={tables} label={t('Таблицы и версии', 'Tables and versions')} />
       <div className="va-meta qa-caption">
         {message.info && <Limits info={message.info} />}

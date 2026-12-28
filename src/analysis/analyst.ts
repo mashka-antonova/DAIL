@@ -24,6 +24,7 @@ export type Query = {
   rows: Cell[][]
   truncated: boolean
   pending?: boolean
+  sentRows?: number
   chart: 'bar' | 'line' | 'table' | 'kpi'
   error: string | null
 }
@@ -41,6 +42,12 @@ export type Link = {
   rightMatched: number
   matched: number
   joinedRows: number
+  outputRows?: number
+  chainRows?: number
+  via?: string
+  fanout?: boolean
+  repeatedLeft?: boolean
+  repeatedRight?: boolean
   kind: 'one_to_one' | 'one_to_many' | 'many_to_one' | 'many_to_many'
 }
 export type Message = {
@@ -56,6 +63,7 @@ export type Message = {
   model: string
   tables: Table[]
   answer: string
+  unverifiedNumbers?: boolean
   agreement?: string
   limitations: string[]
   method: string
@@ -68,7 +76,7 @@ export type Message = {
 
 // Keep numeric strings as written. A text identifier can have leading zeroes.
 export function cellText(lang: Language) {
-  const format = new Intl.NumberFormat(locale(lang), { maximumSignificantDigits: 15 })
+  const format = new Intl.NumberFormat(locale(lang), { maximumSignificantDigits: 17 })
   return (value: Cell | undefined) => {
     if (value == null) return '—'
     if (typeof value === 'number') return format.format(value)
@@ -77,28 +85,89 @@ export function cellText(lang: Language) {
   }
 }
 
-// A small tabular answer can also be plotted. Keep text identifiers as labels
-// and never plot positions, dates or foreign keys as if they were measurements.
+// Respect explicit chart requests and column order. Numeric IDs, positions and
+// periods are labels, not measures. A missing value is never treated as zero.
 export function plotFields({ rows, columns, chart }: Query) {
-  const indexes = columns.map((_, i) => i)
-  const automatic = chart === 'table'
-  if (rows.length < 2 || rows.length > (automatic ? 15 : 100) || chart === 'kpi') return
-  const dimensions = indexes.filter(
-    (i) => (!automatic && i === 0) || rows.some((r) => typeof r[i] === 'string'),
-  )
-  if (!dimensions.length) return
-  const identifier =
-    /^(место|ранг|номер|позиция|индекс|код|идентификатор|год|месяц|день|дата|rn|row_number|rank|position|index|place|year|month|day|date)(?:$|_)|(?:^|_)id(?:$|_)|^№/
-  const measures = indexes.filter((i) => {
-    const name = columns[i]!.trim().replace(/\s+/g, '_')
-    return (
-      !dimensions.includes(i) &&
-      !identifier.test(name.toLowerCase()) &&
-      !/(?:ID|Id)$/.test(name) &&
-      rows.every((r) => typeof r[i] === 'number')
+  if (rows.length < 2 || rows.length > 100 || chart === 'kpi') return
+  const dimensions: number[] = []
+  const measures: number[] = []
+  const identifiers: number[] = []
+  const preferred = /%|дол[яию]|проц|pct|share|percent|rate/iu
+  columns.forEach((column, i) => {
+    const name = column.trim().replace(/\s+/g, '_')
+    if (
+      /^(место|ранг|номер|позиция|индекс|rn|row_number|rank|position|index|place)(?:$|_)|^№/iu.test(
+        name,
+      )
     )
+      return
+    if (/(?:^|_)(?:код|идентификатор|id)(?:$|_)/iu.test(name) || /(?:ID|Id)$/.test(name)) {
+      identifiers.push(i)
+      return
+    }
+    const label =
+      /^(год|квартал|месяц|день|дата|неделя|year|quarter|month|day|date|week)(?:$|_)/iu.test(name)
+    if (label || (chart !== 'table' && i === 0) || rows.some((r) => typeof r[i] === 'string'))
+      dimensions.push(i)
+    else if (
+      rows.some((r) => typeof r[i] === 'number') &&
+      rows.every((r) => r[i] == null || typeof r[i] === 'number')
+    )
+      measures.push(i)
   })
-  if (!measures.length) return
-  const preferred = measures.find((i) => /%|дол[яию]|проц|pct|share|percent|rate/iu.test(columns[i]!))
-  return { dimensions, measures, preferred: preferred ?? measures[0]! }
+  if (!dimensions.length && identifiers.length && chart !== 'table') dimensions.push(identifiers[0]!)
+  if (!dimensions.length || !measures.length) return
+  // Prefer rates only for automatically chosen plots, not an explicit line or bar.
+  const rate = chart === 'table' ? measures.find((i) => preferred.test(columns[i]!)) : undefined
+  return { dimensions, measures, preferred: rate ?? measures[0]! }
+}
+
+// Labels derived solely from the SQL aliases. Ambiguous names are left alone.
+// This is a display helper, never used to rewrite or execute a statement.
+export function sqlLegend(sql: string, tables: Table[]) {
+  const clean = sql
+    .replace(/'(?:''|[^'])*'|--[^\r\n]*|\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/"([\w]+)"/g, '$1')
+    .toLowerCase()
+  const sources = new Map<string, { table: Table; fields: Set<number> }>()
+  const aliases = new Map<string, string>()
+  for (const match of clean.matchAll(
+    /\b(?:from|join)\s+(t(\d+))\b(?:\s+(?:as\s+)?(?!join\b)([a-z_]\w*))?/g,
+  )) {
+    const [, id, index, alias] = match
+    const table = tables[Number(index) - 1]
+    if (!id || !table) continue
+    sources.set(id, { table, fields: new Set<number>() })
+    aliases.set(id, id)
+    if (alias && !/^(?:on|left|inner|join|group|order|where|limit|qualify|having)$/.test(alias))
+      aliases.set(alias, id)
+  }
+  for (const match of clean.matchAll(/\b(?:([a-z_]\w*)\s*\.\s*)?c(\d+)\b/g)) {
+    const id = match[1]
+      ? aliases.get(match[1])
+      : sources.size === 1
+        ? sources.keys().next().value
+        : undefined
+    const source = id && sources.get(id)
+    const field = Number(match[2])
+    if (source && field < source.table.columns.length) source.fields.add(field)
+  }
+  return [...sources].map(([id, { table, fields }]) => ({ id, table, fields: [...fields] }))
+}
+
+// Use actual time intervals, including absent calendar periods. Avoid a
+// misleading line when the labels are unordered or not dates or numbers.
+export function timeline(labels: (Cell | undefined)[]) {
+  const values = labels.map((label) => {
+    if (typeof label === 'number') return label
+    if (typeof label !== 'string') return NaN
+    if (/^\d{4}-\d{2}$/.test(label)) return Date.parse(label + '-01')
+    if (/^\d{4}-\d{2}-\d{2}(?:[ T].*)?$/.test(label)) return Date.parse(label)
+    return /^\d{1,4}$/.test(label) ? Number(label) : NaN
+  })
+  if (values.length < 2 || !values.every((n, i) => Number.isFinite(n) && (!i || n > values[i - 1]!)))
+    return
+  const start = values[0]!
+  const span = values.at(-1)! - start
+  return values.map((n) => (n - start) / span)
 }

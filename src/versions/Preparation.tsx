@@ -17,10 +17,9 @@ import { navigate, useResource } from '../projects/library.ts'
 import { Back, Loading, Notice } from '../projects/shared.tsx'
 import type { Run, Summary } from '../quality/types.ts'
 import { label } from '../quality/words.ts'
+import { actionTitle, scopeTitle, type Action, type Missing, type Scope } from './actions.ts'
 import './preparation.css'
 
-type Action =
-  { kind: 'trim_text'; columnId: string } | { kind: 'rename_column'; columnId: string; newName: string }
 type Delta = { columnId: string; before: string; after: string }
 type Counts = { changedCells: number; newEmpty: number; mergedValues: number; mergedGroups: number }
 type Preview = Counts & {
@@ -28,7 +27,13 @@ type Preview = Counts & {
   changedRows: number
   changedHeaders: number
   headers: Delta[]
-  columns: (Counts & { columnId: string; name: string })[]
+  columns: (Counts & {
+    columnId: string
+    name: string
+    selectedMissing?: number
+    replacedMissing?: number
+    missingAction?: Missing['kind']
+  })[]
   changes: (Delta & { record: number })[]
   offset: number
   total: number
@@ -37,7 +42,7 @@ type Preview = Counts & {
 type Created = { versionId: number; version: string; parentId: number; sourceRunId: string | null }
 type Props = { project: Overview; data: Dataset; runId?: string }
 
-const actionId = (a: Action) => a.kind + '/' + a.columnId
+const actionId = (a: Action) => ('scope' in a ? 'missing' : a.kind) + '/' + a.columnId
 const original = (data: Dataset, columnId: string) => data.columns[Number(columnId.slice(1))]!
 // Match the Python and Arrow definition used by trim_text, including record separators.
 const visible = (s: string) =>
@@ -58,11 +63,141 @@ function useCopy() {
     state: { lang },
   } = useDail()
   const n = (v: number) => number(v, lang)
-  const title = (kind: Action['kind']) =>
-    kind === 'trim_text'
-      ? t('Убрать пробелы по краям', 'Trim outer whitespace')
-      : t('Переименовать столбец', 'Rename column')
+  const title = (kind: Action['kind']) => actionTitle(kind, t)
   return { t, lang, n, title }
+}
+
+function MissingEditor({
+  action,
+  run,
+  col,
+  change,
+  disabled,
+  inPlan = false,
+}: {
+  action: Missing
+  run: Run | null
+  col: string
+  change: (next: Missing) => void
+  disabled: boolean
+  inPlan?: boolean
+}) {
+  const { t, n, title } = useCopy()
+  const { columnId, scope, kind } = action
+  const index = Number(columnId.slice(1))
+  const profile = run?.profiles[index]
+  const policy = run?.settings.overrides[index] ?? run?.settings.global
+  const details = []
+  if (scope === 'audit' && profile && policy) {
+    if (policy.include.includes('empty')) details.push(t('Пустые', 'Empty') + ' · ' + n(profile.empty))
+    if (policy.include.includes('space'))
+      details.push(t('Из пробелов', 'Whitespace') + ' · ' + n(profile.space))
+    if (policy.include.includes('token'))
+      details.push(t('Маркеры', 'Markers') + ' · ' + n(profile.token))
+    if (policy.include.includes('service'))
+      details.push(t('Служебные коды', 'Service codes') + ' · ' + n(profile.service))
+  }
+  const count =
+    profile &&
+    (scope === 'audit' ? profile.missing : profile.empty + (scope === 'blank' ? profile.space : 0))
+  return (
+    <div className="prep-missing">
+      {inPlan && (
+        <label>
+          {t('Как обработать пропуски', 'How to handle missing values')}
+          <select
+            value={kind}
+            disabled={disabled}
+            onChange={(e) =>
+              change(
+                e.target.value === 'normalize_missing'
+                  ? { kind: 'normalize_missing', columnId, scope: scope === 'empty' ? 'blank' : scope }
+                  : { kind: 'fill_missing', columnId, scope, value: '' },
+              )
+            }
+          >
+            <option value="normalize_missing">{title('normalize_missing')}</option>
+            <option value="fill_missing">{title('fill_missing')}</option>
+          </select>
+        </label>
+      )}
+      <label>
+        {t('Что считать пропуском', 'What counts as missing')}
+        <select
+          value={scope}
+          disabled={disabled}
+          onChange={(e) => {
+            const next = e.target.value as Scope
+            if (action.kind === 'fill_missing') change({ ...action, scope: next })
+            else if (next !== 'empty') change({ ...action, scope: next })
+          }}
+        >
+          {run && <option value="audit">{scopeTitle('audit', t)}</option>}
+          {kind === 'fill_missing' && <option value="empty">{scopeTitle('empty', t)}</option>}
+          <option value="blank">{scopeTitle('blank', t)}</option>
+        </select>
+      </label>
+      {count != null && (
+        <p className="caption">
+          {t('Выбрано ячеек', 'Selected cells')} · {n(count)}
+          {details.length > 0 && (
+            <>
+              <br />
+              {details.join(' / ')}
+            </>
+          )}
+        </p>
+      )}
+      {scope === 'audit' &&
+        policy &&
+        (policy.include.includes('token') || policy.include.includes('service')) && (
+          <details className="caption">
+            <summary>{t('Какие обозначения заменятся', 'Which markers will be replaced')}</summary>
+            {policy.include.includes('token') && (
+              <p>
+                {t('Маркеры', 'Markers')} · {policy.tokens.join(', ') || '—'}
+              </p>
+            )}
+            {policy.include.includes('service') && (
+              <p>
+                {t('Служебные коды', 'Service codes')} · {policy.services.join(', ') || '—'}
+              </p>
+            )}
+            <p>
+              {policy.caseSensitive
+                ? t('Регистр важен.', 'Case-sensitive.')
+                : t('Регистр не важен.', 'Case-insensitive.')}
+            </p>
+          </details>
+        )}
+      {action.kind === 'fill_missing' && (
+        <label>
+          {t('Чем заполнить', 'Fill with')}
+          <input
+            required
+            maxLength={120}
+            value={action.value}
+            disabled={disabled}
+            aria-label={t('Чем заполнить', 'Fill with') + ' · ' + col}
+            placeholder={t('Введи значение', 'Enter a value')}
+            aria-invalid={inPlan && blank(action.value)}
+            onChange={(e) => change({ ...action, value: e.target.value })}
+          />
+        </label>
+      )}
+      <p className="caption">
+        {kind === 'fill_missing'
+          ? t(
+              'Подстановка может изменить среднее и другие показатели. Проверь результат перед сохранением.',
+              'Filling cells can change averages and other metrics. Review the result before saving.',
+            )
+          : t(
+              'Уже пустые ячейки останутся пустыми. Все записи сохранятся.',
+              'Existing empty cells stay empty. All records are preserved.',
+            )}
+      </p>
+    </div>
+  )
 }
 
 function Recommendations({
@@ -102,6 +237,20 @@ function Recommendations({
     }
   }
   for (const p of run.profiles) {
+    if (!p.missing) continue
+    const columnId = 'c' + p.index
+    const policy = run.settings.overrides[p.index] ?? run.settings.global
+    const alreadyEmpty = policy.include.includes('empty') ? p.empty : 0
+    suggestions.push({
+      action:
+        p.missing > alreadyEmpty
+          ? { kind: 'normalize_missing', columnId, scope: 'audit' }
+          : { kind: 'fill_missing', columnId, scope: 'audit', value: '' },
+      detail:
+        t('Пропусков по аудиту', 'Missing per audit') + ' · ' + n(p.missing) + ' / ' + n(run.data.rows),
+    })
+  }
+  for (const p of run.profiles) {
     if (!p.headerIssues.length) continue
     const columnId = 'c' + p.index
     const newName = p.suggested === original(run.data, columnId) ? '' : p.suggested
@@ -121,8 +270,8 @@ function Recommendations({
       {!suggestions.length ? (
         <p>
           {t(
-            'Аудит не выявил проблем с заголовками или крайними пробелами.',
-            'The audit found no header or outer whitespace issues.',
+            'Аудит не выявил пропусков, проблем с заголовками или крайними пробелами.',
+            'The audit found no missing values, header or outer whitespace issues.',
           )}
         </p>
       ) : (
@@ -182,12 +331,14 @@ function Recommendations({
 
 function Plan({
   data,
+  run,
   actions,
   change,
   preview,
   busy,
 }: {
   data: Dataset
+  run: Run | null
   actions: Action[]
   change: (actions: Action[]) => void
   preview: () => void
@@ -198,17 +349,31 @@ function Plan({
   useFocusedColumn(columnId)
   const [kind, setKind] = useState<Action['kind']>('trim_text')
   const [newName, name] = useState('')
+  const [scope, setScope] = useState<Scope>(run ? 'audit' : 'blank')
+  const [fill, setFill] = useState('')
   const [draft, edit] = useState(false)
-  const candidate: Action = kind === 'trim_text' ? { kind, columnId } : { kind, columnId, newName }
+  const candidate: Action =
+    kind === 'trim_text'
+      ? { kind, columnId }
+      : kind === 'rename_column'
+        ? { kind, columnId, newName }
+        : kind === 'normalize_missing'
+          ? { kind, columnId, scope: scope === 'empty' ? 'blank' : scope }
+          : { kind, columnId, scope, value: fill }
   const duplicate = actions.some((a) => actionId(a) === actionId(candidate))
+  const incomplete =
+    (kind === 'rename_column' && blank(newName)) || (kind === 'fill_missing' && blank(fill))
   const names = data.columns.slice()
   for (const action of actions) {
     if (action.kind === 'rename_column') names[Number(action.columnId.slice(1))] = action.newName
   }
   const invalid = names.some(blank) || new Set(names).size !== names.length
+  const missingValue = actions.some((a) => a.kind === 'fill_missing' && blank(a.value))
   function reset() {
     edit(false)
     name('')
+    setFill('')
+    setScope(run ? 'audit' : 'blank')
     setKind('trim_text')
   }
   return (
@@ -252,6 +417,15 @@ function Plan({
                   <b className="prep-name">{displayName(col)}</b>
                   {a.kind === 'trim_text' ? (
                     <p>{title(a.kind)}</p>
+                  ) : 'scope' in a ? (
+                    <MissingEditor
+                      inPlan
+                      col={col}
+                      action={a}
+                      run={run}
+                      disabled={busy}
+                      change={(next) => change(actions.map((x) => (x === a ? next : x)))}
+                    />
                   ) : (
                     <label>
                       {t('Новое название', 'New name')}
@@ -290,11 +464,26 @@ function Plan({
           )}
         </p>
       )}
+      {missingValue && (
+        <p className="caption" role="status">
+          {t('Укажи в плане, чем заполнить пропуски.', 'Enter a fill value in the change plan.')}
+        </p>
+      )}
+      {actions.some(
+        (a) => 'scope' in a && actions.some((x) => x.columnId === a.columnId && x.kind === 'trim_text'),
+      ) && (
+        <p className="caption">
+          {t(
+            'Пропуски определяются до обрезки пробелов. Для остальных ячеек уберём пробелы по краям.',
+            'Missing cells are selected before trimming. Other cells will have outer whitespace trimmed.',
+          )}
+        </p>
+      )}
       <form
         className="prep-form"
         onSubmit={(e) => {
           e.preventDefault()
-          if (duplicate || busy || (kind === 'rename_column' && blank(newName))) return
+          if (duplicate || busy || incomplete) return
           change([...actions, candidate])
           reset()
         }}
@@ -309,6 +498,7 @@ function Plan({
               onChange={(e) => {
                 setColumn(e.target.value)
                 name('')
+                setFill('')
                 edit(true)
               }}
             >
@@ -326,15 +516,30 @@ function Plan({
               disabled={busy}
               onChange={(e) => {
                 setKind(e.target.value as Action['kind'])
+                setScope(run ? 'audit' : 'blank')
                 edit(true)
               }}
             >
               <option value="trim_text">{title('trim_text')}</option>
               <option value="rename_column">{title('rename_column')}</option>
+              <option value="normalize_missing">{title('normalize_missing')}</option>
+              <option value="fill_missing">{title('fill_missing')}</option>
             </select>
           </label>
         </div>
-        {kind === 'rename_column' ? (
+        {'scope' in candidate ? (
+          <MissingEditor
+            action={candidate}
+            run={run}
+            col={original(data, columnId)}
+            disabled={busy}
+            change={(next) => {
+              setScope(next.scope)
+              if (next.kind === 'fill_missing') setFill(next.value)
+              edit(true)
+            }}
+          />
+        ) : kind === 'rename_column' ? (
           <label>
             {t('Новое название', 'New name')}
             <input
@@ -357,11 +562,7 @@ function Plan({
           </p>
         )}
         <div className="prep-tools">
-          <button
-            className="outline"
-            type="submit"
-            disabled={busy || duplicate || (kind === 'rename_column' && blank(newName))}
-          >
+          <button className="outline" type="submit" disabled={busy || duplicate || incomplete}>
             {duplicate ? t('Уже в плане', 'Already in plan') : t('Добавить действие', 'Add action')}
           </button>
           {draft && (
@@ -391,7 +592,7 @@ function Plan({
         <button
           className="primary"
           type="button"
-          disabled={busy || !actions.length || invalid || draft}
+          disabled={busy || !actions.length || invalid || missingValue || draft}
           onClick={preview}
         >
           {t('Предпросмотр', 'Preview')}
@@ -494,7 +695,20 @@ function PreviewDetails({
       )}
       {!!preview.columns.length && (
         <section>
-          <h3>{t('Пробелы по краям', 'Outer whitespace')}</h3>
+          <h3>{t('Изменения по столбцам', 'Changes by column')}</h3>
+          {preview.columns
+            .filter((c) => c.missingAction)
+            .map((c) => (
+              <p key={c.columnId} className="caption">
+                <b>{show(c.name)}</b> ·{' '}
+                {c.missingAction === 'fill_missing'
+                  ? t('Заполнено', 'Filled')
+                  : t('Приведено к пустым', 'Standardized as empty')}{' '}
+                {n(c.replacedMissing ?? 0)}
+                {t(' из ', ' of ')}
+                {n(c.selectedMissing ?? 0)} {t('выбранных ячеек', 'selected cells')}
+              </p>
+            ))}
           <div
             className="table-scroll prep-trim"
             role="region"
@@ -528,8 +742,8 @@ function PreviewDetails({
           </div>
           <p className="caption">
             {t(
-              'Считаем только варианты написания, которые объединятся после удаления пробелов. Все строки сохранятся.',
-              'Only variants that merge after trimming are counted. All rows are preserved.',
+              'Считаем только варианты, которые объединятся после изменений. Все строки сохранятся.',
+              'Only variants that merge after the changes are counted. All rows are preserved.',
             )}
             {preview.mergedValues > 0 &&
               ' ' +
@@ -874,6 +1088,7 @@ function Workspace({
             </section>
             <Plan
               data={data}
+              run={run}
               actions={actions}
               change={edit}
               preview={() => void send('preview')}

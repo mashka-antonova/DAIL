@@ -11,6 +11,10 @@ import { takeText } from './open.ts'
 type Preview = Consent & { question: string; recalculate?: boolean }
 type Props = { project: Overview; table: string; data: Dataset; dialogId?: string }
 
+// Keep unsent drafts in this page's memory only. Changing the focus table
+// or switching to manual mode never submits a draft or records it in the URL.
+const drafts = new Map<string, string>()
+
 function Controls({
   message,
   busy,
@@ -112,13 +116,21 @@ export function Analyst({ project, table, data, dialogId }: Props) {
   const path = dialogId ? base + '/dialogs/' + dialogId : ''
   const room = useResource<Conversation>(path, (signal) => get(path, signal), true)
   const config = useConfig()
-  const [text, write] = useState('')
+  const draftKey = path || base
+  const [text, update] = useState(() => drafts.get(draftKey) ?? '')
+  function write(value: string) {
+    update(value)
+    drafts.delete(draftKey)
+    if (value) drafts.set(draftKey, value)
+    if (drafts.size > 24) drafts.delete(drafts.keys().next().value!)
+  }
   const [preview, review] = useState<Preview>()
   const [busy, wait] = useState(false)
   const [error, warn] = useState<Issue>()
   const box = useRef<HTMLTextAreaElement>(null)
   const consent = useRef<HTMLElement>(null)
   const report = useRef<HTMLDivElement>(null)
+  const dialogs = useRef<HTMLElement>(null)
   const alert = useRef<HTMLDivElement>(null)
   const messages = room.value?.messages ?? []
   const latest = messages.at(-1)
@@ -208,9 +220,10 @@ export function Analyst({ project, table, data, dialogId }: Props) {
       const result = action
         ? await post<ResultId>(base + '/messages/' + latest!.id + '/action', { action })
         : await post<ResultId>(base + '/ask', { token: preview!.token })
+      if (!action && drafts.get(draftKey)?.trim() === preview?.question) drafts.delete(draftKey)
       if (location.hash !== '#' + library.path) return
       review(undefined)
-      write('')
+      if (!action) write('')
       if (dialogId !== result.dialogId) navigate(route + result.dialogId)
       else {
         room.refresh()
@@ -254,6 +267,25 @@ export function Analyst({ project, table, data, dialogId }: Props) {
             <AnalystReport key={latest.id} message={latest} recalculate={recalculate(latest)}>
               <div className="va-controls">
                 <Controls message={latest} busy={busy} act={run} />
+                {!pending && !preview && (
+                  <div className="qa-actions va-jumps">
+                    {canWrite && (
+                      <button className="link" type="button" onClick={() => box.current?.focus()}>
+                        {t('К уточнению', 'Follow up')} ↓
+                      </button>
+                    )}
+                    <button
+                      className="link"
+                      type="button"
+                      onClick={() => {
+                        dialogs.current?.focus({ preventScroll: true })
+                        dialogs.current?.scrollIntoView({ block: 'start' })
+                      }}
+                    >
+                      {t('К диалогам', 'Conversations')}
+                    </button>
+                  </div>
+                )}
                 {!stale && (latest.state === 'error' || latest.state === 'stopped') && !preview && (
                   <button
                     type="button"
@@ -424,7 +456,12 @@ export function Analyst({ project, table, data, dialogId }: Props) {
           </div>
         )}
       </div>
-      <aside className="qa-history va-dialogs">
+      <aside
+        className="qa-history va-dialogs"
+        ref={dialogs}
+        tabIndex={-1}
+        aria-label={t('Диалоги проекта', 'Project conversations')}
+      >
         <div className="qa-actions">
           <b>{t('Диалоги проекта', 'Project conversations')}</b>
           {dialogId && (

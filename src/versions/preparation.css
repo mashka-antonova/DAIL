@@ -66,6 +66,24 @@
   .prep-plan .prep-list {
     max-height: 28dvh;
   }
+  .prep-plan .prep-list:has(.prep-missing) {
+    max-height: 52dvh;
+  }
+  .prep-missing {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prep-missing summary {
+    cursor: pointer;
+    color: var(--violet);
+  }
+  .prep-missing :is(input, select) {
+    width: 100%;
+    min-width: 0;
+  }
   .prep-recommend,
   .prep-action {
     display: grid;

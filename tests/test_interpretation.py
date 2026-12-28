@@ -124,6 +124,25 @@ class InterpretationFlow(unittest.TestCase):
         self.assertTrue(result["checksOnly"])
         self.assertIn("0\u00a0%", result["insight"]["answer"])
 
+    def test_structure_receives_only_complete_key_counts_for_identifiers(self):
+        rows = [f"privatecode{i//2};{i%2};user{i}@example.org" for i in range(20)]
+        ids = self.client.confirm(self.client.upload(
+            ("order_id;item_id;email\n" + "\n".join(rows)).encode(), filename="Orders.csv"
+        ), name="Keys")
+        self.v = "/projects/{projectId}/datasets/{datasetId}/versions/1".format(**ids)
+        self.response = plan(kind="structure", calculations=[], evidence=["column_01"],
+                             checks=[{"kind": "uniqueness", "columns": ["column_01", "column_02"]}])
+        self.final = json.dumps({"answer": "В таблице [[f1]] строк.", "limitation": ""})
+        self.ask(GRAIN)
+        _, result = self.submit()
+        self.assertIn(["c0", "c1"], result["grain"]["keys"])
+        facts = self.packet()["facts"]
+        self.assertEqual([(f["metric"],f["value"]) for f in facts if f["columns"]],
+                         [("complete",20), ("unique_tuples",20)])
+        self.assertNotIn("column_03", str(facts))
+        for value in ("privatecode", "example.org"):
+            self.assertNotIn(value, self.sent[-1])
+
     def test_no_second_call_for_small_table_or_clarification(self):
         self.table(4)
         self.ask()

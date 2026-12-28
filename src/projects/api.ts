@@ -253,7 +253,7 @@ export function describe(error: Issue, t: T) {
       `Слишком много полей. Допустимо до ${error.limit}. Проверь разделитель.`,
       `Column limit is ${error.limit}. Check the delimiter.`,
     ),
-    filename: t('Выбери один файл с расширением .csv.', 'Choose one file with a .csv extension.'),
+    filename: t('Нужен файл с расширением .csv.', 'Choose a file with a .csv extension.'),
     encoding: t(
       'Не удалось прочитать символы. Попробуй другую кодировку.',
       'Cannot read the characters. Try another encoding.',

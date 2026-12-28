@@ -201,7 +201,8 @@ class Versions:
                     detail=",".join(sorted({a.kind for a in request.actions})),
                 )
             original = data["columns"]
-            names, fields = plan(original, request.actions)
+            names, trims, replacements = plan(original, request.actions)
+            fields = sorted(trims.union(replacements))
             source = self.catalog.snapshot(data)
             if digest(source) != data["snapshotSha256"]:
                 raise Problem("storage", 503)
@@ -209,9 +210,15 @@ class Versions:
             target = self.file(key)
             keep = False
             try:
-                transform(source, target, fields)
+                # Only an explicitly selected and validated completed audit can
+                # authorize use of its missing-value rules.
+                audit = self.catalog.path.parent / "audits" / f"{run}.duckdb" if request.sourceRunId else None
+                counts = transform(source, target, trims, replacements, audit)
                 diff = difference(source, target, original, names, fields=fields)
-                merges(source, diff["columns"])
+                for column, i in zip(diff["columns"], fields, strict=True):
+                    if i in counts:
+                        column.update(counts[i], missingAction=replacements[i].kind)
+                merges(source, target, diff["columns"])
                 for k in ("mergedGroups", "mergedValues"):
                     diff[k] = sum(column[k] for column in diff["columns"])
                 expires = (datetime.now(UTC) + timedelta(minutes=30)).isoformat(

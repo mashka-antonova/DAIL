@@ -10,7 +10,6 @@ import {
   post,
   prepare,
   problem,
-  separator,
   type Issue,
   type Preview,
   type Saved,
@@ -19,6 +18,8 @@ import {
 import { navigate, useResource } from './library.ts'
 import { Back, Grid, Notice, ProjectForm } from './shared.tsx'
 import { attachNewTable } from '../assistant/Start.tsx'
+import { BatchImport } from './BatchImport.tsx'
+import { CsvFormat } from './CsvFormat.tsx'
 
 const defaults: Settings = { encoding: 'utf-8', delimiter: 'auto' }
 
@@ -34,6 +35,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
   const [target, setTarget] = useState(scope ?? '')
   const [fields, setFields] = useState({ name: '', description: '' })
   const [file, setFile] = useState<File>()
+  const [batch, setBatch] = useState<File[]>()
   const [settings, setSettings] = useState(defaults)
   const [preview, setPreview] = useState<Preview>()
   const [reading, setReading] = useState(false)
@@ -97,12 +99,13 @@ export function ImportCsv({ scope }: { scope?: string }) {
 
   function choose(files: FileList | null) {
     if (!files?.length || saving) return
-    if (files.length !== 1) {
+    if (files.length > 1) {
       release()
       setReading(false)
       setPreview(undefined)
       setFile(undefined)
-      setError({ code: 'filename' })
+      setError(undefined)
+      setBatch(Array.from(files))
       return
     }
     const selected = files[0]!
@@ -148,6 +151,17 @@ export function ImportCsv({ scope }: { scope?: string }) {
     (!preview.singleColumn || oneColumn) &&
     (!!target || !!fields.name.trim())
   const chooseButton = () => picker.current?.click()
+  if (batch)
+    return (
+      <BatchImport
+        files={batch}
+        scope={scope}
+        target={target}
+        setTarget={setTarget}
+        initial={fields}
+        cancel={() => setBatch(undefined)}
+      />
+    )
   return (
     <>
       <Back onClick={leave} disabled={saving}>
@@ -168,6 +182,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
         hidden
         ref={picker}
         type="file"
+        multiple
         accept=".csv,text/csv"
         onChange={(e) => {
           choose(e.target.files)
@@ -194,7 +209,10 @@ export function ImportCsv({ scope }: { scope?: string }) {
           </span>
           <b>{t('Выбрать CSV', 'Choose CSV')}</b>
           <span>
-            {t('Или перетащи сюда файл с заголовками', 'Or drop a file with column headers here')}
+            {t(
+              'Можно выбрать или перетащить сразу несколько файлов с заголовками',
+              'Select or drop one or more files with headers',
+            )}
           </span>
           {limits && (
             <small>
@@ -224,46 +242,12 @@ export function ImportCsv({ scope }: { scope?: string }) {
               </span>
             </div>
           </div>
-          <div className="format-options">
-            <label>
-              {t('Кодировка', 'Encoding')}
-              <select
-                value={settings.encoding}
-                disabled={reading || saving}
-                onChange={(e) =>
-                  void inspect(file, { ...settings, encoding: e.target.value as Settings['encoding'] })
-                }
-              >
-                <option value="utf-8">UTF-8</option>
-                <option value="windows-1251">Windows-1251</option>
-              </select>
-            </label>
-            <label>
-              {t('Разделитель', 'Delimiter')}
-              <select
-                value={settings.delimiter}
-                disabled={reading || saving}
-                onChange={(e) => void inspect(file, { ...settings, delimiter: e.target.value })}
-              >
-                <option value="auto">
-                  {preview && settings.delimiter === 'auto'
-                    ? t('Авто · ', 'Auto · ') + separator(preview.delimiter, t)
-                    : t('Автоматически', 'Automatic')}
-                </option>
-                {[',', ';', '\t'].map((symbol) => (
-                  <option key={symbol} value={symbol}>
-                    {separator(symbol, t)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="caption">
-              {t(
-                'Если буквы нечитаемы, смени кодировку. Если столбцы слиплись, смени разделитель.',
-                'Change encoding for unreadable letters or delimiter for merged columns.',
-              )}
-            </p>
-          </div>
+          <CsvFormat
+            settings={settings}
+            preview={preview}
+            disabled={reading || saving}
+            onChange={(format) => void inspect(file, format)}
+          />
           {reading && (
             <div className="reading" role="status">
               <progress />

@@ -201,15 +201,72 @@ export function GrainReport({
 }
 
 type ListProps = { data: Dataset; entries: Entries; path: string; grain?: Grain }
+
+function csvCell(value: string | number) {
+  const text = String(value)
+  // Keep user-authored headers and descriptions literal in spreadsheets.
+  return '"' + (/^\s*[=+@\-]/.test(text) ? "'" : '') + text.replaceAll('"', '""') + '"'
+}
+
 function FieldList({ data, entries, path, grain }: ListProps) {
   const {
     t,
     state: { lang },
   } = useDail()
   const [search, setSearch] = useState('')
+  const [updates, setUpdates] = useState<Record<string, Field>>({})
   const query = search.trim().toLowerCase()
   const matches = (field: Field) => field.name.toLowerCase().includes(query)
   const profiles = new Map(grain?.fields.map((f) => [f.columnId, f]))
+  function download() {
+    const header = [
+      t('Таблица', 'Table'),
+      t('Версия', 'Version'),
+      t('Столбец', 'Column'),
+      t('Тип', 'Type'),
+      t('Описание', 'Description'),
+      t('Статус', 'Status'),
+      t('Пустых', 'Empty'),
+      t('Разных значений', 'Distinct values'),
+      t('Уникальные ключи с этим полем', 'Unique keys containing this column'),
+    ]
+    const rows = entries.fields.map((original) => {
+      const field = updates[original.columnId] ?? original
+      const id = field.columnId
+      const profile = profiles.get(id)
+      const proposed = grain?.ai?.descriptions[id]
+      const saved = field.card.description
+      const text = saved || proposed || (profile && !profile.fromCard ? profile.description[lang] : '')
+      const status = !text
+        ? ''
+        : saved
+          ? t('Сохранено', 'Saved')
+          : proposed
+            ? t('Предложение ИИ', 'AI suggestion')
+            : t('Предложение DAIL', 'DAIL suggestion')
+      const keys = grain?.keys
+        .filter((key) => key.includes(id))
+        .map((key) => key.map((k) => data.columns[Number(k.slice(1))]).join(' + '))
+        .join(' | ')
+      return [
+        data.name,
+        data.version,
+        field.name,
+        label(field.type, t),
+        text,
+        status,
+        profile?.missing ?? '',
+        profile?.distinct ?? '',
+        keys ?? '',
+      ]
+    })
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n')
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
+    link.download = data.name.replace(/\.csv$/i, '') + '-' + data.version + '-dictionary.csv'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+  }
   return (
     <section className="paper dp-fields">
       <div className="grid-heading">
@@ -217,6 +274,9 @@ function FieldList({ data, entries, path, grain }: ListProps) {
           {t('Столбцы', 'Columns')}{' '}
           <span>· {entries.fields.filter(matches).length.toLocaleString(lang)}</span>
         </h2>
+        <button type="button" className="outline" onClick={download}>
+          {t('Скачать словарь CSV', 'Download dictionary CSV')}
+        </button>
         <input
           type="search"
           value={search}
@@ -227,8 +287,8 @@ function FieldList({ data, entries, path, grain }: ListProps) {
       </div>
       <p className="caption">
         {t(
-          'Сохранённые описания действуют для всех версий этой таблицы. Предложения можно изменить перед сохранением.',
-          'Saved descriptions apply to all versions of this table. You can edit suggestions before saving.',
+          'Описания общие для всех версий. В CSV войдут все столбцы с сохранёнными описаниями или предложениями. Черновики останутся здесь.',
+          'Saved descriptions apply to all versions. CSV includes all fields with saved descriptions or suggestions. Draft edits stay here.',
         )}
       </p>
       {!entries.fields.some(matches) && (
@@ -251,7 +311,8 @@ function FieldList({ data, entries, path, grain }: ListProps) {
               data={data}
               entries={entries}
               path={path}
-              field={field}
+              field={updates[field.columnId] ?? field}
+              update={(changed) => setUpdates((prev) => ({ ...prev, [changed.columnId]: changed }))}
               profile={profiles.get(field.columnId)}
               ai={grain?.ai}
             />
@@ -262,14 +323,18 @@ function FieldList({ data, entries, path, grain }: ListProps) {
   )
 }
 
-type RowProps = Omit<ListProps, 'grain'> & { field: Field; profile?: GrainField; ai?: Grain['ai'] }
+type RowProps = Omit<ListProps, 'grain'> & {
+  field: Field
+  profile?: GrainField
+  ai?: Grain['ai']
+  update: (f: Field) => void
+}
 
-function FieldRow({ data, entries, path, field: initial, profile, ai }: RowProps) {
+function FieldRow({ data, entries, path, field, profile, ai, update }: RowProps) {
   const {
     t,
     state: { lang },
   } = useDail()
-  const [field, update] = useState(initial)
   const [expanded, toggle] = useState<boolean>()
   const [draft, setDraft] = useState<string>()
   const dirty = draft !== undefined

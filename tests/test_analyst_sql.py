@@ -1,6 +1,7 @@
 """No account, network or real user files. Execute the SQL against synthetic Parquet."""
 import json
 import unittest
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -33,6 +34,42 @@ class AnalystQueries(unittest.TestCase):
 
     def open(self, check=lambda: None, hidden=None):
         return self.enterContext(Sandbox(self.sources, check, hidden))
+
+    def test_parent_values_cannot_be_summed_over_repeating_lines(self):
+        self.write("t1", [("A", "30"), ("B", "15")])
+        self.write("t2", [("A", "10"), ("A", "20"), ("B", "15")])
+        box = self.open()
+        for join in (" FROM t1 o JOIN t2 i ON i.c0=o.c0", " FROM t2 i JOIN t1 o ON o.c0=i.c0"):
+            for metric in ("sum", "avg"):
+                with self.assertRaisesRegex(SqlError, "duplicates measures"):
+                    box.inspect(f"SELECT {metric}(num(o.c1))" + join)
+            sql = "SELECT sum(CASE WHEN o.c0 = 'A' THEN num(i.c1) ELSE 0 END)" + join
+            box.inspect(sql)
+            self.assertEqual(box.execute(sql)["rows"], [[30]])
+
+    def test_composite_key_count_preserves_pairs_and_null_policy(self):
+        box = self.open()
+        q = "SELECT count(DISTINCT (c0,c1)) FROM t1 WHERE c0 IS NOT NULL AND c1 IS NOT NULL"
+        self.assertEqual(box.execute(q)["rows"], [[4]])
+        with self.assertRaisesRegex(SqlError, "scalar"):
+            box.execute("SELECT (c0,c1) FROM t1")
+
+    def test_local_timestamps_and_elapsed_time(self):
+        self.write("t1", [
+            ("2017-05-01 23:53:00", "2017-05-02T00:25:00.123456"),
+            ("01.05.2017 10:00", "01.05.2017 15:00:00"),
+            ("31.02.2017 10:00", "2017-05-02T00:25:00Z"),
+        ])
+        rows = self.open().execute("""
+            SELECT stamp_value(c0), stamp_value(c1),
+                   date_diff('microsecond', stamp_value(c0), stamp_value(c1)) AS elapsed
+            FROM t1 ORDER BY elapsed NULLS LAST
+        """)["rows"]
+        self.assertEqual(rows, [
+            ["2017-05-01T23:53:00", "2017-05-02T00:25:00.123456", 1920123456],
+            ["2017-05-01T10:00:00", "2017-05-01T15:00:00", 18000000000],
+            [None, None, None],
+        ])
 
     def test_measures_dates_subqueries_and_windows(self):
         box = self.open()
@@ -75,6 +112,7 @@ class AnalystQueries(unittest.TestCase):
             "leftRows": 7, "rightRows": 4, "leftUnique": 2, "rightUnique": 3,
             "leftBlank": 1, "rightBlank": 1, "leftMatched": 6, "rightMatched": 2,
             "matched": 2, "joinedRows": 6, "how": "LEFT",
+            "outputRows": 7, "repeatedLeft": False, "repeatedRight": True, "fanout": False,
         }]
         box = self.open()
         with self.assertRaises(SqlError):
@@ -103,6 +141,80 @@ class AnalystQueries(unittest.TestCase):
         with self.assertRaisesRegex(SqlError, "million"):
             self.open().inspect(sql)
 
+    def test_three_table_revenue_and_independent_detail_tables(self):
+        order, other, customer, second = [v * 32 for v in "abcd"]
+        self.write("t1", [(order, customer), (other, second)])
+        self.write("t2", [(order, "60,00"), (order, "40.00"), (other, "80.25")])
+        self.write("t3", [(customer, "SP"), (second, "RJ")])
+        self.write("t4", [(order, "80"), (order, "20"), (other, "80.25")])
+        query = """SELECT c.c1, sum(num(i.c1)) AS amount
+                   FROM t2 i JOIN t1 o ON o.c0=i.c0 JOIN t3 c ON c.c0=o.c1
+                   GROUP BY 1 ORDER BY amount DESC"""
+        box = self.open()
+        with self.assertRaisesRegex(SqlError, "Review"):
+            box.execute(query)
+        first, last = box.inspect(query)
+        self.assertEqual(first["kind"], "many_to_one")
+        self.assertEqual((last["via"], last["chainRows"], last["fanout"]), ("t2.c0=t1.c0", 3, False))
+        # With one order per customer, the customer still repeats for its two positions.
+        self.assertEqual(last["kind"], "one_to_one")
+        self.assertTrue(last["repeatedRight"])
+        self.assertEqual(box.execute(query)["rows"], [["SP", 100], ["RJ", 80.25]])
+        with self.assertRaisesRegex(SqlError, "Review"):
+            box.execute(query.replace("JOIN t3", "LEFT JOIN t3"))
+        with self.assertRaisesRegex(SqlError, "hidden"):
+            self.open(hidden={"t3": {"c0"}}).inspect(query)
+
+        # Two positions and two payments on one order form four pairs.
+        # Safe diagnostics remain available, but not the inflated sum of 280.25.
+        direct = " FROM t2 i JOIN t4 p ON i.c0=p.c0"
+        chain = " FROM t1 o JOIN t2 i ON i.c0=o.c0 JOIN t4 p ON p.c0=o.c0"
+        for source in (direct, chain):
+            check = "SELECT count(*), count(DISTINCT i.c0)" + source
+            self.assertTrue(box.inspect(check)[-1]["fanout"])
+            self.assertEqual(box.execute(check)["rows"], [[5, 2]])
+            for aggregate in ("sum", "avg", "mean"):
+                with self.assertRaisesRegex(SqlError, "Join duplicates measures"):
+                    box.inspect(f"SELECT round({aggregate}(num(i.c1)),2)" + source)
+        for table in ("t2", "t4"):
+            self.assertEqual(box.execute(f"SELECT sum(num(c1)) FROM {table}")["rows"], [[180.25]])
+
+    def test_chain_cardinality_with_nulls_orphans_and_both_possible_middle_tables(self):
+        self.write("t1", [("a", "I"), ("a", "J"), ("b", "I"), ("c", "J"), ("", "K")])
+        self.write("t2", [("a", "I"), ("b", "J"), ("b", "K"), ("d", "J"), ("", "K")])
+        self.write("t3", [("I",), ("I",), ("J",), ("",)])
+        box = self.open()
+        for mid, first, last in product(("a", "b"), ("LEFT", "INNER"), ("LEFT", "INNER")):
+            sql = (f"SELECT count(*) FROM t1 a {first} JOIN t2 b ON a.c0=b.c0 "
+                   f"{last} JOIN t3 c ON {mid}.c1=c.c0")
+            with self.subTest(sql=sql):
+                start, end = box.inspect(sql)
+                self.assertEqual(start["outputRows"], 6 if first == "LEFT" else 4)
+                actual = box.execute(sql)["rows"][0][0]
+                self.assertEqual(end["chainRows"], actual)
+                self.assertEqual(end["outputRows"], actual)
+
+    def test_no_matching_keys_chain_limit_and_unrelated_duplicate_keys(self):
+        self.write("t1", [("k", "p")])
+        self.write("t2", [("k",)] * 1500)
+        self.write("t3", [("p",)] * 1500)
+        sql = "SELECT count(*) FROM t1 JOIN t2 ON t1.c0=t2.c0 JOIN t3 ON t3.c0=t1.c1"
+        with self.assertRaisesRegex(SqlError, "million"):
+            self.open().inspect(sql)  # 1,500 on both edges but 2,250,000 in the chain.
+        self.write("t1", [("a", "X"), ("b", "Y"), ("b", "Y")])
+        self.write("t2", [("a",), ("c",), ("c",)])
+        self.write("t3", [("Y",)])
+        box = self.open()
+        with self.assertRaisesRegex(SqlError, "No matching keys"):
+            box.inspect(sql)  # Each pair overlaps, but no common path survives.
+        with self.assertRaisesRegex(SqlError, "No matching keys"):
+            box.inspect("SELECT count(*) FROM t1 LEFT JOIN t3 ON t1.c0=t3.c0")
+        good = "SELECT sum(1) FROM t1 JOIN t2 ON t1.c0=t2.c0"
+        link, = box.inspect(good)
+        self.assertEqual(link["kind"], "many_to_many")
+        self.assertFalse(link["fanout"])
+        self.assertEqual(box.execute(good)["rows"], [[1]])
+
     def test_hidden_values_are_unavailable_even_in_projections(self):
         box = self.open(hidden={"t1": {"c2", "c4"}, "t2": {"c0", "c1"}})
         self.assertEqual(box.execute("SELECT count(c2), max(c4), count(c0), count(*) FROM t1")["rows"],
@@ -112,6 +224,8 @@ class AnalystQueries(unittest.TestCase):
             box.inspect("SELECT count(*) FROM t1 JOIN t2 ON t1.c0=t2.c1")
 
     def test_unsupported_sources_statements_and_joins(self):
+        self.write("t3", [("N",)])
+        self.write("t4", [("N",)])
         box = self.open()
         for sql in (
             "UPDATE t1 SET c1='X'", "DROP TABLE t1", "SET threads=4",
@@ -131,6 +245,11 @@ class AnalystQueries(unittest.TestCase):
             "WITH t1 AS (SELECT * FROM t2) SELECT * FROM t1",
             "WITH hidden AS (SELECT * FROM range(3)) SELECT * FROM hidden",
             "SELECT count(*) FROM t1 AS a(c4) JOIN t2 b ON a.c4=b.c0",
+            "SELECT * FROM t1 JOIN t2 ON t1.c0=t2.c1 JOIN t3 ON t1.c0=t2.c1",
+            "SELECT * FROM t1 JOIN t2 ON t1.c0=t2.c1 JOIN t3 ON t1.c0<>t3.c0",
+            "SELECT * FROM t1 JOIN t2 ON t1.c0=t2.c1 JOIN t1 a ON a.c0=t2.c1",
+            "SELECT * FROM t1 JOIN t2 ON t1.c0=t2.c1 JOIN t3 t2 ON t1.c0=t2.c0",
+            "SELECT * FROM t1 JOIN t2 ON t1.c0=t2.c1 JOIN t3 ON t1.c0=t3.c0 JOIN t4 ON t3.c0=t4.c0",
         ):
             with self.subTest(sql=sql), self.assertRaises(SqlError):
                 box.inspect(sql)

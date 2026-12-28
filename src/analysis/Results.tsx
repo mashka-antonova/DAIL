@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useDail } from '../ui.tsx'
-import { cellText, plotFields, type Query } from './analyst.ts'
+import type { T } from '../core/demo.ts'
+import { cellText, plotFields, sqlLegend, timeline, type Query, type Table } from './analyst.ts'
 
 function ResultTable({ query }: { query: Query }) {
   const {
@@ -31,7 +32,10 @@ function ResultTable({ query }: { query: Query }) {
           {query.rows.map((row, i) => (
             <tr key={i}>
               {row.map((cell, j) => (
-                <td className={typeof cell === 'number' ? 'va-number' : undefined} key={j}>
+                <td
+                  className={typeof cell === 'number' || cell == null ? 'va-number' : undefined}
+                  key={j}
+                >
                   {format(cell)}
                 </td>
               ))}
@@ -43,7 +47,7 @@ function ResultTable({ query }: { query: Query }) {
   )
 }
 
-type Point = { label: string; value: number }
+type Point = { label: string; value: number | null }
 type Series = { points: Point[]; title: string }
 
 function Bars({ points, title }: Series) {
@@ -51,7 +55,7 @@ function Bars({ points, title }: Series) {
     state: { lang },
   } = useDail()
   const format = cellText(lang)
-  const values = points.map((p) => p.value)
+  const values = points.map((p) => p.value ?? 0)
   const min = Math.min(0, ...values)
   const max = Math.max(0, ...values)
   const scale = (n: number) => 100 * (n / (max - min || 1))
@@ -63,13 +67,15 @@ function Bars({ points, title }: Series) {
           <div className="va-bar" key={i}>
             <span>{label}</span>
             <div className="va-track" aria-hidden="true">
-              <i
-                className={value < 0 ? 'negative' : undefined}
-                style={{
-                  left: scale(Math.min(value, 0) - min) + '%',
-                  width: scale(Math.abs(value)) + '%',
-                }}
-              />
+              {value != null && (
+                <i
+                  className={value < 0 ? 'negative' : undefined}
+                  style={{
+                    left: scale(Math.min(value, 0) - min) + '%',
+                    width: scale(Math.abs(value)) + '%',
+                  }}
+                />
+              )}
               {min < 0 && <span style={{ left: scale(-min) + '%' }} />}
             </div>
             <strong>{format(value)}</strong>
@@ -80,15 +86,15 @@ function Bars({ points, title }: Series) {
   )
 }
 
-function Trend({ points, title }: Series) {
+function Trend({ points, title, positions }: Series & { positions: number[] }) {
   const {
     state: { lang },
   } = useDail()
   const format = cellText(lang)
-  const values = points.map((p) => p.value)
+  const values = points.flatMap((p) => (p.value == null ? [] : [p.value]))
   const min = Math.min(...values)
   const max = Math.max(...values)
-  const x = (i: number) => 6 + (488 * i) / (points.length - 1)
+  const x = (i: number) => 6 + 488 * positions[i]!
   const y = (n: number) => (min === max ? 76 : 146 - 140 * ((n - min) / (max - min)))
   return (
     <figure className="va-chart">
@@ -103,24 +109,33 @@ function Trend({ points, title }: Series) {
             {[6, 76, 146].map((y) => (
               <path key={y} d={'M0 ' + y + ' h500'} stroke="currentColor" opacity=".18" />
             ))}
-            <polyline
-              points={points.map((p, i) => x(i) + ',' + y(p.value)).join(' ')}
+            <path
+              d={points
+                .map((p, i) =>
+                  p.value == null
+                    ? ''
+                    : (points[i - 1]?.value == null ? 'M' : 'L') + x(i) + ' ' + y(p.value),
+                )
+                .join(' ')}
               stroke="currentColor"
               fill="none"
               strokeWidth="2.5"
               strokeLinejoin="round"
             />
-            {points.map((p, i) => (
-              <circle
-                key={i}
-                cx={x(i)}
-                cy={y(p.value)}
-                r={points.length > 40 ? 2 : 4}
-                fill="currentColor"
-              >
-                <title>{p.label + ' · ' + format(p.value)}</title>
-              </circle>
-            ))}
+            {points.map(
+              (p, i) =>
+                p.value != null && (
+                  <circle
+                    key={i}
+                    cx={x(i)}
+                    cy={y(p.value)}
+                    r={points.length > 40 ? 2 : 4}
+                    fill="currentColor"
+                  >
+                    <title>{p.label + ' · ' + format(p.value)}</title>
+                  </circle>
+                ),
+            )}
           </svg>
           <div className="va-endpoints">
             <span>{points[0]?.label}</span>
@@ -157,37 +172,84 @@ function chartFor(
   if (measure == null) return null
   const points = rows.map((r) => ({
     label: dimensions.map((i) => format(r[i])).join(' · '),
-    value: r[measure] as number,
+    value: typeof r[measure] === 'number' ? r[measure] : null,
   }))
   const title = columns[measure] + ' · ' + dimensions.map((i) => columns[i]).join(' / ')
-  if (
-    chart === 'line' &&
-    dimensions.length === 1 &&
-    new Set(points.map((p) => p.label)).size === rows.length
-  )
-    return <Trend points={points} title={title} />
+  if (chart === 'line' && dimensions.length === 1) {
+    const positions = timeline(rows.map((r) => r[dimensions[0]!]))
+    if (positions) return <Trend points={points} title={title} positions={positions} />
+  }
   return <Bars points={points} title={title} />
 }
 
-export function Results({ query }: { query: Query }) {
+export function sqlIssue(error: string, t: T) {
+  if (/^Join duplicates measures/i.test(error))
+    return t(
+      'Расчёт остановлен. После объединения одна сумма могла попасть в расчёт несколько раз. Проверь итоги по каждой таблице отдельно.',
+      'This calculation was blocked because the join could count an amount more than once. Check totals for each table separately.',
+    )
+  if (/^No matching keys/i.test(error))
+    return t(
+      'Общих значений в выбранных столбцах нет. Проверь написание и формат ключей.',
+      'There are no shared values. Check the spelling and format of the keys.',
+    )
+  if (/^Join exceeds/i.test(error))
+    return t(
+      'После объединения получилось бы больше двух миллионов строк. Выбери столбцы с меньшим числом повторов.',
+      'The join would produce over two million rows. Choose keys with fewer duplicates.',
+    )
+  if (/^Use one|^Review the join/i.test(error))
+    return t(
+      'Так связать таблицы за один шаг нельзя. Начни с двух таблиц с общим ключом.',
+      'This join could not be run in one step. Start with two tables that share a key.',
+    )
+  if (/hidden column/i.test(error))
+    return t(
+      'Выбранный столбец скрыт от ИИ. Используй другой ключ.',
+      'This column is hidden from the analyst. Choose another key.',
+    )
+  if (/memory limit|time limit/i.test(error))
+    return t(
+      'Расчёт превысил лимит памяти или времени. Сузь период или уменьши число групп.',
+      'The calculation exceeded the memory or time limit. Narrow the period or reduce the number of groups.',
+    )
+  if (/nonfinite/i.test(error))
+    return t(
+      'В расчёте нет конечного числа. Проверь, есть ли группы с нулевым знаменателем.',
+      'The calculation produced a non-finite value. Check for groups with a zero denominator.',
+    )
+  if (/^Check column|^Unknown table/i.test(error))
+    return t(
+      'Не удалось сопоставить таблицы, столбцы или их типы. Проверь названия и единицы измерения.',
+      'Could not match tables, columns or data types. Check field names and units.',
+    )
+  if (/at most 20 columns/i.test(error))
+    return t(
+      'В результате больше 20 столбцов. Выбери меньше показателей.',
+      'The result exceeds 20 columns. Choose fewer metrics.',
+    )
+  return t(
+    'DAIL не смог выполнить предложенный запрос. Причина указана под SQL. Этот расчёт не использован в выводах.',
+    'DAIL could not execute this calculation. See the SQL details for the reason. This result was excluded.',
+  )
+}
+
+export function Results({ query, tables }: { query: Query; tables: Table[] }) {
   const { t, state } = useDail()
   const [selected, select] = useState<number>()
   const fields = plotFields(query)
   const measure = selected ?? fields?.preferred
+  const unavailable = measure == null ? 0 : query.rows.filter((row) => row[measure] == null).length
+  const legend = sqlLegend(query.sql, tables)
   const chart = chartFor(query, cellText(state.lang), fields?.dimensions ?? [], measure)
   return (
-    <section className="va-query">
+    <section className="va-query" tabIndex={-1}>
       <h3>{query.title}</h3>
       {query.reason && <p className="qa-caption">{query.reason}</p>}
       {query.pending ? (
         <p>{t('Расчёт ещё не выполнен.', 'Calculation not yet run.')}</p>
       ) : query.error ? (
-        <p className="qa-note">
-          {t(
-            'Этот расчёт не получился. Его нельзя использовать для выводов.',
-            'This calculation failed. It cannot support a conclusion.',
-          )}
-        </p>
+        <p className="qa-note">{sqlIssue(query.error, t)}</p>
       ) : !query.rows.length ? (
         <p>{t('Подходящих строк нет.', 'No matching rows.')}</p>
       ) : (
@@ -204,9 +266,23 @@ export function Results({ query }: { query: Query }) {
               </select>
             </label>
           )}
+          {unavailable > 0 && (
+            <p className="qa-caption">
+              {t('Нет значения в строках', 'Rows with no value')} · {unavailable} {t('из', 'of')}{' '}
+              {query.rows.length}.{' '}
+              {t('Пропуски не приравнены к нулю.', 'Missing values are distinct from zero.')}
+            </p>
+          )}
           {chart}
           {(!chart || query.chart === 'table') && <ResultTable query={query} />}
         </>
+      )}
+      {query.sentRows != null && query.sentRows < query.rows.length && (
+        <p className="qa-note">
+          {t('Codex увидел только часть расчёта', 'Codex saw part of this calculation')} ·{' '}
+          {query.sentRows} {t('из', 'of')} {query.rows.length}.{' '}
+          {t('Остальные строки доступны только в DAIL.', 'The other rows are available in DAIL only.')}
+        </p>
       )}
       {query.truncated && (
         <p className="qa-note">
@@ -225,11 +301,29 @@ export function Results({ query }: { query: Query }) {
           <ResultTable query={query} />
         </details>
       )}
-      <details>
+      <details className="va-sql">
         <summary>{t('Показать запрос SQL', 'Show SQL query')}</summary>
+        {legend.map(({ id, table, fields }) => (
+          <div className="va-source" key={id}>
+            <strong>
+              <code>{id}</code> · <bdi>{table.name}</bdi> · V{table.versionId}
+            </strong>
+            <div className="va-fields">
+              {fields.map((index) => (
+                <span key={index}>
+                  <code>
+                    {id}.c{index}
+                  </code>{' '}
+                  <bdi>{table.columns[index]}</bdi>
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
         <pre dir="ltr">
           <code>{query.sql}</code>
         </pre>
+        {query.error && <p className="qa-caption">{query.error}</p>}
       </details>
     </section>
   )

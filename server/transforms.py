@@ -1,4 +1,4 @@
-"""Two explicit transformations over stable row positions and technical column IDs."""
+"""Explicit transformations over stable row positions and technical column IDs."""
 
 from pathlib import Path
 from typing import Annotated, Literal
@@ -9,12 +9,13 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field
 
+from .audit_engine import database
 from .import_csv import BATCH_ROWS, Problem
 
 # The exact Unicode characters removed by Python str.strip(), including
 # non-breaking spaces and the four ASCII record separators.
 WHITESPACE = "".join(chr(i) for i in range(0x3100) if chr(i).isspace())
-ALGORITHM = "DAIL preparation 1.0"
+ALGORITHM = "DAIL preparation 1.1"
 Column = Annotated[str, Field(pattern=r"^c(0|[1-9][0-9]{0,2})$")]
 
 
@@ -33,9 +34,22 @@ class Rename(Strict):
     newName: str = Field(max_length=1000)
 
 
+class Normalize(Strict):
+    kind: Literal["normalize_missing"]
+    columnId: Column
+    scope: Literal["blank", "audit"]
+
+
+class Fill(Strict):
+    kind: Literal["fill_missing"]
+    columnId: Column
+    scope: Literal["empty", "blank", "audit"]
+    value: str = Field(min_length=1, max_length=120)
+
+
 class Preview(Strict):
-    actions: list[Annotated[Trim | Rename, Field(discriminator="kind")]] = Field(
-        min_length=1, max_length=400
+    actions: list[Annotated[Trim | Rename | Normalize | Fill, Field(discriminator="kind")]] = Field(
+        min_length=1, max_length=600
     )
     epoch: int | None = Field(default=None, ge=0)
     sourceRunId: str | None = Field(default=None, max_length=64)
@@ -45,6 +59,7 @@ def plan(columns, actions):
     """Apply renames simultaneously so swapping two distinct labels is well-defined."""
     names = columns.copy()
     to_trim = set()
+    replacements = {}
     seen = set()
     for step in actions:
         i = int(step.columnId[1:])
@@ -53,6 +68,14 @@ def plan(columns, actions):
         seen.add((i, step.kind))
         if isinstance(step, Trim):
             to_trim.add(i)
+        elif isinstance(step, (Normalize, Fill)):
+            # One replacement per field. Deciding missingness on the original
+            # snapshot makes a combined plan independent of the action order.
+            if i in replacements:
+                raise Problem("invalid")
+            if isinstance(step, Fill) and (not step.value.strip() or "\x00" in step.value):
+                raise Problem("invalid")
+            replacements[i] = step
         else:
             if not step.newName.strip():
                 raise Problem("empty_header", column=i + 1)
@@ -62,24 +85,62 @@ def plan(columns, actions):
     for i, name in enumerate(names):
         if name in names[:i]:
             raise Problem("duplicate_header", column=i + 1)
-    return names, sorted(to_trim)
+    return names, to_trim, replacements
 
 
-def transform(source: Path, target: Path, fields: list[int]):
+def audit_masks(source, path, replacements):
+    fields = [i for i, step in replacements.items() if step.scope == "audit"]
+    if not fields:
+        return {}
+    if path is None:
+        raise Problem("invalid")
+    # Read the selected run's immutable, per-cell decisions. No reinterpretation
+    # of service codes, zero, case sensitivity or per-field policy here.
+    masks = {}
+    with database(path, source, reading=True) as db:
+        for start in range(0, len(fields), 24):
+            part = fields[start : start + 24]
+            terms = ",".join(f"substr(mask,{i + 1},1)='1'" for i in part)
+            table = db.sql(f"SELECT {terms} FROM pattern_rows ORDER BY rid").to_arrow_table()
+            for i, col in zip(part, table.columns, strict=True):
+                masks[i] = col.combine_chunks()
+    return masks
+
+
+def transform(source: Path, target: Path, fields, replacements, audit_path):
+    masks = audit_masks(source, audit_path, replacements)
+    counts = {i: {"selectedMissing": 0, "replacedMissing": 0} for i in replacements}
     with (
         pq.ParquetFile(source) as file,
         pq.ParquetWriter(
             target, file.schema_arrow, compression="snappy", write_statistics=False
         ) as writer,
     ):
+        if any(len(mask) != file.metadata.num_rows for mask in masks.values()):
+            raise Problem("storage", 503)
+        offset = 0
         for batch in file.iter_batches(batch_size=BATCH_ROWS, use_threads=False):
             arrays = batch.columns
             for i in fields:
                 arrays[i] = pc.utf8_trim(arrays[i], WHITESPACE)
+            for i, step in replacements.items():
+                raw = batch.column(i)
+                if step.scope == "audit":
+                    mask = masks[i].slice(offset, len(batch))
+                elif step.scope == "empty":
+                    mask = pc.equal(raw, "")
+                else:
+                    mask = pc.equal(pc.utf8_trim(raw, WHITESPACE), "")
+                value = step.value if isinstance(step, Fill) else ""
+                counts[i]["selectedMissing"] += pc.sum(mask).as_py()
+                counts[i]["replacedMissing"] += pc.sum(pc.and_(mask, pc.not_equal(raw, value))).as_py()
+                arrays[i] = pc.if_else(mask, value, arrays[i])
             writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=batch.schema))
+            offset += len(batch)
+    return counts
 
 
-def merges(source: Path, details):
+def merges(source: Path, target: Path, details):
     """Count losing a spelling separately from the number of combined categories."""
     if not any(d["changedCells"] for d in details):
         return
@@ -96,11 +157,14 @@ def merges(source: Path, details):
                 continue
             # columnId is generated from a validated integer index.
             ref = field["columnId"]
+            # Group by actual output so counts also apply to combined plans.
             k, n = db.execute(
                 f"""select count(*), coalesce(sum(spellings-1),0)
-                from (select count(distinct {ref}) spellings from read_parquet(?)
-                      group by trim({ref},?) having count(distinct {ref})>1)""",
-                [str(source), WHITESPACE],
+                from (select count(distinct a.{ref}) spellings
+                      from read_parquet(?, file_row_number=true) a
+                      join read_parquet(?, file_row_number=true) b using(file_row_number)
+                      group by b.{ref} having count(distinct a.{ref})>1)""",
+                [str(source), str(target)],
             ).fetchone()
             field.update(mergedGroups=k, mergedValues=n)
 

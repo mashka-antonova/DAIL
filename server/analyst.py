@@ -3,7 +3,6 @@ import json
 import subprocess
 import threading
 import time
-from collections import deque
 from typing import Literal
 
 from fastapi import APIRouter
@@ -90,24 +89,28 @@ def summary(row, current):
 def history(db, dialog_id, before=None):
     if not dialog_id:
         return [], []
-    turns, agreements = deque(maxlen=6), deque(maxlen=12)
+    # Fetch only the six most recent relevant bodies. Old result tables can
+    # dwarf the question text. Retain the last twelve distinct agreements
+    # independently, including those outside the six-turn window.
+    scope = """FROM analyst_messages WHERE dialogId=? AND state IN ('done','clarify')"""
+    args = [dialog_id]
+    if before:
+        scope += " AND rowid < (SELECT rowid FROM analyst_messages WHERE id=?)"
+        args.append(before)
+    agreements = [row["memory"] for row in db.execute(
+        "SELECT memory " + scope + " AND memory<>'' GROUP BY memory ORDER BY max(rowid) DESC LIMIT 12",
+        args,
+    )]
+    turns = []
     for row in db.execute(
-        "SELECT id,state,body,memory FROM analyst_messages WHERE dialogId=? ORDER BY rowid", (dialog_id,)
+        "SELECT body " + scope + " ORDER BY rowid DESC LIMIT 6", args
     ):
-        if row["id"] == before:
-            break
-        if row["state"] not in ("done", "clarify"):
-            continue
         entry = json.loads(row["body"])
-        if row["memory"]:
-            if row["memory"] in agreements:
-                agreements.remove(row["memory"])
-            agreements.append(row["memory"])
         # Keep a rolling window for the model. The entire dialogue stays available locally.
         turns.append({"question": entry["question"], "answer": entry["answer"][:1200],
                       "method": entry["method"][:600],
                       "sql": [q["sql"][:1500] for q in entry["queries"] if not q["error"]][:3]})
-    return list(turns), list(agreements)
+    return turns[::-1], agreements[::-1]
 
 
 class Analyst:
@@ -447,6 +450,8 @@ class Work:
                 self.tokens += self.info.get("tokens", 0)
             self.check(True)
             require(msg["calls"] == self.turn, "protocol")
+            for query, packet in zip(msg["queries"], results, strict=True):
+                query["sentRows"] = len(packet["rows"])
             choice = read_decision(raw, results)
             if choice.memory and shared(choice.memory) != HIDDEN:
                 self.memory = choice.memory

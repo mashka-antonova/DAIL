@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { parse } from 'csv-parse/sync'
 
 // Start on the 8-row coupon CSV. Only a local profile and one manual dictionary edit.
 export async function dictionary(page, shot) {
@@ -39,6 +41,14 @@ export async function dictionary(page, shot) {
   assert.equal(await description.inputValue(), custom)
   await click('Сохранить в словаре', campaign)
   await campaign.getByText('Сохранено на компьютере').waitFor()
+  await search.fill('channel')
+  const csv = page.waitForEvent('download')
+  await click('Скачать словарь CSV')
+  const exported = parse(await readFile(await (await csv).path()), { bom: true, delimiter: ';' })
+  assert.equal(exported.length, 6)
+  assert.equal(exported[4][2], 'campaign')
+  assert.deepEqual(exported[4].slice(4, 8), [custom, 'Сохранено', '0', '2'])
+  await search.clear()
   await page.setViewportSize({ width: 320, height: 710 })
   await shot('dictionary-profile-mobile')
   await page.setViewportSize(size)

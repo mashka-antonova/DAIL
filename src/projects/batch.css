@@ -1,0 +1,33 @@
+#dail-solstice .library .batch-files {
+  display: grid;
+  gap: 4px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 4px;
+  button {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    justify-content: space-between;
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--soft);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.55;
+    b {
+      overflow-wrap: anywhere;
+      min-width: 0;
+    }
+    span {
+      color: var(--mut);
+      font-variant-numeric: tabular-nums;
+    }
+    &:hover,
+    &[aria-pressed='true'] {
+      color: var(--violet);
+      box-shadow: inset 0 0 0 1px var(--violet);
+    }
+  }
+}
