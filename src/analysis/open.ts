@@ -53,11 +53,15 @@ export async function fromHome(
   quick: boolean,
 ) {
   const table = 'project/' + source.projectId + '/' + source.datasetId
+  if (withAssistant()) {
+    transfer = { table, question }
+    return table + '/analysis/chat'
+  }
   const path =
     recordPath(source.projectId, source.datasetId) + '/versions/' + source.versionId + '/questions'
   const next = await post<Draft>(path, {
     question,
-    mode: withAssistant() ? 'report' : quick ? 'auto' : 'review',
+    mode: quick ? 'auto' : 'review',
     epoch: source.epoch,
     requestId: requestId(),
   })

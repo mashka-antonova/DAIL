@@ -7,10 +7,11 @@ import { baseFor } from '../assistant/Ask.tsx'
 import { useEntries } from '../assistant/Context.tsx'
 import { Builder, describe, starters } from './fields.tsx'
 import { Report } from './Report.tsx'
-import { AgentReview } from './AgentReview.tsx'
+import { Analyst } from './Analyst.tsx'
 import { Advisor } from './Advisor.tsx'
+import { AnalysisMode } from './AnalysisMode.tsx'
 import { blankSpec, type Draft, type Spec } from './types.ts'
-import { requestId, takeText, withAssistant, preferAssistant } from './open.ts'
+import { requestId, takeText, withAssistant, preferAssistant, openAnalysis } from './open.ts'
 import './analysis.css'
 
 type Item = { id: string; question: string; time: string; ready: number }
@@ -59,6 +60,81 @@ export function Tabs({
 }
 
 export function Analysis({ data, project, questionId }: Props) {
+  const { t, state } = useDail()
+  const table = 'project/' + project.id + '/' + data.id
+  const dialogId = questionId?.match(/^d[a-f0-9]{32}$/)?.[0]
+  const ai = questionId ? !!dialogId || questionId === 'chat' : withAssistant()
+  return (
+    <>
+      <Back onClick={() => navigate('project/' + project.id)}>
+        {t('Обзор проекта', 'Project overview') + ' · ' + project.name}
+      </Back>
+      <div className="project-head qa-head">
+        <div>
+          <span className="minor">
+            {ai
+              ? t('Рабочие таблицы проекта', 'Working tables in the project') +
+                ' · ' +
+                project.datasets.length
+              : t('Рабочая версия', 'Working version') +
+                ' · ' +
+                data.version +
+                ' · ' +
+                t('Записей', 'Records') +
+                ' · ' +
+                data.rows.toLocaleString(state.lang)}
+          </span>
+          <h1>{t('Анализ данных', 'Data analysis')}</h1>
+        </div>
+        {project.datasets.length > 1 ? (
+          <label>
+            {ai ? t('Основная таблица', 'Primary table') : t('Таблица для анализа', 'Table to analyze')}
+            <select
+              value={data.id}
+              onChange={(e) =>
+                navigate(
+                  'project/' +
+                    project.id +
+                    '/' +
+                    e.target.value +
+                    '/analysis/' +
+                    (ai ? dialogId || 'chat' : 'manual'),
+                )
+              }
+            >
+              {project.datasets.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} · {d.version}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <b>{data.name}</b>
+        )}
+      </div>
+      <Tabs table={table} active="analysis" />
+      <AnalysisMode
+        ai={ai}
+        choose={(next) => {
+          preferAssistant(next)
+          if (next !== ai) navigate(table + '/analysis/' + (next ? 'chat' : 'manual'))
+        }}
+      />
+      {ai ? (
+        <Analyst data={data} project={project} table={table} dialogId={dialogId} />
+      ) : (
+        <Manual
+          data={data}
+          project={project}
+          questionId={questionId === 'manual' ? undefined : questionId}
+        />
+      )}
+    </>
+  )
+}
+
+function Manual({ data, project, questionId }: Props) {
   const { t, state, library } = useDail()
   const table = 'project/' + project.id + '/' + data.id
   const path = baseFor(project.id, data) + '/questions'
@@ -76,15 +152,12 @@ export function Analysis({ data, project, questionId }: Props) {
   const [params, change] = useState<Spec>()
   const [dismissed, dismiss] = useState(false)
   const [follow, tie] = useState(true)
-  const [agent, enable] = useState(withAssistant)
-  const [editing, edit] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const editor = useRef<HTMLDivElement>(null)
   const busy = !!pending
   const loaded = entry?.result
   const hasCalculation = loaded && !loaded.grain && !loaded.checksOnly && !loaded.ranking
-  const review = entry && !loaded && (entry.source === 'report' || entry.source === 'ai')
-  const spec = params ?? (!dismissed && entry && !loaded && !review ? entry.spec : undefined)
+  const spec = params ?? (!dismissed && entry && !loaded ? entry.spec : undefined)
   const previous = history.value?.find((h) => h.id === entry?.previousId)
   const route = table + '/analysis'
   const link = (key: string) => route + '/' + key + '/' + data.versionId
@@ -92,14 +165,14 @@ export function Analysis({ data, project, questionId }: Props) {
     const draft = takeText(table)
     if (draft && !questionId) {
       write(draft)
-      void ask(agent ? 'report' : 'auto', draft)
+      void ask('auto', draft)
     }
   }, [table, questionId])
   function choose(s: Spec) {
     change(s)
     requestAnimationFrame(() => editor.current?.scrollIntoView({ block: 'nearest' }))
   }
-  async function ask(mode: 'auto' | 'manual' | 'report', transferred?: string) {
+  async function ask(mode: 'auto' | 'manual', transferred?: string) {
     const question = (transferred ?? text).trim()
     if (busy || (!question && mode !== 'manual')) return
     const id = requestId()
@@ -159,14 +232,7 @@ export function Analysis({ data, project, questionId }: Props) {
     ? hints
     : [
         t('Что означает одна строка?', 'What does one row represent?'),
-        ...(agent
-          ? [
-              t('Есть ли полностью одинаковые строки?', 'Are there exact duplicate rows?'),
-              (fields.value?.fields ?? []).some((f) => f.suggestedRole === 'time')
-                ? t('Что изменилось со временем?', 'What changed over time?')
-                : t('Чем различаются группы?', 'How do the groups differ?'),
-            ]
-          : starters(fields.value?.fields ?? [], t).slice(0, 3)),
+        ...starters(fields.value?.fields ?? [], t).slice(0, 3),
       ]
   const workspace = (
     <div className="qa-work">
@@ -196,7 +262,7 @@ export function Analysis({ data, project, questionId }: Props) {
             </button>
           )}
           <h2 className="qa-question">{entry.question}</h2>
-          {!loaded && !review && /^\s*(почему|из-за чего|why\b)/i.test(entry.question) && (
+          {!loaded && /^\s*(почему|из-за чего|why\b)/i.test(entry.question) && (
             <p>
               {t(
                 'Для начала сравни показатель по периодам или группам. Разница подскажет, где искать причину, но сама по себе её не докажет.',
@@ -207,6 +273,7 @@ export function Analysis({ data, project, questionId }: Props) {
           {loaded && (
             <>
               <Report data={data} entry={{ ...entry, result: loaded }} path={path} />
+              {hasCalculation && <Advisor data={data} entry={{ ...entry, result: loaded }} />}
               <div className="qa-actions">
                 {hasCalculation && (
                   <button
@@ -224,28 +291,15 @@ export function Analysis({ data, project, questionId }: Props) {
               </div>
             </>
           )}
-          {review && !editing && !params && (
-            <AgentReview
-              data={data}
-              draft={entry}
-              onResult={(answer) => {
-                set(answer)
-                history.refresh()
-                document.querySelector('.qa-work')?.scrollIntoView({ block: 'start' })
+          {!loaded && (
+            <button
+              className="link"
+              type="button"
+              onClick={() => {
+                preferAssistant(true)
+                openAnalysis(table, entry.question)
               }}
-              onEdit={() => {
-                write(entry.question)
-                edit(true)
-                requestAnimationFrame(() => box.current?.focus())
-              }}
-              onManual={() => choose(entry.spec)}
-            />
-          )}
-          {hasCalculation && (
-            <Advisor key={entry.id} data={data} entry={{ ...entry, result: loaded }} />
-          )}
-          {!loaded && !review && (
-            <button className="link" type="button" onClick={() => void ask('report', entry.question)}>
+            >
               {t('Разобрать вопрос с помощником', 'Ask the assistant to investigate')}
             </button>
           )}
@@ -290,203 +344,150 @@ export function Analysis({ data, project, questionId }: Props) {
           </button>
         </div>
       )}
-      {(!review || editing) && (
-        <section className="paper qa-compose">
-          <h2>
-            {loaded
-              ? t('Что ещё узнать?', 'What else would you like to know?')
-              : entry
-                ? t('Уточни вопрос', 'Refine your question')
-                : t('Что хочешь узнать из данных?', 'What would you like to know?')}
-          </h2>
-          {hasCalculation && (
-            <label className="check">
-              <input type="checkbox" checked={follow} onChange={(e) => tie(e.target.checked)} />
-              {t(
-                'Учитывать прошлый расчёт в уточнениях «А теперь…»',
-                'Use this calculation for follow-ups starting with “Now…”',
-              )}
-            </label>
-          )}
-          <textarea
-            ref={box}
-            aria-label={t('Вопрос по таблице', 'Question about the table')}
-            maxLength={2000}
-            rows={3}
-            value={text}
-            disabled={busy}
-            onChange={(e) => write(e.target.value)}
-            placeholder={examples[0] ?? t('Введи вопрос', 'Ask a question')}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                void ask(agent ? 'report' : 'auto')
-              }
-            }}
-          />
-          <div className="qa-choice">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={agent}
-                disabled={busy}
-                onChange={(e) => {
-                  enable(e.target.checked)
-                  preferAssistant(e.target.checked)
-                }}
-              />
-              {t('С помощником ИИ', 'Use AI assistant')}
-            </label>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || !text.trim()}
-              onClick={() => void ask(agent ? 'report' : 'auto')}
-            >
-              {t('Получить ответ', 'Get answer')} →
-            </button>
-          </div>
-          <p className="qa-caption">
-            {agent
-              ? t(
-                  'Можно не знать названия столбцов. Помощник сам выберет проверки и объяснит результаты после твоего подтверждения.',
-                  'No field names required. Once you confirm, the assistant will choose checks and explain the results.',
-                )
-              : t(
-                  'Расчёт на компьютере без отправки в Codex.',
-                  'Calculate on this computer without sending anything to Codex.',
-                )}
-          </p>
-          <div className="qa-chips">
-            {examples.map((q) => (
-              <button type="button" key={q} onClick={() => suggest(q)}>
-                {q}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      {(!review || editing) && (
-        <details className="qa-columns">
-          <summary>
-            {t('Столбцы таблицы', 'Table fields')} · {data.columns.length}
-          </summary>
-          <div className="qa-chips">
-            {data.columns.map((f, i) => (
-              <button
-                type="button"
-                key={i}
-                onClick={() => suggest((text.trim() + ' «' + f + '» ').trimStart())}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
+      <section className="paper qa-compose">
+        <h2>
+          {loaded
+            ? t('Что ещё узнать?', 'What else would you like to know?')
+            : entry
+              ? t('Уточни вопрос', 'Refine your question')
+              : t('Что хочешь узнать из данных?', 'What would you like to know?')}
+        </h2>
+        {hasCalculation && (
+          <label className="check">
+            <input type="checkbox" checked={follow} onChange={(e) => tie(e.target.checked)} />
+            {t(
+              'Учитывать прошлый расчёт в уточнениях «А теперь…»',
+              'Use this calculation for follow-ups starting with “Now…”',
+            )}
+          </label>
+        )}
+        <textarea
+          ref={box}
+          aria-label={t('Вопрос по таблице', 'Question about the table')}
+          maxLength={2000}
+          rows={3}
+          value={text}
+          disabled={busy}
+          onChange={(e) => write(e.target.value)}
+          placeholder={examples[0] ?? t('Введи вопрос', 'Ask a question')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void ask('auto')
+            }
+          }}
+        />
+        <div className="qa-actions">
+          <span className="qa-caption">
+            {t(
+              'Расчёт на компьютере без отправки в Codex.',
+              'Calculate locally without sending to Codex.',
+            )}
+          </span>
+          <span className="qa-fill" />
           <button
             type="button"
-            className="link"
-            disabled={busy}
-            onClick={() => choose(entry?.spec ?? blankSpec)}
+            className="primary"
+            disabled={busy || !text.trim()}
+            onClick={() => void ask('auto')}
           >
-            {t('Выбрать параметры', 'Choose settings')}
+            {t('Получить ответ', 'Get answer')} →
           </button>
-        </details>
-      )}
+        </div>
+        <div className="qa-chips">
+          {examples.map((q) => (
+            <button type="button" key={q} onClick={() => suggest(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      </section>
+      <details className="qa-columns">
+        <summary>
+          {t('Столбцы таблицы', 'Table fields')} · {data.columns.length}
+        </summary>
+        <div className="qa-chips">
+          {data.columns.map((f, i) => (
+            <button
+              type="button"
+              key={i}
+              onClick={() => suggest((text.trim() + ' «' + f + '» ').trimStart())}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          onClick={() => choose(entry?.spec ?? blankSpec)}
+        >
+          {t('Выбрать параметры', 'Choose settings')}
+        </button>
+      </details>
     </div>
   )
   return (
-    <>
-      <Back onClick={() => navigate('project/' + project.id)}>
-        {t('Обзор проекта', 'Project overview') + ' · ' + project.name}
-      </Back>
-      <div className="project-head qa-head">
+    <div className="qa-layout">
+      {mismatch ? (
         <div>
-          <span className="minor">
-            {t('Рабочая версия', 'Working version')} · {data.version} · {t('Записей', 'Records')} ·{' '}
-            {data.rows.toLocaleString(state.lang)}
-          </span>
-          <h1>{t('Анализ данных', 'Data analysis')}</h1>
-        </div>
-        {project.datasets.length > 1 ? (
-          <label>
-            {t('Таблица для анализа', 'Table to analyze')}
-            <select
-              value={data.id}
-              disabled={busy}
-              onChange={(e) => navigate('project/' + project.id + '/' + e.target.value + '/analysis')}
-            >
-              {project.datasets.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} · {d.version}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <b>{data.name}</b>
-        )}
-      </div>
-      <Tabs table={table} active="analysis" />
-      <div className="qa-layout">
-        {mismatch ? (
-          <div>
-            <p>
-              {t(
-                'Сменилась версия таблицы. Для этого ответа верни нужную версию в истории таблицы.',
-                'The version changed. Select the original version in table history to see this answer.',
-              )}
-            </p>
-            <button className="outline" onClick={() => navigate(route)}>
-              {t('Анализировать текущую версию', 'Analyze current version')}
-            </button>
-          </div>
-        ) : saved.error ? (
-          <Notice error={saved.error} retry={saved.refresh} />
-        ) : questionId && !entry ? (
-          <Loading />
-        ) : (
-          workspace
-        )}
-        <aside className="qa-history">
-          <div className="qa-actions">
-            <b>
-              {t('История вопросов', 'Questions')} · {data.version}
-            </b>
-            {entry && (
-              <button type="button" className="link" disabled={busy} onClick={() => navigate(route)}>
-                ＋ {t('Новый вопрос', 'New question')}
-              </button>
+          <p>
+            {t(
+              'Сменилась версия таблицы. Для этого ответа верни нужную версию в истории таблицы.',
+              'The version changed. Select the original version in table history to see this answer.',
             )}
-          </div>
-          {history.error && <Notice error={history.error} retry={history.refresh} />}
-          {history.value?.length === 0 ? (
-            <p className="caption">
-              {t(
-                'Здесь сохранятся вопросы и ответы по этой версии.',
-                'Questions and answers for this version will appear here.',
-              )}
-            </p>
-          ) : (
-            <div className="qa-list">
-              {history.value?.map((h) => (
-                <button
-                  type="button"
-                  key={h.id}
-                  aria-current={entry?.id === h.id ? 'page' : undefined}
-                  disabled={busy}
-                  onClick={() => navigate(link(h.id))}
-                >
-                  {h.question}
-                  <small>
-                    {h.ready ? '' : t('Черновик · ', 'Draft · ')}
-                    {when(h.time, state.lang)}
-                  </small>
-                </button>
-              ))}
-            </div>
+          </p>
+          <button className="outline" onClick={() => navigate(route)}>
+            {t('Анализировать текущую версию', 'Analyze current version')}
+          </button>
+        </div>
+      ) : saved.error ? (
+        <Notice error={saved.error} retry={saved.refresh} />
+      ) : questionId && !entry ? (
+        <Loading />
+      ) : (
+        workspace
+      )}
+      <aside className="qa-history">
+        <div className="qa-actions">
+          <b>
+            {t('История вопросов', 'Questions')} · {data.version}
+          </b>
+          {entry && (
+            <button type="button" className="link" disabled={busy} onClick={() => navigate(route)}>
+              ＋ {t('Новый вопрос', 'New question')}
+            </button>
           )}
-        </aside>
-      </div>
-    </>
+        </div>
+        {history.error && <Notice error={history.error} retry={history.refresh} />}
+        {history.value?.length === 0 ? (
+          <p className="caption">
+            {t(
+              'Здесь сохранятся вопросы и ответы по этой версии.',
+              'Questions and answers for this version will appear here.',
+            )}
+          </p>
+        ) : (
+          <div className="qa-list">
+            {history.value?.map((h) => (
+              <button
+                type="button"
+                key={h.id}
+                aria-current={entry?.id === h.id ? 'page' : undefined}
+                disabled={busy}
+                onClick={() => navigate(link(h.id))}
+              >
+                {h.question}
+                <small>
+                  {h.ready ? '' : t('Черновик · ', 'Draft · ')}
+                  {when(h.time, state.lang)}
+                </small>
+              </button>
+            ))}
+          </div>
+        )}
+      </aside>
+    </div>
   )
 }

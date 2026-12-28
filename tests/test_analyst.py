@@ -1,0 +1,273 @@
+"""Real project API and calculations, with synthetic CSVs and no Codex process."""
+
+import json
+import threading
+import time
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from server import codex_transport
+from tests.local_server import local_server
+
+
+SALES = (b"region,amount,comment,password\n"
+         b"N,900,contact@example.invalid,hidden-value\n"
+         b"N,100.5,note,hidden-value\n"
+         b"S,7, note ,hidden-value\n")
+REGIONS = b"code,area\nN,North\nS,South\n"
+QUESTION = "Покажи топ-3 региона по сумме продаж"
+TOTAL = "SELECT c0, sum(num(c1)) revenue FROM t1 GROUP BY c0 ORDER BY revenue DESC LIMIT 3"
+JOIN = "SELECT b.c1, count(*) FROM t1 a JOIN t2 b ON a.c0=b.c0 GROUP BY b.c1 ORDER BY 1"
+MEMORY = "Считать только оплаченные продажи."
+
+
+def reply(kind="answer", **values):
+    return json.dumps({"kind": kind, "queries": [], "answer": "", "method": "",
+                       "limitations": [], "next": [], "memory": "", **values})
+
+
+def query(sql):
+    return reply("query", queries=[{
+        "title": "Продажи", "reason": "Сопоставить регионы", "chart": "bar", "sql": sql,
+    }])
+
+
+def payload(text):
+    return json.loads(text.rsplit("\nDATA\n", 1)[1])
+
+
+class AnalystTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.prompts, self.responses = [], []
+
+        def fake(control, prompt, schema):
+            control.sending()
+            self.prompts.append(payload(prompt))
+            return self.responses.pop(0)
+
+        self.invoke = self.enterContext(patch.object(codex_transport, "invoke", side_effect=fake))
+        self.enterContext(patch.object(codex_transport, "check_cli", return_value=(None, "codex-cli 1")))
+        self.servers = self.enterContext(ExitStack())
+        self.restart()
+        refs = self.client.confirm(self.client.upload(SALES, filename="sales.csv"), name="Продажи")
+        self.project = "/projects/" + refs["projectId"]
+        self.base = self.project + "/analyst"
+        self.focus = refs["datasetId"]
+        self.table = self.project + "/datasets/" + self.focus
+
+    def restart(self):
+        self.servers.close()
+        self.client = self.servers.enter_context(local_server(self.root))
+        self.post("/assistant", {"enabled": True})
+
+    def post(self, path, body, status=200):
+        return self.client.request("POST", path, body, status=status)
+
+    def get(self, path, status=200, **options):
+        return self.client.request("GET", path, status=status, **options)
+
+    def regions(self):
+        preview = self.client.upload(REGIONS, self.project, filename="regions.csv")
+        refs = self.client.confirm(preview, self.project)
+        return self.project + "/datasets/" + refs["datasetId"]
+
+    def preview(self, status=200, **values):
+        body = {"lang": "ru", "focusId": self.focus, "question": QUESTION, **values}
+        return self.post(self.base + "/preview", body, status)
+
+    def ask(self, *responses, expected="done", token=None, **values):
+        token = token or self.preview(**values)["token"]
+        self.responses.extend(responses)
+        run = self.post(self.base + "/ask", {"token": token})
+        self.dialog = run["dialogId"]
+        self.thread = self.base + "/dialogs/" + self.dialog
+        self.action = self.base + "/messages/" + run["id"] + "/action"
+        return self.wait(expected)
+
+    def wait(self, expected):
+        for _ in range(250):
+            message = self.get(self.thread)["messages"][-1]
+            if message["state"] != "running":
+                self.assertEqual(message["state"], expected, message)
+                return message
+            time.sleep(.025)
+        self.fail("Analyst job timeout")
+
+    def test_confirm_once_evidence_and_followup_after_restart(self):
+        preview = self.preview()
+        self.assertEqual(preview["limit"], 3)
+        self.assertEqual(self.get(self.base)["dialogs"], [])
+        self.invoke.assert_not_called()
+        token = preview["token"]
+        self.post(self.base + "/ask", {"token": token, "question": "Другая задача"}, 422)
+        first = self.ask(query(TOTAL), reply(
+            answer="Лидирует [[1:1:1]] с суммой [[1:1:2]].", memory=MEMORY,
+            method="Сумма по регионам.", limitations=["Минимум — [[1:2:2]]."],
+            next=["Проверить [[1:2:1]]?"]), token=token)
+        self.assertEqual(first["answer"], "Лидирует N с суммой 1\u00a0000,5.")
+        self.assertEqual(first["agreement"], MEMORY)
+        self.assertEqual(first["limitations"], ["Минимум — 7."])
+        self.assertEqual(first["next"], ["Проверить S?"])
+        self.assertEqual(first["queries"][0]["chart"], "bar")
+        self.assertEqual(self.prompts[0], payload(preview["prompt"]))
+        self.assertEqual(self.prompts[1]["results"][0]["rows"], [["N", 1000.5], ["S", 7]])
+        self.assertEqual(self.post(self.base + "/ask", {"token": token}, 409)["code"], "preview_stale")
+        self.assertEqual(self.invoke.call_count, 2)
+        self.restart()
+        self.assertEqual(self.get(self.thread)["messages"], [first])
+        self.assertEqual(self.get(self.base)["dialogs"][0]["id"], self.dialog)
+        self.assertEqual(payload(self.preview()["prompt"])["previous"], [])
+        self.ask(reply("clarify", answer="С каким периодом сравнить?"),
+                 question="А если сравнить?", dialogId=self.dialog, expected="clarify")
+        self.assertEqual(self.prompts[-1]["agreements"], [MEMORY])
+        self.assertEqual(self.prompts[-1]["previous"][0]["answer"], first["answer"])
+        self.assertEqual(len(self.get(self.thread)["messages"]), 2)
+
+    def test_snapshot_change_requires_a_new_confirmation_and_recalculation(self):
+        sql = "SELECT count(DISTINCT c2) FROM t1"
+        first = self.ask(query(sql), reply(answer="Разных отметок — [[1:1:1]].", memory=MEMORY))
+        later = self.ask(query(sql), reply(answer="[[1:1:1]]"), dialogId=self.dialog,
+                         question="Сколько разных отметок?")
+        original = self.thread
+        pending = self.preview()
+        path = self.table + "/versions/1/previews"
+        change = self.post(path, {"actions": [{"kind": "trim_text", "columnId": "c2"}]})
+        self.post(path + "/" + change["id"] + "/apply", {"key": "save-table"})
+        self.post(self.base + "/ask", {"token": pending["token"]}, 409)
+        self.assertTrue(self.get(self.base)["dialogs"][0]["stale"])
+        self.assertEqual(self.preview(409, dialogId=self.dialog)["code"], "version_changed")
+        self.preview(422, recalculateId=later["id"], question="Подмена вопроса")
+        self.assertEqual(self.invoke.call_count, 4)
+        fresh = self.ask(query(sql), reply(answer="[[1:1:1]]"),
+                         recalculateId=later["id"], question=later["question"])
+        self.assertNotEqual(self.thread, original)
+        self.assertEqual((later["answer"], fresh["answer"]), ("3", "2"))
+        self.assertTrue(self.get(original)["messages"][0]["stale"])
+        self.assertFalse(fresh["stale"])
+        self.assertEqual(self.prompts[-2]["previous"], [{"question": first["question"]}])
+        self.assertEqual(self.prompts[-2]["agreements"], [MEMORY])
+        self.assertEqual(self.prompts[-2]["tables"][0]["version"], 2)
+
+    def test_private_fields_and_cross_project_scope(self):
+        refs = self.client.confirm(self.client.upload(REGIONS, filename="outside.csv"), name="Другой")
+        other = "/projects/" + refs["projectId"] + "/analyst"
+        self.preview(404, focusId=refs["datasetId"])
+        self.preview(422, question="Письма contact@example.invalid")
+        self.post(other + "/ask", {"token": self.preview()["token"]}, 409)
+        self.invoke.assert_not_called()
+        self.ask(query("SELECT c2, c3, count(*) FROM t1 GROUP BY c2,c3 ORDER BY c2"),
+                 reply(answer="Первая группа — [[1:1:3]]."))
+        self.assertNotIn("c3", self.prompts[0]["tables"][0]["columns"])
+        for text in ("password", "hidden-value", "contact@example.invalid", "outside.csv"):
+            self.assertNotIn(text, json.dumps(self.prompts))
+        rows = self.prompts[1]["results"][0]["rows"]
+        self.assertTrue(all(row[1] is None for row in rows))
+        self.assertIn("•••", [row[0] for row in rows])
+        self.get(other + "/dialogs/" + self.dialog, 404)
+        self.post(self.action.replace(self.base, other), {"action": "stop"}, 404)
+        self.post(other + "/preview", {"lang": "ru", "focusId": refs["datasetId"],
+                                      "question": QUESTION, "dialogId": self.dialog}, 404)
+
+    def test_stop_discards_late_answer_and_disable_cancels_waiting_consent(self):
+        reached, release = threading.Event(), threading.Event()
+
+        def late(control, *_):
+            control.sending()
+            reached.set()
+            release.wait(5)
+            return query(TOTAL)
+
+        self.invoke.side_effect = late
+        job = self.post(self.base + "/ask", {"token": self.preview()["token"]})
+        self.thread = self.base + "/dialogs/" + job["dialogId"]
+        try:
+            self.assertTrue(reached.wait(5))
+            self.post(self.base + "/messages/" + job["id"] + "/action", {"action": "stop"})
+        finally:
+            release.set()
+        self.assertEqual(self.wait("stopped")["queries"], [])
+        token = self.preview()["token"]
+        self.post("/assistant", {"enabled": False})
+        self.post(self.base + "/ask", {"token": token}, 409)
+        self.post("/assistant", {"enabled": True})
+        self.assertEqual(self.post(self.base + "/ask", {"token": token}, 409)["code"], "preview_stale")
+        self.assertEqual(self.invoke.call_count, 1)
+
+    def test_version_change_during_pause_cannot_send_or_apply_to_new_snapshot(self):
+        self.regions()
+        self.ask(query(JOIN), expected="join")
+        path = self.table + "/versions/1/previews"
+        change = self.post(path, {"actions": [{"kind": "trim_text", "columnId": "c2"}]})
+        self.post(path + "/" + change["id"] + "/apply", {"key": "save-table"})
+        self.assertEqual(self.post(self.action, {"action": "join"}, 409)["code"], "version_changed")
+        self.assertTrue(self.wait("stopped")["stale"])
+        self.assertEqual(self.invoke.call_count, 1)
+
+    def test_join_stops_before_execution_and_requires_explicit_approval(self):
+        self.regions()
+        waiting = self.ask(query(JOIN), expected="join")
+        self.assertEqual(len(self.prompts[0]["tables"]), 2)
+        self.assertEqual(waiting["queries"][0]["rows"], [])
+        self.assertEqual(waiting["links"][0]["kind"], "many_to_one")
+        self.assertEqual(waiting["links"][0]["joinedRows"], 3)
+        self.post(self.action, {"action": "stop"})
+        self.assertEqual(self.wait("stopped")["queries"][0]["rows"], [])
+        self.post(self.action, {"action": "join"}, 409)
+        self.assertEqual(self.invoke.call_count, 1)
+        self.ask(query(JOIN), reply(answer="Лидирует [[1:1:1]]."), expected="join")
+        self.post(self.action, {"action": "join"})
+        result = self.wait("done")
+        self.assertEqual(result["queries"][0]["rows"], [["North", 2], ["South", 1]])
+        self.assertEqual(result["answer"], "Лидирует North.")
+        self.assertEqual(result["calls"], 2)
+        self.assertEqual(self.prompts[-1]["relationships"], waiting["links"])
+        self.post(self.action, {"action": "join"}, 409)
+
+    def test_three_calls_then_explicit_extension_or_finish_locally(self):
+        steps = [query(f"SELECT {agg} FROM t1") for agg in ("count(*)", "min(c0)", "max(c0)")]
+        waiting = self.ask(*steps, reply(answer="Последний регион — [[3:1:1]]."), expected="extend")
+        self.assertEqual((waiting["calls"], waiting["limit"], self.invoke.call_count), (3, 3, 3))
+        self.assertEqual(waiting["queries"][2]["rows"], [["S"]])
+        self.post(self.action, {"action": "extend"})
+        result = self.wait("done")
+        self.assertEqual((result["calls"], result["limit"]), (4, 4))
+        self.assertEqual(result["answer"], "Последний регион — S.")
+        self.ask(*steps, expected="extend")
+        self.post(self.action, {"action": "finish"})
+        self.assertEqual(self.wait("done")["calls"], 3)
+        self.assertEqual(self.invoke.call_count, 7)
+
+    def test_invalid_decisions_and_recovery_from_invalid_calculation(self):
+        for steps, error in (
+            (["{invalid"], "invalid_reply"),
+            ([reply(answer="Непроверенный ответ")], "unverified"),
+            ([query(TOTAL), reply(answer="[[1:99:2]]")], "unverified"),
+            ([query(TOTAL), query(TOTAL)], "invalid_reply"),
+        ):
+            with self.subTest(steps=steps):
+                result = self.ask(*steps, expected="error")
+                self.assertEqual(result["error"], error)
+                self.assertFalse(result["answer"])
+        result = self.ask(query("DELETE FROM t1"), query(TOTAL), reply(answer="[[2:1:1]]"))
+        self.assertTrue(self.prompts[-1]["results"][0]["error"])
+        self.assertEqual(result["answer"], "N")
+        self.assertEqual(self.get(self.table + "/original", raw=True), SALES)
+
+    def test_restart_does_not_resume_a_join_and_deletion_clears_affected_dialogs(self):
+        second = self.regions()
+        self.ask(query(JOIN), expected="join")
+        self.restart()
+        self.assertEqual(self.wait("stopped")["calls"], 1)
+        self.post(self.action, {"action": "join"}, 409)
+        self.assertEqual(self.invoke.call_count, 1)
+        self.post(second + "/delete", {"confirm": True, "updatedAt": self.get(self.project)["updatedAt"]})
+        self.get(self.thread, 404)
+        self.assertEqual(self.get(self.base)["dialogs"], [])
+        self.ask(query(TOTAL), reply(answer="[[1:1:1]]"))
+        self.post(self.project + "/delete", {"confirm": True, "updatedAt": self.get(self.project)["updatedAt"]})
+        self.get(self.thread, 404)
+        self.get(self.base, 404)

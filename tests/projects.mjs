@@ -339,6 +339,7 @@ async function checkAmounts() {
   await page.setViewportSize({ width: 320, height: 710 })
   await shot('long-project')
   await click('Анализ таблицы ' + source)
+  await click('Ручной расчёт')
   const field = page.locator('.qa-compose textarea')
   await field.fill('Сумма выручки по регионам')
   await field.press('Enter')

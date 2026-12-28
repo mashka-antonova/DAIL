@@ -138,12 +138,12 @@ export function ManageDialog({
               <p>
                 {table
                   ? t(
-                      'DAIL удалит все версии таблицы, её словарь, проверки, исследования и историю вопросов.',
-                      'All versions of this table, its dictionary, audits, investigations and question history will be deleted.',
+                      'DAIL удалит все версии таблицы, её словарь, проверки, исследования и историю вопросов. Также исчезнут все диалоги, в которых аналитик имел доступ к таблице, даже если ты спрашивала о других данных.',
+                      'All versions of this table, its dictionary, audits, investigations and question history will be deleted. This includes every conversation where the analyst had access to this table, even when you asked about other data.',
                     )
                   : t(
-                      'DAIL удалит проект со всеми таблицами, версиями, словарями и историей работы.',
-                      'DAIL will delete the project, including all tables, versions, dictionaries and history.',
+                      'DAIL удалит проект со всеми таблицами, версиями, словарями, диалогами с аналитиком и историей работы.',
+                      'DAIL will delete the project, including all tables, versions, dictionaries, analyst conversations and history.',
                     )}
               </p>
               <p>

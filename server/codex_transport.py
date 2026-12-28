@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 MODEL = "gpt-6.2-sol"
@@ -100,7 +100,7 @@ HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MAX_MESSAGE = 1024 * 1024
 
 
-def server_args(cli, root, config_path):
+def server_args(cli, root, config_path, *, login_only=False):
     # Codex merges nested tables. An empty mcp_servers={} would still inherit
     # the user's servers. Only use simple table keys, never commands or values.
     try:
@@ -111,7 +111,12 @@ def server_args(cli, root, config_path):
         raise Unavailable("isolation_config") from None
     servers = config.get("mcp_servers", {})
     require(isinstance(servers, dict) and len(servers) <= 100, "isolation_mcp")
-    args = [cli, "app-server", "--forced-login-method", "chatgpt", "--stdio", "--log-dir", root]
+    args = [cli, "app-server"]
+    # Forcing a login method on startup can sign out an existing, incompatible
+    # account. The login-only process inspects it first and never starts a turn.
+    if not login_only:
+        args.extend(["--forced-login-method", "chatgpt"])
+    args.extend(["--stdio", "--log-dir", root])
     for option in OPTIONS:
         args.extend(["-c", option])
     for name in servers:
@@ -120,7 +125,7 @@ def server_args(cli, root, config_path):
     return args
 
 
-def validate_schema(folder):
+def validate_schema(folder, *, login_only=False):
     def read(name):
         path = next(folder.rglob(name + ".json"), None)
         require(path is not None, "cli_version")
@@ -131,6 +136,20 @@ def validate_schema(folder):
         for option in read("ClientRequest")["oneOf"]
         for name in option.get("properties", {}).get("method", {}).get("enum", [])
     }
+    if login_only:
+        require({"account/login/start", "account/login/cancel"} <= methods, "cli_version")
+        for item, keys in (
+            ("LoginAccountParams", {"type"}),
+            ("LoginAccountResponse", {"type", "loginId", "verificationUrl", "userCode"}),
+        ):
+            require(
+                any(
+                    "chatgptDeviceCode" in option["properties"]["type"].get("enum", [])
+                    and keys <= set(option["properties"])
+                    for option in read(item)["oneOf"]
+                ),
+                "cli_version",
+            )
     require(
         {
             "initialize",
@@ -232,7 +251,7 @@ def account_identity(result):
     return (ident, account.get("workspaceName"), account["planType"])
 
 
-def verify_configuration(config, providers):
+def verify_configuration(config, providers, *, login_only=False):
     require(
         config.get("model_provider") in (None, "openai")
         and not config.get("openai_base_url")
@@ -249,11 +268,9 @@ def verify_configuration(config, providers):
         "provider",
     )
     features = config.get("features", {})
-    require(
-        config.get("forced_login_method") == "chatgpt"
-        and config.get("web_search") == "disabled"
-        and config.get("sandbox_mode") == "read-only"
-    )
+    method = config.get("forced_login_method")
+    require(method == "chatgpt" or (login_only and method is None))
+    require(config.get("web_search") == "disabled" and config.get("sandbox_mode") == "read-only")
     require(
         all(
             features.get(k) is False
@@ -445,16 +462,16 @@ class Session:
         self.owner = check
         self.info["auth"] = True
 
-    def initialize(self):
+    def initialize(self, *, login_only=False):
         self.info["stage"] = "config"
         self.rpc(
             "initialize",
-            clientInfo={"name": "dail", "title": "DAIL", "version": "0.5.0"},
+            clientInfo={"name": "dail", "title": "DAIL", "version": "0.6.0"},
             capabilities={"experimentalApi": True, "explicitGatewayOauth": True},
         )
         self.pipe.send({"method": "initialized", "params": {}})
         config = self.rpc("config/read", includeLayers=False, excludeOrigins=True)["config"]
-        verify_configuration(config, self.rpc("modelProvider/list"))
+        verify_configuration(config, self.rpc("modelProvider/list"), login_only=login_only)
 
     def select_model(self):
         response = self.rpc("model/list", limit=100, includeHidden=False)
@@ -566,14 +583,14 @@ class Session:
 def watchdog(control, process, done):
     # A peer that stops reading stdin must not block cancellation or shutdown.
     while not done.wait(0.1):
-        if control.stop.is_set() or time.monotonic() - control.start >= 60:
+        if control.stop.is_set() or time.monotonic() - control.start >= getattr(control, "timeout", 60):
             if not done.wait(0.3) and process.poll() is None:
                 with suppress(OSError):
                     process.kill()
             return
 
 
-def check_cli(control=None):
+def check_cli(control=None, *, login_only=False):
     """Local version/schema inspection only. Does not start an account or a turn."""
     cli = executable()
     with tempfile.TemporaryDirectory(prefix="dail-codex-") as root:
@@ -607,19 +624,20 @@ def check_cli(control=None):
             control.info["cli"] = version
         folder = Path(root) / "schema"
         local("app-server", "generate-json-schema", "--experimental", "--out", folder)
-        validate_schema(folder)
+        validate_schema(folder, login_only=login_only)
         return cli, version
 
 
-def invoke(control, prompt, schema):
+@contextmanager
+def isolated_pipe(control, *, login_only=False):
     control.info["stage"] = "cli"
-    cli, _ = check_cli(control)
+    cli, _ = check_cli(control, login_only=login_only)
     with tempfile.TemporaryDirectory(prefix="dail-codex-") as root:
         work = Path(root) / "empty"
         work.mkdir()
         control.check()
         control.info["stage"] = "config"
-        args = server_args(cli, root, Path.home() / ".codex" / "config.toml")
+        args = server_args(cli, root, Path.home() / ".codex" / "config.toml", login_only=login_only)
         process = subprocess.Popen(
             args,
             stdin=subprocess.PIPE,
@@ -635,7 +653,7 @@ def invoke(control, prompt, schema):
         guard = threading.Thread(target=watchdog, args=(control, process, done), daemon=True)
         guard.start()
         try:
-            return Session(pipe, work, control).run(prompt, schema)
+            yield pipe, work
         except (OSError, Unavailable):
             control.check()
             raise
@@ -643,3 +661,8 @@ def invoke(control, prompt, schema):
             done.set()
             pipe.close()
             guard.join(1)
+
+
+def invoke(control, prompt, schema):
+    with isolated_pipe(control) as (pipe, work):
+        return Session(pipe, work, control).run(prompt, schema)

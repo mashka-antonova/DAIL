@@ -16,8 +16,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
-from . import distributions, management, version_api
+from . import device_login, distributions, management, version_api
 from .assistant import Assistant
+from .analyst import Analyst
 from .assistant_context import Context
 from .audit_api import router
 from .audit_store import Audits
@@ -117,6 +118,7 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     studies = Studies(catalog, audits, versions)
     context = Context(catalog, audits, studies)
     assistant = Assistant(catalog, studies, context)
+    analyst = Analyst(assistant)
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
     import_slot = asyncio.Semaphore(1)
@@ -152,7 +154,9 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
     app.include_router(context.router())
     app.include_router(context.questions.router())
     app.include_router(assistant.router())
-    app.include_router(management.router(catalog, context.questions))
+    app.include_router(analyst.router())
+    app.include_router(device_login.router(assistant))
+    app.include_router(management.router(catalog, context.questions, analyst))
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):

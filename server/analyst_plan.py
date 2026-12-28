@@ -1,0 +1,171 @@
+"""Reviewed project context and validated tool calls. No provider or file tools."""
+import json
+import re
+from pathlib import Path
+from typing import Literal
+
+from pydantic import ValidationError
+
+from .analyst_sql import SQL_GUIDE
+from .assistant_reply import Strict, unique
+from .codex_transport import Unavailable, require
+from .import_csv import Problem, read_page
+from .reports import private
+
+SKILLS = Path(__file__).with_name("analyst_skills")
+GUIDE = "\n\n".join((SKILLS / name).read_text(encoding="utf-8").strip()
+                    for name in ("research.md", "evidence.md")) + "\n\n" + SQL_GUIDE
+HIDDEN = "•••"
+CONTACT = re.compile(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?\d[\s()-]*){11,}", re.I)
+REFERENCE = re.compile(r"\[\[([1-9]\d?):([1-9]\d{0,2}):([1-9]\d?)\]\]")
+
+
+class Calculation(Strict):
+    title: str
+    reason: str
+    sql: str
+    chart: Literal["bar", "line", "table", "kpi"]
+
+
+class AnalystDecision(Strict):
+    kind: Literal["query", "answer", "clarify"]
+    queries: list[Calculation]
+    method: str
+    answer: str
+    limitations: list[str]
+    next: list[str]
+    memory: str
+
+
+SCHEMA = AnalystDecision.model_json_schema()
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def shared(value):
+    if not isinstance(value, str):
+        return value
+    return HIDDEN if private(value) or CONTACT.search(value) else value
+
+
+def project_context(context, sources, focus):
+    tables, hidden = [], {}
+    for i, data in enumerate(sources, 1):
+        key = f"t{i}"
+        hidden[key] = set()
+        audit = context.audit(data)
+        dictionary = context.dictionary.get(data, audit)
+        examples = read_page(context.catalog.snapshot(data), 0, 64)
+        fields = {}
+        for j, field in enumerate(dictionary["fields"]):
+            cid = field["columnId"]
+            if field["sensitive"] or shared(field["name"]) == HIDDEN:
+                hidden[key].add(cid)
+                continue
+            card = field["card"]
+            col = {"name": field["name"][:128], "type": field["type"]}
+            if card["share"]:
+                for k in ("description", "unit", "semantic", "role"):
+                    if card[k] and card[k] != "unknown" and shared(card[k]) != HIDDEN:
+                        col[k] = card[k]
+            if audit:
+                profile = audit["profiles"][j]
+                col.update(missing=profile["missing"], distinct=profile["distinct"])
+            # Representative labels help map "in Moscow" to the actual field/value.
+            # Do not include an example of every unique identifier or unbounded text.
+            if field["suggestion"] != "identifier" and card["semantic"] != "identifier":
+                values = list(dict.fromkeys(r[j] for r in examples if r[j].strip()))
+                if len(values) <= 16 or len(values) < len(examples) // 2:
+                    sample = [v for v in values if len(v) <= 60 and shared(v) != HIDDEN][:5]
+                    if sample:
+                        col["examples"] = sample
+            fields[cid] = col
+        tables.append({
+            "table": key, "name": shared(data["name"]), "version": data["versionId"],
+            "focus": data["id"] == focus, "rows": data["rows"], "columns": fields,
+            "typesFrom": "audit" if audit else "sample",
+        })
+    return tables, hidden
+
+
+def evidence(queries):
+    results = []
+    for i, q in enumerate(queries, 1):
+        item = {"query": i, "sql": q["sql"], "columns": q["columns"],
+                "error": q["error"], "truncated": q["truncated"], "rows": []}
+        # Preserve indices even if a cell must be withheld.
+        remaining = max(2048, 32000 // len(queries))
+        for row in q["rows"]:
+            values = [shared(v) for v in row]
+            remaining -= len(encode(values).encode())
+            if remaining < 0:
+                item["truncated"] = True
+                break
+            item["rows"].append(values)
+        results.append(item)
+    return results
+
+
+def prompt(context, message):
+    payload = {**context, "call": message["calls"] + 1, "allowance": message["limit"],
+               "results": evidence(message["queries"]), "relationships": message["links"]}
+    text = GUIDE + "\nDATA\n" + encode(payload)
+    if len(text.encode()) > 128000:
+        raise Problem("size_limit")
+    return text, payload["results"]
+
+
+def read_decision(raw, results):
+    try:
+        require(isinstance(raw, str) and len(raw.encode()) <= 48000, "invalid_reply")
+        d = AnalystDecision.model_validate(json.loads(raw, object_pairs_hook=unique))
+        require(len(d.answer) <= 5000 and len(d.method) <= 1500 and len(d.memory) <= 600
+                and len(d.limitations) <= 8 and len(d.next) <= 5, "invalid_reply")
+        for text in [d.method, d.answer, d.memory, *d.limitations, *d.next]:
+            require(len(text) <= 5000 and not re.search(r"[\x00-\x08]|https?://", text, re.I),
+                    "invalid_reply")
+        if d.kind == "query":
+            require(1 <= len(d.queries) <= 4, "invalid_reply")
+            for q in d.queries:
+                require(q.sql.strip() and len(q.sql) <= 6000 and len(q.title) <= 180
+                        and len(q.reason) <= 800, "invalid_reply")
+        else:
+            require(not d.queries and d.answer.strip(), "invalid_reply")
+            if d.kind == "answer":
+                require(any(not r["error"] for r in results), "unverified")
+        return d
+    except (ValueError, TypeError, RecursionError, ValidationError) as exc:
+        raise Unavailable("invalid_reply") from exc
+
+
+def render(decision, results, lang):
+    """The model addresses cells, DAIL verifies them and substitutes their values."""
+    cited = set()
+
+    def insert(match):
+        i, row, col = (int(s) - 1 for s in match.groups())
+        try:
+            item = results[i]
+            value = item["rows"][row][col]
+        except IndexError as exc:
+            raise Unavailable("unverified") from exc
+        require(not item["error"] and value is not None and value != HIDDEN, "unverified")
+        cited.add(i)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            text = f"{value:,}" if isinstance(value, int) else f"{value:,.10f}".rstrip("0").rstrip(".")
+            return text.replace(",", "\u00a0").replace(".", ",") if lang == "ru" else text
+        return str(value)
+
+    def format_text(text):
+        plain = REFERENCE.sub("", text)
+        require("[[" not in plain and "]]" not in plain, "unverified")
+        return REFERENCE.sub(insert, text.strip())
+
+    answer = format_text(decision.answer)
+    if decision.kind == "answer" and any(r["rows"] for r in results):
+        require(cited, "unverified")
+    return {"answer": answer, "method": format_text(decision.method),
+            "limitations": [format_text(v) for v in decision.limitations if v.strip()],
+            "next": [format_text(v) for v in decision.next if v.strip()]}

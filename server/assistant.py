@@ -168,6 +168,7 @@ class Assistant:
         self.lock = threading.RLock()
         self.pending = {}
         self.active = None
+        self.analyst = None
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="dail-assistant")
         with catalog.connection() as db:
             db.executescript("""
@@ -210,6 +211,8 @@ class Assistant:
                 self.pending.clear()
                 if self.active:
                     self.active.cancel()
+                if self.analyst:
+                    self.analyst.clear()
             return self.settings()
 
     def settings(self):

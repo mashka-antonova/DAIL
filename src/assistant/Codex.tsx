@@ -4,6 +4,7 @@ import { get, post, problem, when, type Issue } from '../projects/api.ts'
 import { useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
 import type { T } from '../core/demo.ts'
+import { DeviceLogin } from './DeviceLogin.tsx'
 import './assistant.css'
 
 type Config = { enabled: boolean; busy: boolean; probe: string | null; cli?: string; cliError?: string }
@@ -42,7 +43,10 @@ export function failure(code: string, t: T) {
       'В этой версии Codex не подтверждена поддержка защищённого сеанса.',
       'This version of Codex lacks verified session controls.',
     ),
-    login: t('Войди через ChatGPT в приложении Codex.', 'Sign in to Codex with ChatGPT.'),
+    login: t(
+      'Войди через ChatGPT по коду устройства в настройках DAIL или в приложении Codex.',
+      'Use a device code in DAIL settings or sign in with ChatGPT in Codex.',
+    ),
     auth: t(
       'Нужен вход через ChatGPT в Codex. Данные не отправлены.',
       'Sign in with ChatGPT in Codex. Nothing was sent.',
@@ -186,7 +190,7 @@ export function Consent({ config }: { config: ReturnType<typeof useConfig> }) {
       <div className="ai-row">
         <strong>
           {config.value?.enabled
-            ? t('Экономный режим', 'Economy mode')
+            ? t('ИИ включён · через ChatGPT', 'AI on · via ChatGPT')
             : t('Ручной режим · ИИ отключён', 'Manual mode · AI off')}
         </strong>
         <button className="outline" type="button" disabled={!config.value || busy} onClick={toggle}>
@@ -202,8 +206,8 @@ export function Consent({ config }: { config: ReturnType<typeof useConfig> }) {
       {config.value?.cliError && <p role="alert">{failure(config.value.cliError, t)}</p>}
       <p>
         {t(
-          'Для углублённого отчёта можно подтвердить до трёх запросов к ИИ. Каждый расходует лимит ChatGPT. Когда лимит закончится, возможен расход купленных кредитов. Проверка не резервирует лимит.',
-          'You can approve up to three AI requests for an in-depth report. Each uses your ChatGPT allowance. Purchased credits may apply if it runs out. A check does not reserve your allowance.',
+          'Одно подтверждение вопроса разрешает аналитику до трёх обращений к Codex. Для каждого следующего нужно отдельное разрешение. Расходуется лимит ChatGPT. Если он закончится во время запроса, могут списаться купленные кредиты.',
+          'Each confirmed question allows up to three Codex calls. Each further call needs separate approval. Calls use your ChatGPT allowance. Purchased credits may apply if it runs out during a request.',
         )}
       </p>
       {(issue || config.error) && <Notice error={(issue ?? config.error)!} />}
@@ -263,6 +267,7 @@ export function CodexSettings() {
   const [preview, review] = useState<{ prompt: string; token: string }>()
   const [probe, select] = useState<string>()
   const [run, update] = useState<Status>()
+  const [signingIn, setSigningIn] = useState(false)
   const [busy, work] = useState(false)
   const [error, warn] = useState<Issue>()
   const base = '/assistant/test'
@@ -310,11 +315,18 @@ export function CodexSettings() {
       <h3>{t('Помощник DAIL', 'DAIL assistant')}</h3>
       <p>
         {t(
-          'ИИ работает через Codex с твоим аккаунтом ChatGPT до закрытия DAIL. Включение не отправляет вопрос. Все расчёты доступны и без ИИ.',
-          'Use Codex with your ChatGPT account. Enabling lasts until DAIL stops and sends no question by itself. All calculations are available locally in manual mode.',
+          'DAIL использует Codex через твой аккаунт ChatGPT. Включение действует до закрытия DAIL и само по себе не отправляет вопрос. Для работы без ИИ в «Анализе» выбери «Ручной расчёт».',
+          'DAIL uses Codex with your ChatGPT account. Enabling lasts until DAIL stops and sends no question by itself. Choose Manual calculation in Analysis to work without AI.',
         )}
       </p>
       <Consent config={config} />
+      {config.value?.enabled && (
+        <DeviceLogin
+          disabled={busy || !!preview || running(run)}
+          setBusy={setSigningIn}
+          failure={failure}
+        />
+      )}
       {config.value?.cli && !run && (
         <details className="ai-details">
           <summary>{t('Версия Codex', 'Codex version')}</summary>
@@ -322,7 +334,7 @@ export function CodexSettings() {
         </details>
       )}
       {!preview && !running(run) && (
-        <button className="ai-ask" disabled={busy} onClick={() => void act('preview')}>
+        <button className="ai-ask" disabled={busy || signingIn} onClick={() => void act('preview')}>
           {t('Проверить подключение', 'Check connection')}
         </button>
       )}

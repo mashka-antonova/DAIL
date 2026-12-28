@@ -14,7 +14,7 @@ import {
 import { navigate, useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
 import type { Task } from './studies.ts'
-import { analytical, fromHome } from '../analysis/open.ts'
+import { analytical, fromHome, withAssistant } from '../analysis/open.ts'
 
 type Source = Saved & { name: string; versionId: number; epoch: number }
 let upload: Source | undefined
@@ -40,7 +40,7 @@ export function useSelection() {
       selected.versionId +
       '/investigations'
     try {
-      if (analytical(state.draft)) {
+      if (withAssistant() || analytical(state.draft)) {
         const route = await fromHome(selected, state.draft, state.mode === 'quick')
         send({ type: 'draft', value: '' })
         navigate(route)

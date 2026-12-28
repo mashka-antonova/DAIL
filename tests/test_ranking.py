@@ -40,7 +40,7 @@ class RankingQuestions(unittest.TestCase):
         ids = self.client.confirm(self.client.upload(CSV), name="Synthetic")
         self.path = "/projects/{projectId}/datasets/{datasetId}/versions/1/questions".format(**ids)
 
-    def ask(self, question=QUESTION, mode="report", **params):
+    def ask(self, question=QUESTION, mode="auto", **params):
         return self.client.request("POST", self.path, {
             "epoch": 0, "question": question, "requestId": uuid4().hex, "mode": mode, **params,
         })
@@ -61,7 +61,7 @@ class RankingQuestions(unittest.TestCase):
                 ]},
             ],
         }
-        for mode in ("report", "auto", "review", "ai"):
+        for mode in ("auto", "review"):
             item = self.ask(NATURAL, mode=mode)
             self.assertEqual(item["result"]["ranking"], expected)
             self.assertIsNone(item["reason"])
@@ -71,6 +71,17 @@ class RankingQuestions(unittest.TestCase):
         self.assertEqual(saved, item)
         manual = self.ask(mode="manual", spec={"metric": "count"})
         self.assertNotIn("ranking", manual["result"])
+
+    def test_explicit_ai_does_not_run_a_local_ranking(self):
+        for mode in ("report", "ai"):
+            draft = self.ask(NATURAL, mode=mode)
+            self.assertIsNone(draft["result"])
+            preview = self.client.request("POST", self.path.removesuffix("/questions") + "/agent-preview", {
+                "purpose": "report", "titles": True, "interpret": True, "deep": True,
+                "context": {"question": NATURAL, "section": "analysis", "taskId": draft["id"]},
+            })
+            self.assertFalse(preview.get("localRanking"))
+            self.assertTrue(preview["token"])
 
     def test_explicit_plays_override_reach_and_change_winner(self):
         # A listener played pop three times. Two listeners played rock once each.

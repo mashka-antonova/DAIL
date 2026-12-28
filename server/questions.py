@@ -161,7 +161,7 @@ class Questions:
                 raise Problem("invalid")
         reason = None
         structure = body.mode.startswith("dictionary") or asks_grain(question)
-        ranking = find_ranking(data, question) if body.mode != "manual" and not structure else None
+        ranking = find_ranking(data, question) if body.mode in {"auto", "review"} and not structure else None
         if body.mode == "manual":
             spec = query_engine.validate(data, body.spec)
         elif structure or ranking:

@@ -37,8 +37,10 @@ def idle(db, dataset):
         """SELECT 1 FROM quality_runs WHERE dataset=? AND state IN ('queued','running')
            UNION ALL SELECT 1 FROM studies WHERE dataset=? AND status='running'
            UNION ALL SELECT 1 FROM assistant_runs WHERE dataset=? AND state IN ('checking','thinking')
+           UNION ALL SELECT 1 FROM analyst_messages m JOIN analyst_dialogs d ON m.dialogId=d.id
+             WHERE m.state='running' AND d.projectId=(SELECT projectId FROM datasets WHERE id=?)
            LIMIT 1""",
-        (dataset, dataset, dataset),
+        (dataset, dataset, dataset, dataset),
     ).fetchone()
     if busy:
         raise Problem("assistant_busy", 409)
@@ -94,6 +96,9 @@ def cleanup(catalog):
 
 
 def erase_metadata(db, dataset):
+    # A project-wide dialogue may contain facts derived from any of its sources.
+    db.execute("""DELETE FROM analyst_dialogs WHERE EXISTS
+                  (SELECT 1 FROM json_each(analyst_dialogs.versions) WHERE key=?)""", (dataset,))
     for table in ("quality_decisions", "quality_resolutions"):
         db.execute(
             f"DELETE FROM {table} WHERE runId IN (SELECT id FROM quality_runs WHERE dataset=?)",
@@ -159,7 +164,7 @@ def remove(catalog, questions, project_id, body, dataset=None):
     return {"deleted": True, "cleanupPending": cleanup(catalog) or drafts}
 
 
-def router(catalog, questions):
+def router(catalog, questions, analyst):
     with catalog.connection() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS pending_removals (
             dataset TEXT PRIMARY KEY, inventory TEXT NOT NULL
@@ -182,10 +187,14 @@ def router(catalog, questions):
 
     @routes.post("/projects/{project_id}/delete")
     def remove_project(project_id: str, body: Deletion):
-        return remove(catalog, questions, project_id, body)
+        result = remove(catalog, questions, project_id, body)
+        analyst.clear(project_id)
+        return result
 
     @routes.post("/projects/{project_id}/datasets/{dataset_id}/delete")
     def remove_table(project_id: str, dataset_id: str, body: Deletion):
-        return remove(catalog, questions, project_id, body, dataset_id)
+        result = remove(catalog, questions, project_id, body, dataset_id)
+        analyst.clear(project_id)
+        return result
 
     return routes

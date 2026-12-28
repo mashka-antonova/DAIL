@@ -1,0 +1,413 @@
+#dail-solstice .qa-mode {
+  display: inline-flex;
+  align-self: start;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--soft);
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    line-height: 1.35;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mut);
+    border-radius: 11px;
+    white-space: normal;
+    text-align: center;
+  }
+  svg {
+    flex: none;
+  }
+  button:hover {
+    color: var(--ink);
+  }
+  button[aria-pressed='true'] {
+    color: var(--violet);
+    background-color: var(--cardx);
+    box-shadow: 0 1px 5px #36184b12;
+  }
+}
+#dail-solstice .composer .qa-mode {
+  margin-top: 13px;
+}
+#dail-solstice .library .va-work {
+  .va-current,
+  .va-consent {
+    scroll-margin-block: 18px;
+  }
+  :is(.va-consent, .va-compose, .va-report) {
+    font-variant-numeric: tabular-nums;
+    line-height: 1.55;
+  }
+  h3 {
+    font: 600 16px/1.35 var(--font);
+    color: var(--ink);
+  }
+  p,
+  .va-chart,
+  ul,
+  dl,
+  dd,
+  pre {
+    margin: 0;
+  }
+  summary {
+    color: var(--violet);
+    cursor: pointer;
+    line-height: 1.5;
+    font-size: 13px;
+    font-weight: 600;
+    padding-block: 4px;
+    user-select: none;
+  }
+  summary:hover {
+    text-decoration: underline;
+  }
+  details[open] > summary {
+    margin-bottom: 8px;
+  }
+  small,
+  .va-meta {
+    color: var(--mut);
+    font-size: 12px;
+  }
+  .va-earlier {
+    border-bottom: 1px solid var(--hair);
+    padding-block: 4px 12px;
+  }
+  .va-earlier > summary {
+    font-size: 14px;
+  }
+  .va-earlier small {
+    display: inline-block;
+    font-weight: 400;
+    margin-inline-start: 8px;
+  }
+  .va-meta,
+  .va-fields {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .va-fields {
+    justify-content: flex-start;
+  }
+  .va-fields span {
+    display: inline-block;
+    font-size: 13px;
+    background: var(--soft);
+    border-radius: 6px;
+    padding: 3px 8px;
+  }
+  .va-fields code {
+    color: var(--violet);
+    font: 12px var(--mono);
+  }
+  .va-source {
+    display: grid;
+    gap: 5px;
+    padding-block: 8px;
+  }
+  .va-source + .va-source {
+    border-top: 1px solid var(--hair);
+  }
+  .va-tables {
+    max-height: 290px;
+    overflow: auto;
+  }
+  pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: var(--soft);
+    border-radius: 10px;
+    padding: 14px;
+    font: 12px/1.6 var(--mono);
+    max-height: 310px;
+    overflow: auto;
+    text-align: start;
+  }
+  .va-text {
+    white-space: pre-wrap;
+    line-height: 1.6;
+    font-size: 16px;
+  }
+  .va-method,
+  .va-extend,
+  .va-stale,
+  .va-limits,
+  .va-end,
+  .va-query {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    justify-items: start;
+    align-content: start;
+  }
+  .va-method,
+  .va-limits,
+  .va-extend {
+    background: var(--soft);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .va-limits ul {
+    padding-inline-start: 20px;
+    display: grid;
+    gap: 8px;
+  }
+  .va-limits li::marker {
+    color: var(--pop);
+  }
+  .va-controls:empty {
+    display: none;
+  }
+  .va-progress {
+    padding-block: 8px;
+  }
+  .va-pulse {
+    width: 10px;
+    height: 10px;
+    margin-inline: 4px;
+    background: var(--violet);
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px var(--haze);
+    flex: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .va-pulse {
+      animation: va-pulse 1.15s ease-in-out alternate infinite;
+    }
+  }
+  .va-relation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding-block: 14px;
+  }
+  .va-ends {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: 8px;
+  }
+  .va-ends > b {
+    align-self: center;
+    justify-self: center;
+    color: var(--violet);
+    font-size: 19px;
+  }
+  .va-end {
+    padding: 12px;
+    border-radius: 13px;
+    background: var(--soft);
+    gap: 4px;
+  }
+  .va-end strong {
+    font-size: 16px;
+  }
+  .va-query {
+    justify-items: stretch;
+    border-top: 1px solid var(--hair);
+    padding-block-start: 18px;
+  }
+  .va-scroll {
+    overflow: auto;
+    max-height: 390px;
+    border-radius: 10px;
+    border: 1px solid var(--hair);
+    min-width: 0;
+  }
+  .va-scroll table {
+    border-spacing: 0;
+    border-collapse: separate;
+    width: 100%;
+    font-size: 13px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+  .va-scroll :is(th, td) {
+    min-width: 85px;
+    max-width: 380px;
+    padding: 9px 12px;
+    word-break: normal;
+    white-space: pre-wrap;
+    vertical-align: top;
+    text-align: left;
+    border-bottom: 1px solid var(--hair);
+  }
+  .va-scroll th {
+    position: sticky;
+    top: 0;
+    background-color: var(--cardx);
+    color: var(--mut);
+    z-index: 1;
+    vertical-align: bottom;
+  }
+  .va-scroll .va-number {
+    text-align: right;
+  }
+  .va-scroll td.va-number {
+    white-space: nowrap;
+  }
+  .va-measure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    color: var(--mut);
+  }
+  .va-measure select {
+    width: min(280px, 100%);
+    font-size: 13px;
+  }
+  .va-scroll tr:last-child td {
+    border: 0;
+  }
+  .va-scroll tr:hover td {
+    background: var(--soft);
+  }
+  .va-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+    gap: 10px;
+    padding: 4px 0;
+  }
+  .va-kpis > div {
+    border-radius: 12px;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    gap: 8px;
+    background: color-mix(in srgb, var(--haze) 64%, var(--cardx));
+  }
+  .va-kpis dt {
+    font-size: 13px;
+    color: var(--mut);
+  }
+  .va-kpis dd {
+    font: 500 clamp(20px, 3.8cqw, 30px)/1.22 var(--roman);
+    color: var(--violet);
+    font-variant-numeric: tabular-nums;
+  }
+  .va-chart {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    font-size: 13px;
+    padding: 8px 0;
+    color: var(--ink);
+  }
+  .va-chart figcaption {
+    color: var(--mut);
+    font-weight: 600;
+  }
+  .va-bars {
+    display: grid;
+    grid-template-columns: minmax(4em, 30%) minmax(24px, 1fr) fit-content(36%);
+    gap: 12px;
+    align-items: center;
+    max-height: 380px;
+    overflow: auto;
+  }
+  .va-bar {
+    display: contents;
+  }
+  .va-bar strong {
+    text-align: right;
+  }
+  .va-track {
+    height: 13px;
+    background: var(--soft);
+    position: relative;
+    border-radius: 4px;
+  }
+  .va-track i {
+    position: absolute;
+    height: 100%;
+    border-radius: 4px;
+    background: var(--violet);
+  }
+  .va-track i.negative {
+    background: var(--pop);
+  }
+  .va-track span {
+    position: absolute;
+    height: 100%;
+    border-left: 1px solid var(--mut);
+  }
+  .va-trend {
+    display: grid;
+    grid-template-columns: fit-content(24%) minmax(0, 1fr);
+    gap: 10px;
+    color: var(--mut);
+    font-size: 12px;
+  }
+  .va-trend svg {
+    color: var(--violet);
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .va-scale,
+  .va-endpoints {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .va-scale {
+    flex-direction: column;
+    padding-bottom: 24px;
+    text-align: right;
+  }
+  .va-scale span:only-child {
+    margin: auto;
+  }
+  .va-endpoints {
+    margin-top: 6px;
+  }
+  .va-endpoints span:last-child {
+    text-align: right;
+  }
+}
+@container qa-work (max-width:500px) {
+  #dail-solstice .library .va-work {
+    .va-ends {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    .va-ends > b {
+      transform: rotate(90deg);
+    }
+    .va-bars {
+      gap: 8px;
+    }
+    .qa-actions.va-join,
+    .va-extend .qa-actions,
+    .va-consent .qa-actions:last-child,
+    .va-compose .qa-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      width: 100%;
+    }
+    .va-consent .primary {
+      width: 100%;
+    }
+  }
+}
+@keyframes va-pulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}

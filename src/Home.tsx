@@ -6,6 +6,8 @@ import { live } from './projects/api.ts'
 import { Recent, NewProjectLink } from './projects/Projects.tsx'
 import { CodexSettings } from './assistant/Codex.tsx'
 import { PickSource, useSelection } from './assistant/Start.tsx'
+import { AnalysisMode } from './analysis/AnalysisMode.tsx'
+import { preferAssistant, withAssistant } from './analysis/open.ts'
 import { useState } from 'react'
 import { navigate } from './projects/library.ts'
 import { Notice } from './projects/shared.tsx'
@@ -40,6 +42,7 @@ export function Home() {
   const { state, send, t, library } = useDail()
   const sourceChoice = useSelection()
   const { selected } = sourceChoice
+  const [analyst, setAnalyst] = useState(withAssistant)
   const [picker, open] = useState(false)
   const available = live && library.items.value?.some((p) => p.tableCount)
   const quick = state.mode === 'quick'
@@ -81,7 +84,16 @@ export function Home() {
         </h1>
       </div>
       <div className="composer">
-        <Modes />
+        {selected && (
+          <AnalysisMode
+            ai={analyst}
+            choose={(ai) => {
+              preferAssistant(ai)
+              setAnalyst(ai)
+            }}
+          />
+        )}
+        {(!selected || !analyst) && <Modes />}
         <textarea
           rows={2}
           maxLength={400}
@@ -140,7 +152,11 @@ export function Home() {
           )}
           <span className="spacer" />
           <button className="primary" disabled={sourceChoice.busy} onClick={start}>
-            {quick ? t('Получить ответ', 'Get answer') : t('Составить план', 'Build a plan')}
+            {selected && analyst
+              ? t('К аналитику', 'Ask analyst')
+              : quick
+                ? t('Получить ответ', 'Get answer')
+                : t('Составить план', 'Build a plan')}
             <Icon>→</Icon>
           </button>
         </div>
@@ -240,8 +256,8 @@ export function OtherPage() {
                 <li>
                   <b>{t('Задай вопрос в «Анализе».', 'Ask a question in Analysis.')}</b>{' '}
                   {t(
-                    'Например, «Сумма продаж по регионам», затем «А теперь по месяцам?». Нажми на полосу графика, чтобы увидеть записи.',
-                    'Try “Total sales by region”, then “Now by month”. Select a bar to see the records.',
+                    'Спроси «Где выросли продажи?» и подтверди отправку в Codex. Под отчётом можно уточнить вопрос. Для работы без ИИ выбери «Ручной расчёт».',
+                    'Ask “Where did sales increase?” and confirm sending to Codex. Follow up below the report. Choose Manual calculation to work without AI.',
                   )}
                 </li>
                 <li>
@@ -254,14 +270,8 @@ export function OtherPage() {
               </ol>
               <p>
                 {t(
-                  'В «Словаре данных» можно узнать, что означает одна строка и какие поля её описывают. Для пошагового плана открой «Исследования». Вопросы и отчёты по каждой версии хранятся в «Анализе».',
-                  'Open Data dictionary to understand what a row represents and what its fields mean. Use Investigations for a step-by-step plan. Analysis keeps questions and reports for each version.',
-                )}
-              </p>
-              <p>
-                {t(
-                  'Нажми «Получить ответ». С помощником ты проверишь запрос к Codex, а затем увидишь отчёт. Для расчёта на компьютере без отправки сними отметку «С помощником ИИ».',
-                  'Choose Get answer. Review the Codex request to get an assisted report. Clear Use AI assistant to calculate locally without sending anything.',
+                  'В «Словаре данных» можно узнать, что означает одна строка и какие поля её описывают. Для пошагового плана открой «Исследования». Диалоги с аналитиком общие для всех таблиц проекта. Прежние вопросы к одной таблице ищи в «Ручном расчёте».',
+                  'Open Data dictionary to understand what a row represents and what its fields mean. Use Investigations for a step-by-step plan. Conversations span the entire project. Older single-table questions are in Manual calculation.',
                 )}
               </p>
               <div className="bar">

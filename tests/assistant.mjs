@@ -9,7 +9,7 @@ export async function assistant(page, shot) {
       await route.abort()
     } else await route.continue()
   }
-  const pattern = /\/(?:agent-runs|assistant\/test)$/
+  const pattern = /\/(?:agent-runs|assistant\/test|analyst\/ask)$/
   await page.route(pattern, deny)
   // Keep the real test server in manual mode even when this test clicks Enable.
   const settings = /\/api\/v1\/assistant$/
@@ -26,6 +26,7 @@ export async function assistant(page, shot) {
   await click('Главная')
   await click('Выбрать таблицу')
   await click(/^Выбрать/, page.locator('.ai-picker'))
+  await click('Ручной расчёт')
   await click('Быстрый ответ')
   await page.locator('.composer textarea').fill('Где чаще погашают купоны — на кассе или онлайн?')
   await click('Получить ответ')
@@ -139,6 +140,30 @@ export async function assistant(page, shot) {
   assert.deepEqual(Object.keys(demo).sort(), ['columns', 'question'])
   await shot('codex-check')
   await click('Отмена', page.locator('.ai-check'))
+  // Show and cancel a synthetic device prompt. Never open a login page.
+  const device = /\/api\/v1\/assistant\/device\/(start|status|cancel)$/
+  const attempts = []
+  await page.route(device, (route) => {
+    const action = route.request().url().split('/').pop()
+    attempts.push(action)
+    const json =
+      action === 'start'
+        ? { id: 'a'.repeat(32) }
+        : action === 'status'
+          ? { state: 'waiting', code: 'TEST-1234' }
+          : { state: 'cancelled' }
+    return route.fulfill({ json })
+  })
+  await click('Войти по коду устройства')
+  await page.getByText('TEST-1234').waitFor()
+  assert.ok(await button('Проверить подключение').isDisabled())
+  const cancellation = page.waitForResponse(/\/assistant\/device\/cancel$/)
+  await click('Отменить вход')
+  await cancellation
+  await page.getByText('Вход отменён.').waitFor()
+  assert.equal(await page.getByText('TEST-1234').count(), 0)
+  assert.equal(attempts.at(-1), 'cancel')
+  await page.unroute(device)
   // Replay the pre-fix diagnostic without contacting the account or sending a prompt.
   probe = 'previous-check'
   const result = /\/api\/v1\/assistant\/test\/previous-check$/

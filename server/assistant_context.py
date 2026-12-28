@@ -647,7 +647,7 @@ class Context:
         if body.question != entry["question"]:
             raise Problem("invalid")
         structure = entry["source"] == "dictionary_ai" or asks_grain(entry["question"])
-        if not structure and find_ranking(data, body.question):
+        if entry["source"] in {"auto", "review"} and not structure and find_ranking(data, body.question):
             # Old drafts can be reopened and completed without sending anything.
             return {"blocked": True, "localRanking": True, "warnings": [], "replacement": None,
                     "payload": {"question": "", "columns": [], "facts": [], "task": "analysis"}}

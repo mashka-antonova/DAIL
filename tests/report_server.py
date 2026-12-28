@@ -44,7 +44,68 @@ def investigate(facts, stage):
     }
 
 
+def analyst(control, data):
+    """Only simulate model decisions. The real server executes and verifies results."""
+    control.sending()
+    q, results = data["question"], data["results"]
+    reply = dict(kind="query", method="Проверим показатели по группам.", answer="",
+                 queries=[], limitations=[], next=[], memory="")
+    sql, chart = "", "bar"
+    if "лучше" in q:
+        return json.dumps({**reply, "kind": "clarify", "answer": "Сравнить суммы или число строк?"})
+    if "жанра" in q:
+        sql = ("SELECT c1, c3, count(distinct c0) AS охват FROM t1 GROUP BY c1,c3 "
+               "QUALIFY row_number() OVER (PARTITION BY c1 ORDER BY охват DESC, c3) <= 3 "
+               "ORDER BY c1, охват DESC, c3")
+        chart = "table"
+    elif "доходах" in q:
+        if not results:
+            sql = "SELECT count(*) - count(c2) AS пробелы FROM t1"
+            chart = "kpi"
+        elif len(results) == 1:
+            assert results[0]["rows"] == [[20]]
+            sql = ("SELECT c1, 100.0 * (count(*) - count(c2)) / count(*) AS доля, "
+                   "count(*) - count(c2) AS пропуски, count(*) AS всего FROM t1 GROUP BY c1 ORDER BY c1")
+    elif "поставщиков" in q:
+        metric = "count(distinct c3)" if "уникальных" in q else "sum(num(c2))"
+        sql = (f"SELECT c1, c0, {metric} AS показатель FROM t1 GROUP BY c1,c0 "
+               "QUALIFY row_number() OVER (PARTITION BY c1 ORDER BY показатель DESC,c0) <= 2 "
+               "ORDER BY c1,показатель DESC,c0")
+    elif "связь" in q:
+        sql = "SELECT count(*) AS пары FROM t1 JOIN t2 ON t1.c0 = t2.c0"
+        chart = "kpi"
+    elif "среднее" in q:
+        assert data["previous"] and data["agreements"] and data["tables"][1]["focus"]
+        sql = "SELECT avg(num(c2)) AS среднее FROM t2"
+        chart = "kpi"
+    elif "шаг" in q:
+        if len(results) < 3:
+            sql = "SELECT count(c%d) AS заполнено FROM t2" % len(results)
+            chart = "kpi"
+    else:
+        assert len(data["tables"]) == 2 and 'Выручка' in str(data["tables"])
+        sql = "SELECT trim(c1) AS регион, sum(num(c2)) AS выручка FROM t2 GROUP BY 1 ORDER BY 2 DESC"
+        reply["memory"] = "Выручка определяется суммой продаж."
+    if sql and (not results or ("доходах" in q or "шаг" in q)):
+        reply["queries"] = [dict(sql=sql, chart=chart, title="Проверка данных", reason="Сравним группы.")]
+    else:
+        assert all(r["rows"] for r in results)
+        if len(results) == 2:
+            answer = "Пропусков [[1:1:1]]. [[2:1:1]] — [[2:1:2]]%, [[2:2:1]] — [[2:2:2]]%."
+        elif "лишние дубли" in q:
+            answer = "Неверный вывод [[1:99:2]]."
+        elif len(results[0]["columns"]) == 2:
+            answer = "Лидер — [[1:1:1]], выручка [[1:1:2]]."
+        else:
+            answer = "Результат — [[1:1:1]]."
+        reply.update(kind="answer", answer=answer, limitations=["Сравнение не объясняет причины."],
+                     next=["А теперь среднее?"])
+    return json.dumps(reply)
+
+
 def invoke(control, prompt, schema):
+    if schema["title"] == "AnalystDecision":
+        return analyst(control, json.loads(prompt.rsplit("DATA\n", 1)[1]))
     assert all(value not in prompt for value in (
         "Eastern", "Восток", "Запад", "Продажи.csv", "Невоград", "Ясенск", "Анкеты.csv",
     ))
