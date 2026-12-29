@@ -6,7 +6,7 @@
 
 | Светлая тема | Тёмная тема |
 | :---: | :---: |
-| [![Главная DAIL в светлой теме](DAIL-light.png)](DAIL-light.png) | [![Главная DAIL в тёмной теме](DAIL-dark.png)](DAIL-dark.png) |
+| [![Главная DAIL в светлой теме](DAIL-light.webp)](DAIL-light.webp) | [![Главная DAIL в тёмной теме](DAIL-dark.webp)](DAIL-dark.webp) |
 
 [Установка](#разработка-в-powershell) · [Импорт CSV](#как-открыть-свои-csv) · [ИИ-аналитик](docs/analyst.md) · [Настройки ИИ](docs/assistant.md)
 
