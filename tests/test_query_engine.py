@@ -90,6 +90,15 @@ class QueryEngine(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.rows(spec, 2)["rows"]], [6, 7, 8])
         self.assertEqual([row["id"] for row in self.rows(spec, 0)["rows"]], [1, 2, 3, 5])
 
+    def test_unicode_blanks_and_invalid_year_match_the_analyst(self):
+        self.load("a;b\n\u2003;0000-03-02\n\u2009 3,60\u2009;29.02.2024T15:22\n\v;04.03.0000\n")
+        spec = {"metric": "sum", "measure": "c0", "group": "c1", "period": "day"}
+        result = self.answer(**spec)
+        self.assertEqual((result["missing"], result["invalidDates"], result["value"]), (2, 2, 3.6))
+        self.assertEqual([x["label"] for x in result["groups"]], ["2024-02-29", None])
+        self.assertEqual([x["id"] for x in self.rows(spec, 1)["rows"]], [1, 3])
+        self.assertEqual(self.answer(filters=[{"column":"c0", "op":"empty"}])["matched"], 2)
+
     def test_all_filter_operators_and_intersection(self):
         self.load()
         for col, op, value, ids in [

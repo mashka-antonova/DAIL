@@ -336,6 +336,29 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual([r["count"] for r in run["rules"]], [2, 2, 2, 1])
         self.assertEqual(run["profiles"][2]["time"]["span"], "0 s")
 
+    def test_slash_dates_accepted_by_either_valid_format_regardless_of_preference(self):
+        rules = [
+            {"id": "dmy", "column": 0, "kind": "format", "expected": "DD/MM/YYYY", "name": "D"},
+            {"id": "mdy", "column": 0, "kind": "format", "expected": "MM/DD/YYYY", "name": "M"},
+        ]
+        values = [
+            "02/02/2026",
+            " 2/03/2026 ",
+            "12/12/2026",
+            "13/02/2026",
+            "02/29/2024",
+            "02/29/2025",
+            "2026-02-02",
+            "02.02.2026",
+            "",
+        ]
+        for region in ("auto", "us", "eu"):
+            with self.subTest(region=region):
+                result = self.run_profile(
+                    {"date": values}, rules=rules, **{"global": {"region": region}}
+                )
+                self.assertEqual([r["count"] for r in result["rules"]], [4, 4])
+
     def test_preview_large_values_and_naming_conflict(self):
         value = "a" * 5000
         fields = {"select": [value], "select_field": ["a"]}

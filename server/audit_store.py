@@ -314,7 +314,11 @@ class Audits:
                 where r.dataset=? and r.versionId=? and r.state='done' and r.algorithm=? and r.time<? order by r.time desc limit 1""",
                 (data["id"], data["versionId"], row["algorithm"], row["time"]),
             ).fetchone()
-            old = {f["id"] for f in json.loads(previous["findings"])} if previous else set()
+            old = (
+                {f["id"]: f.get("checkRevision", 1) for f in json.loads(previous["findings"])}
+                if previous
+                else {}
+            )
             old_settings = json.loads(previous["settings"]) if previous else {}
             prior = (
                 {
@@ -332,7 +336,9 @@ class Audits:
             for f in result["findings"]:
                 # Always reopen for review on a new run. Never silently carry over
                 # an acceptance when the data or a rule may have changed.
-                f["repeated"] = f["id"] in old and same_check(f, old_settings, settings)
+                f["repeated"] = old.get(f["id"]) == f.get("checkRevision", 1) and same_check(
+                    f, old_settings, settings
+                )
                 if f["repeated"] and f["id"] in prior:
                     f["previous"] = prior[f["id"]]
                 f["status"] = statuses.get(f["id"], "review")

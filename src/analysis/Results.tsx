@@ -234,8 +234,9 @@ export function sqlIssue(error: string, t: T) {
   )
 }
 
-export function Results({ query, tables }: { query: Query; tables: Table[] }) {
+export function Results({ query: result, tables }: { query: Query; tables: Table[] }) {
   const { t, state } = useDail()
+  const query = result.displayColumns ? { ...result, columns: result.displayColumns } : result
   const [selected, select] = useState<number>()
   const fields = plotFields(query)
   const measure = selected ?? fields?.preferred

@@ -21,7 +21,7 @@ import {
   type Summary,
 } from './api.ts'
 import { navigate, useResource } from './library.ts'
-import { Back, Grid, Loading, Notice, ProjectForm } from './shared.tsx'
+import { Back, Grid, Loading, Notice, ProjectForm, tableLabels, useCurrentScreen } from './shared.tsx'
 import { ImportCsv } from './ImportCsv.tsx'
 import { ManageDialog, type Operation } from './Management.tsx'
 import { Quality } from '../quality/Quality.tsx'
@@ -94,6 +94,7 @@ export function Recent({ all = false }: { all?: boolean }) {
 
 function CreateProject() {
   const { t, library } = useDail()
+  const currentScreen = useCurrentScreen()
   const [fields, setFields] = useState({ name: '', description: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<Issue>()
@@ -105,7 +106,7 @@ function CreateProject() {
     try {
       const project = await post<{ projectId: string }>('/projects', fields)
       library.items.refresh()
-      navigate('project/' + project.projectId)
+      if (currentScreen()) navigate('project/' + project.projectId)
     } catch (err) {
       setError(problem(err))
       setSaving(false)
@@ -113,7 +114,9 @@ function CreateProject() {
   }
   return (
     <>
-      <Back onClick={() => navigate('projects')}>{t('Проекты', 'Projects')}</Back>
+      <Back disabled={saving} onClick={() => navigate('projects')}>
+        {t('Проекты', 'Projects')}
+      </Back>
       <h1>{t('Новый проект', 'New project')}</h1>
       <form className="paper create-project" onSubmit={create}>
         <p>
@@ -122,13 +125,13 @@ function CreateProject() {
             'Once the project is saved you can add one or more CSV files.',
           )}
         </p>
-        <ProjectForm value={fields} onChange={setFields} />
+        <ProjectForm value={fields} onChange={setFields} disabled={saving} />
         {error && <Notice error={error} />}
         <div className="actions">
           <button className="primary" disabled={saving || !fields.name.trim()}>
             {saving ? t('Сохраняю…', 'Saving…') : t('Создать проект', 'Create project')} <Icon>→</Icon>
           </button>
-          <button type="button" onClick={() => navigate('projects')}>
+          <button type="button" disabled={saving} onClick={() => navigate('projects')}>
             {t('Отмена', 'Cancel')}
           </button>
         </div>
@@ -141,6 +144,7 @@ function SummaryView({ project, reload }: { project: Overview; reload: () => voi
   const { state, t } = useDail()
   const { lang } = state
   const [dialog, open] = useState<Operation>()
+  const label = tableLabels(project.datasets)
   return (
     <>
       <Back onClick={() => navigate('projects')}>{t('Все проекты', 'All projects')}</Back>
@@ -189,7 +193,7 @@ function SummaryView({ project, reload }: { project: Overview; reload: () => voi
                 <Icon>▦</Icon>
               </span>
               <span>
-                <b>{d.name}</b>
+                <b>{label(d)}</b>
                 <span className="sub">
                   {d.version} · {dimensions(d, lang)}
                 </span>
@@ -200,7 +204,7 @@ function SummaryView({ project, reload }: { project: Overview; reload: () => voi
             <button
               type="button"
               className="outline"
-              aria-label={t('Анализ таблицы ', 'Analyze table ') + d.name}
+              aria-label={t('Анализ таблицы ', 'Analyze table ') + label(d)}
               onClick={() => openAnalysis('project/' + project.id + '/' + d.id)}
             >
               {t('Анализ', 'Analysis')} →
@@ -208,7 +212,7 @@ function SummaryView({ project, reload }: { project: Overview; reload: () => voi
             <button
               type="button"
               className="pm-remove"
-              aria-label={t('Удалить таблицу ', 'Delete table ') + d.name}
+              aria-label={t('Удалить таблицу ', 'Delete table ') + label(d)}
               onClick={() => open({ kind: 'table', project, data: d })}
             >
               {t('Удалить', 'Delete')}
@@ -241,6 +245,7 @@ function History({ project }: { project: Overview }) {
   const [offset, setOffset] = useState(0)
   const limit = 10
   const byId = new Map(project.datasets.map((d) => [d.id, d]))
+  const label = tableLabels(project.datasets)
   const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
   if (filter) query.set('dataset_id', filter)
   const key = '/projects/' + project.id + '/events?' + query
@@ -284,7 +289,7 @@ function History({ project }: { project: Overview }) {
                   <span>
                     {dataset ? (
                       <>
-                        <b>{dataset.name}</b> ·{' '}
+                        <b>{label(dataset)}</b> ·{' '}
                         {e.outputVersion && e.inputVersion ? 'V' + e.inputVersion + ' → ' : ''}
                         {e.version}
                         <small>
@@ -383,7 +388,7 @@ function TableView({
             · {data.version}
             {data.parentId ? ' ← V' + data.parentId : ''}
           </p>
-          <h1>{data.name}</h1>
+          <h1>{tableLabels(project.datasets)(data)}</h1>
         </div>
         <Ask section="table" question={question} />
       </div>

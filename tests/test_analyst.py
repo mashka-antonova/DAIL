@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from server import codex_transport
 from server.analyst import history
-from server.analyst_plan import render, read_decision, evidence
+from server.analyst_plan import render, read_decision, evidence, prompt, MAX_PROMPT_BYTES
 from tests.local_server import local_server
 
 
@@ -132,6 +132,9 @@ class AnalystTests(unittest.TestCase):
         self.assertEqual(first["limitations"], ["Минимум — 7."])
         self.assertEqual(first["next"], ["Проверить S?"])
         self.assertEqual(first["queries"][0]["chart"], "bar")
+        self.assertEqual(first["queries"][0]["displayColumns"], ["region", "revenue"])
+        self.assertEqual(self.prompts[1]["results"][0]["columns"], ["c0", "revenue"])
+        self.assertNotIn("displayColumns", self.prompts[1]["results"][0])
         self.assertEqual(first["queries"][0]["sentRows"], 2)
         self.assertFalse(first["unverifiedNumbers"])
         self.assertEqual(self.prompts[0], payload(preview["prompt"]))
@@ -147,6 +150,98 @@ class AnalystTests(unittest.TestCase):
         self.assertEqual(self.prompts[-1]["agreements"], [MEMORY])
         self.assertEqual(self.prompts[-1]["previous"][0]["answer"], first["answer"])
         self.assertEqual(len(self.get(self.thread)["messages"]), 2)
+
+    def test_conversion_mix_from_csv_to_report(self):
+        # A controlled plan tests the calculations and evidence, not the model's choice of method.
+        rows = ["period,customer_segment,purchased"]
+        for month, segment, visits, orders in (
+            ("2026-01", "A", 80, 72), ("2026-01", "B", 20, 8),
+            ("2026-02", "A", 20, 19), ("2026-02", "B", 80, 40),
+        ):
+            rows.extend(f"{month},{segment},{int(i < orders)}" for i in range(visits))
+        uploaded = self.client.upload("\n".join(rows).encode(), self.project, filename="visits.csv")
+        focus = self.client.confirm(uploaded, self.project)["datasetId"]
+        checks = [
+            ("Помесячно", "SELECT c0, count(*), sum(num(c2)), round(100*avg(num(c2)),2) "
+             "FROM t2 GROUP BY c0 ORDER BY c0"),
+            ("По группам", "SELECT c0,c1,count(*), sum(num(c2)), round(100*avg(num(c2)),2) "
+             "FROM t2 GROUP BY c0,c1 ORDER BY c0,c1"),
+            ("В составе января", """WITH segments AS (
+                SELECT c1, sum(CASE WHEN c0='2026-01' THEN 1 ELSE 0 END) AS jan_visits,
+                       avg(CASE WHEN c0='2026-02' THEN num(c2) END) AS feb_rate
+                FROM t2 GROUP BY c1
+            ) SELECT round(100*sum(jan_visits*feb_rate)/sum(jan_visits),2) FROM segments"""),
+        ]
+        plan = reply("query", queries=[
+            dict(title=title, reason="Сравнить доли покупок", chart="table", sql=sql)
+            for title, sql in checks
+        ])
+        result = self.ask(plan, reply(answer="С [[1:1:4]]% до [[1:2:4]]%. "
+                                      "При составе января было бы [[3:1:1]]%."),
+                          focusId=focus, question="Как менялась доля визитов с покупкой?")
+        totals, segments, adjusted = [q["rows"] for q in self.prompts[-1]["results"]]
+        self.assertEqual(totals, [["2026-01", 100, 80, 80], ["2026-02", 100, 59, 59]])
+        self.assertEqual(segments, [
+            ["2026-01", "A", 80, 72, 90], ["2026-01", "B", 20, 8, 40],
+            ["2026-02", "A", 20, 19, 95], ["2026-02", "B", 80, 40, 50],
+        ])
+        self.assertEqual(adjusted, [[86]])
+        self.assertEqual(result["answer"], "С 80% до 59%. При составе января было бы 86%.")
+
+    def test_poll_only_changed_messages_and_refresh_version_state(self):
+        first = self.ask(query(TOTAL), reply(answer="[[1:1:1]]"))
+        thread = self.thread
+        rev = self.get(thread)["revision"]
+        poll = f"{thread}?tail={first['id']}&known={rev}"
+        same = self.get(poll)
+        self.assertEqual((same["messages"], same["revision"]), ([], rev))
+        second = self.ask(query("SELECT count(*) FROM t1"), reply(answer="[[1:1:1]]"),
+                          dialogId=self.dialog, question="Всего строк?")
+        delta = self.get(poll)
+        self.assertEqual(delta["messages"], [second])
+        self.assertEqual(delta["fromMessage"], first["id"])
+        self.assertNotEqual(delta["revision"], rev)
+        other = self.ask(query(TOTAL), reply(answer="[[1:1:2]]"))
+        reload = self.get(thread + "?tail=" + other["id"])
+        self.assertIsNone(reload["fromMessage"])
+        self.assertEqual(reload["messages"], [first, second])
+        self.regions()
+        stale = self.get(f"{thread}?tail={second['id']}&known={delta['revision']}")
+        self.assertTrue(stale["dialog"]["stale"])
+        self.assertFalse(stale["messages"])
+
+    def test_wide_project_keeps_all_fields_without_reintroducing_omitted_values(self):
+        headers = [f"field_{i}" for i in range(160)]
+        header = ",".join(headers)
+        rows = [",".join([f"Регион поставки товаров номер {i}"] * len(headers)) for i in range(10)]
+        raw = "\n".join([header, *rows]).encode()
+        for i in range(3):
+            preview = self.client.upload(raw, self.project, filename=f"table{i}.csv")
+            self.client.confirm(preview, self.project)
+        review = self.preview()
+        self.assertLess(review["exampleLimit"], 5)
+        self.assertLessEqual(len(review["prompt"].encode()), MAX_PROMPT_BYTES)
+        self.invoke.assert_not_called()
+        self.ask(query(TOTAL), reply(answer="[[1:1:1]]"), token=review["token"])
+        self.assertEqual(payload(review["prompt"]), self.prompts[0])
+        self.assertEqual(self.prompts[0]["tables"], self.prompts[1]["tables"])
+        self.assertEqual(len(self.prompts[0]["tables"]), 4)
+        for table in self.prompts[0]["tables"][1:]:
+            self.assertEqual([col["name"] for col in table["columns"].values()], headers)
+            for col in table["columns"].values():
+                self.assertLessEqual(len(col.get("examples", [])), review["exampleLimit"])
+
+    def test_followup_shares_only_the_rows_that_fit_and_marks_the_rest(self):
+        rows = [["длинный текст " * 12] for _ in range(100)]
+        query = dict(rows=rows, sql=TOTAL, columns=["v"], error=None, truncated=False)
+        context = {"question": "вопрос", "tables": [{"name": "x" * 110000}]}
+        text, results = prompt(context, dict(calls=1,limit=3,queries=[query],links=[]))
+        self.assertLessEqual(len(text.encode()), MAX_PROMPT_BYTES)
+        sent = results[0]["rows"]
+        self.assertTrue(0 < len(sent) < len(rows))
+        self.assertTrue(results[0]["truncated"])
+        self.assertEqual(sent, rows[:len(sent)])
+        self.assertEqual(len(query["rows"]), 100)
 
     def test_dictionary_keys_and_unverified_result(self):
         body = {"epoch": 0, "question": "Что означает одна строка?", "mode": "dictionary",
@@ -251,12 +346,15 @@ class AnalystTests(unittest.TestCase):
     def test_join_stops_before_execution_and_requires_explicit_approval(self):
         self.regions()
         waiting = self.ask(query(JOIN), expected="join")
+        previous = self.get(self.thread)
         self.assertEqual(len(self.prompts[0]["tables"]), 2)
         self.assertEqual(waiting["queries"][0]["rows"], [])
         self.assertEqual(waiting["links"][0]["kind"], "many_to_one")
         self.assertEqual(waiting["links"][0]["joinedRows"], 3)
         self.post(self.action, {"action": "stop"})
         self.assertEqual(self.wait("stopped")["queries"][0]["rows"], [])
+        stopped = self.get(self.thread + "?tail=" + waiting["id"] + "&known=" + previous["revision"])
+        self.assertEqual([m["state"] for m in stopped["messages"]], ["stopped"])
         self.post(self.action, {"action": "join"}, 409)
         self.assertEqual(self.invoke.call_count, 1)
         self.ask(query(JOIN), reply(answer="Лидирует [[1:1:1]]."), expected="join")

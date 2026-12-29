@@ -1,4 +1,5 @@
 """Project conversations, consent and one shared ChatGPT worker for DAIL V."""
+import hashlib
 import json
 import subprocess
 import threading
@@ -9,7 +10,8 @@ from fastapi import APIRouter
 from pydantic import Field
 
 from . import codex_transport
-from .analyst_plan import SCHEMA, encode, project_context, prompt, read_decision, render, shared, HIDDEN
+from .analyst_plan import (HIDDEN, SCHEMA, encode, fit_examples, project_context, prompt,
+                           read_decision, render, shared)
 from .analyst_sql import Sandbox, SqlError
 from .assistant import fingerprint
 from .catalog import dataset_info, new_id, timestamp
@@ -84,6 +86,39 @@ def message(db, project, key):
 def summary(row, current):
     return {"id": row["id"], "title": row["title"], "time": row["time"],
             "stale": json.loads(row["versions"]) != current}
+
+
+def conversation(db, project, key, tail=None, known=None):
+    """Only the last turn can change. Poll from that turn, including any new ones."""
+    thread = dialog(db, project, key)
+    current = dict(db.execute(
+        "SELECT id,activeVersionId FROM datasets WHERE projectId=?", (project,)
+    ))
+    info = summary(thread, current)
+    cursor = db.execute(
+        "SELECT rowid FROM analyst_messages WHERE dialogId=? AND id=?", (key, tail)
+    ).fetchone() if tail else None
+    entries = db.execute(
+        "SELECT body FROM analyst_messages WHERE dialogId=? AND rowid>=? ORDER BY rowid",
+        (key, cursor[0] if cursor else 0),
+    )
+    messages = []
+    revision = last_body = None
+    for row in entries:
+        body = row[0]
+        # An unchanged running turn can already contain large tables. Don't
+        # decode, serialize and transmit them on every progress check.
+        if cursor and revision is None:
+            revision = hashlib.sha256(body.encode()).hexdigest()
+            if known == revision:
+                continue
+        else:
+            last_body = body
+        messages.append({**json.loads(body), "stale": info["stale"]})
+    if last_body is not None:
+        revision = hashlib.sha256(last_body.encode()).hexdigest()
+    return {"dialog": info, "messages": messages, "revision": revision,
+            "fromMessage": tail if cursor else None}
 
 
 def history(db, dialog_id, before=None):
@@ -161,6 +196,7 @@ class Analyst:
         tables, hidden = project_context(self.owner.context, sources, body.focusId)
         context = {"lang": body.lang, "question": question, "tables": tables,
                    "previous": turns, "agreements": agreements, "recalculate": bool(body.recalculateId)}
+        fit_examples(context)
         return Work(self, project, body, marker, last, sources, hidden, context)
 
     @staticmethod
@@ -184,6 +220,7 @@ class Analyst:
             token = new_id()
             self.previews[token] = (now + 600, project, body, task.seal(text))
         return {"prompt": text, "token": token, "tables": task.msg["tables"],
+                "exampleLimit": task.context.get("exampleLimit", 5),
                 "model": task.msg["model"], "limit": 3}
 
     def clear(self, project=None):
@@ -291,16 +328,10 @@ class Analyst:
                 return {"tables": table_list(sources), "dialogs": [summary(r, current) for r in rows]}
 
         @api.get("/dialogs/{key}")
-        def read(project_id: str, key: str):
+        def read(project_id: str, key: str, tail: str | None = None, known: str | None = None):
             with self.catalog.connection() as db:
                 db.execute("BEGIN")
-                info = summary(dialog(db, project_id, key), versions(data_for(self.catalog, db, project_id)))
-                entries = db.execute(
-                    "SELECT body FROM analyst_messages WHERE dialogId=? ORDER BY rowid", (key,)
-                )
-                return {"dialog": info, "messages": [
-                    {**json.loads(r[0]), "stale": info["stale"]} for r in entries
-                ]}
+                return conversation(db, project_id, key, tail, known)
 
         @api.post("/preview")
         def preview(project_id: str, body: Ask):
@@ -405,7 +436,9 @@ class Work:
         self.save()
         sources = {f"t{i}": self.catalog.snapshot(d) for i, d in enumerate(self.sources, 1)}
         pending = [q for q in self.msg["queries"] if q.get("pending")]
-        with Sandbox(sources, self.check, hidden=self.hidden) as box:
+        headings = {table["table"]: {cid: field["name"] for cid, field in table["columns"].items()}
+                    for table in self.context["tables"]}
+        with Sandbox(sources, self.check, hidden=self.hidden, headings=headings) as box:
             # First validate the entire batch and show all new relationships.
             # Only a separate, explicit action can authorize their use.
             for q in pending:

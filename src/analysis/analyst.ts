@@ -10,8 +10,37 @@ export type Table = {
 }
 export type Dialog = { id: string; title: string; time: string; stale: boolean }
 export type Catalog = { tables: Table[]; dialogs: Dialog[] }
-export type Conversation = { dialog: Dialog; messages: Message[] }
-export type Consent = { token: string; prompt: string; tables: Table[]; model: string; limit: number }
+export type Conversation = {
+  dialog: Dialog
+  messages: Message[]
+  revision?: string
+  fromMessage?: string | null
+}
+
+// A response without a matching cursor is a full reload, including after
+// switching dialogs. Never append data from a previous dialog or version.
+export function mergeConversation(
+  previous: Conversation | undefined,
+  update: Conversation,
+): Conversation {
+  const tail = previous?.messages.at(-1)
+  if (!previous || !tail || previous.dialog.id !== update.dialog.id || tail.id !== update.fromMessage)
+    return update
+  const prefix = update.messages[0]?.id === tail.id ? previous.messages.slice(0, -1) : previous.messages
+  const old =
+    previous.dialog.stale === update.dialog.stale
+      ? prefix
+      : prefix.map((message) => ({ ...message, stale: update.dialog.stale }))
+  return { ...update, messages: update.messages.length ? [...old, ...update.messages] : old }
+}
+export type Consent = {
+  token: string
+  prompt: string
+  tables: Table[]
+  model: string
+  limit: number
+  exampleLimit: number
+}
 export type ResultId = { dialogId: string; id: string }
 export type Action = 'stop' | 'join' | 'extend' | 'finish'
 
@@ -21,6 +50,7 @@ export type Query = {
   sql: string
   reason: string
   columns: string[]
+  displayColumns?: string[]
   rows: Cell[][]
   truncated: boolean
   pending?: boolean
@@ -92,7 +122,8 @@ export function plotFields({ rows, columns, chart }: Query) {
   const dimensions: number[] = []
   const measures: number[] = []
   const identifiers: number[] = []
-  const preferred = /%|дол[яию]|проц|pct|share|percent|rate/iu
+  const preferred =
+    /%|(?:^|[^\p{L}])(?:дол[яию]|процент[а-я]*|pct|share|percent(?:age)?|rate)(?!\p{L})/iu
   columns.forEach((column, i) => {
     const name = column.trim().replace(/\s+/g, '_')
     if (
@@ -118,7 +149,10 @@ export function plotFields({ rows, columns, chart }: Query) {
   if (!dimensions.length && identifiers.length && chart !== 'table') dimensions.push(identifiers[0]!)
   if (!dimensions.length || !measures.length) return
   // Prefer rates only for automatically chosen plots, not an explicit line or bar.
-  const rate = chart === 'table' ? measures.find((i) => preferred.test(columns[i]!)) : undefined
+  const rate =
+    chart === 'table'
+      ? measures.find((i) => preferred.test(columns[i]!.replace(/(\p{Ll})(\p{Lu})/gu, '$1_$2')))
+      : undefined
   return { dimensions, measures, preferred: rate ?? measures[0]! }
 }
 
@@ -161,8 +195,22 @@ export function timeline(labels: (Cell | undefined)[]) {
   const values = labels.map((label) => {
     if (typeof label === 'number') return label
     if (typeof label !== 'string') return NaN
-    if (/^\d{4}-\d{2}$/.test(label)) return Date.parse(label + '-01')
-    if (/^\d{4}-\d{2}-\d{2}(?:[ T].*)?$/.test(label)) return Date.parse(label)
+    if (/^\d{4}-\d{2}(?:-|$)/.test(label)) {
+      // Date.parse silently moves 31 February into March. Check the calendar
+      // date before applying an optional time or UTC offset.
+      const date = label.length === 7 ? label + '-01' : label.slice(0, 10)
+      const day = Date.parse(date)
+      if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== date) return NaN
+      if (label.length <= 10) return day
+      if (
+        !/^[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?$/i.test(
+          label.slice(10),
+        )
+      )
+        return NaN
+      const stamp = label.replace(' ', 'T')
+      return Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(stamp) ? stamp : stamp + 'Z')
+    }
     return /^\d{1,4}$/.test(label) ? Number(label) : NaN
   })
   if (values.length < 2 || !values.every((n, i) => Number.isFinite(n) && (!i || n > values[i - 1]!)))

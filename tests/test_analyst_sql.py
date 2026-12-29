@@ -54,6 +54,111 @@ class AnalystQueries(unittest.TestCase):
         with self.assertRaisesRegex(SqlError, "scalar"):
             box.execute("SELECT (c0,c1) FROM t1")
 
+    def test_repeated_parent_amounts_through_projection_and_unqualified_field(self):
+        self.write("t1", [("A", "100"), ("B", "20")])
+        self.write("t2", [("A",), ("A",), ("B",)])
+        self.write("t3", [("A", "60"), ("A", "40"), ("B", "20")])
+        box = self.open()
+        joined = " FROM t1 o JOIN t2 i ON o.c0=i.c0"
+        # A naive sum counts the first order twice, producing 220 rather than 120.
+        for sql in [
+            "SELECT sum(num(c1))" + joined,
+            "SELECT avg(x) FROM (SELECT num(o.c1) x" + joined + ") r",
+            "SELECT sum(x) FROM (SELECT num(o.c1)" + joined + ") r(x)",
+            "WITH lines AS (SELECT o.*" + joined + ") SELECT sum(num(c1)) FROM lines",
+            "WITH lines(x) AS (SELECT num(o.c1)" + joined + ") SELECT sum(x) FROM lines",
+            "WITH raw AS (SELECT o.c1 AS amount" + joined +
+            "), lines AS (SELECT num(amount) x FROM raw) SELECT round(sum(x),2) FROM lines",
+        ]:
+            with self.subTest(sql=sql), self.assertRaisesRegex(SqlError, "duplicates measures"):
+                box.inspect(sql)
+        deduplicated = "SELECT sum(num(c1)) FROM (SELECT DISTINCT o.c0, o.c1" + joined + ") x"
+        box.inspect(deduplicated)
+        self.assertEqual(box.execute(deduplicated)["rows"], [[120]])
+        details = ("WITH lines AS (SELECT i.* FROM t1 o JOIN t3 i ON o.c0=i.c0) "
+                   "SELECT sum(num(c1)) FROM lines")
+        box.inspect(details)
+        self.assertEqual(box.execute(details)["rows"], [[120]])
+
+    def test_only_parent_keys_collapse_the_repeated_order_amount(self):
+        self.write("t1", [("A", "100"), ("B", "20")])
+        self.write("t2", [("A", "1"), ("A", "2"), ("B", "1")])
+        box = self.open()
+        joined = " FROM t1 o JOIN t2 i ON o.c0=i.c0"
+        def total(inner):
+            return f"SELECT sum(num(price)) FROM ({inner}) x"
+        mixed = "o.c0, o.c1 price, i.c1 line"
+        for inner in [
+            f"SELECT DISTINCT {mixed}" + joined,
+            f"SELECT DISTINCT ON (o.c0,i.c1) {mixed}" + joined,
+            f"SELECT {mixed}" + joined + " GROUP BY o.c0, o.c1, i.c1",
+            f"SELECT {mixed}" + joined + " GROUP BY 1, price, line",
+            f"SELECT {mixed}" + joined + " GROUP BY ALL",
+            "SELECT o.c0,o.c1 price" + joined + " GROUP BY o.c0,o.c1,i.c1",
+            "SELECT DISTINCT o.c0,o.c1 price,row_number() OVER () n" + joined,
+            "SELECT DISTINCT o.c0,o.c1 price,CASE WHEN i.c1='1' THEN 0 ELSE 1 END flag" + joined,
+        ]:
+            with self.subTest(inner=inner), self.assertRaisesRegex(SqlError, "duplicates measures"):
+                box.inspect(total(inner))
+        for inner in [
+            "SELECT DISTINCT o.c0, o.c1 price" + joined,
+            "SELECT o.c0, o.c1 price" + joined + " GROUP BY 1, price",
+            "SELECT o.c0, o.c1 price" + joined + " GROUP BY ALL",
+            "SELECT o.c0, o.c1 price, count(i.c1) n" + joined + " GROUP BY ALL",
+            "SELECT o.c0, o.c1 price, count(i.c1) n" + joined + " GROUP BY o.c0,o.c1",
+            f"SELECT DISTINCT ON (o.c0) {mixed}" + joined,
+        ]:
+            with self.subTest(inner=inner):
+                box.inspect(total(inner))
+                self.assertEqual(box.execute(total(inner))["rows"], [[120]])
+
+    def test_aggregate_precision_calendar_and_unicode_whitespace(self):
+        self.write("t1", [
+            ("999999999999999999", "0000-01-01", "\u2003"),
+            ("-999999999999999998", "01.01.0000 12:00", "\v"),
+            ("", "29.02.2024T15:22:33.123456", "\u2009 3,60\u2009"),
+        ])
+        box = self.open()
+        result = box.execute("""
+            SELECT median(num(c0)), count(day_value(c1)), count(stamp_value(c1)),
+                   max(stamp_value(c1)), count(c2), sum(num(c2)) FROM t1
+        """)
+        self.assertEqual(result["rows"], [[0.5, 1, 1, "2024-02-29T15:22:33.123456", 1, 3.6]])
+        self.write("t2", [("0.000000000001",), ("0.000000000002",)])
+        self.assertEqual(box.execute("SELECT median(num(c0)) FROM t2")["rows"], [[1.5e-12]])
+
+    def test_projection_reads_only_needed_columns_without_reusing_stale_values(self):
+        box = self.open(hidden={"t1": {"c2"}})
+        with patch.object(pq.ParquetFile, "iter_batches", autospec=True,
+                          side_effect=pq.ParquetFile.iter_batches) as batches:
+            self.assertEqual(box.execute("SELECT count(*) FROM t1")["rows"], [[7]])
+            batches.assert_not_called()
+            sql = """SELECT sum(CASE WHEN c1='A' THEN num(c3) END)
+                     FROM t1 WHERE day_value(c4) < '2024-02-01'"""
+            self.assertEqual(box.execute(sql)["rows"], [[1003.75]])
+            self.assertEqual(batches.call_args.kwargs["columns"], ["c1", "c3", "c4"])
+            self.assertEqual(box.execute("SELECT max(num(c3)) FROM t1")["rows"], [[1000.5]])
+            self.assertEqual(batches.call_count, 1)
+            self.assertEqual(box.execute('SELECT count("C0"), count(c2) FROM t1')["rows"], [[6, 0]])
+            self.assertEqual(batches.call_args.kwargs["columns"], ["c0"])
+            self.assertEqual(box.execute("SELECT * FROM t1 ORDER BY c0, c3 LIMIT 1")["rows"],
+                             [["N", "A", None, " 1 000,5 ", "04.01.2024"]])
+            self.assertEqual(batches.call_args.kwargs["columns"], ["c0", "c1", "c3", "c4"])
+            with self.assertRaises(SqlError):
+                box.execute("SELECT c99 FROM t1")
+            self.assertEqual(box.execute("SELECT count(c3) FROM t1")["rows"], [[5]])
+
+    def test_only_direct_fields_get_source_headings(self):
+        with Sandbox(self.sources, lambda: None, headings={"t1": {"c0": "city", "c1": "genre"}}) as box:
+            result = box.execute("SELECT x.c0, x.c1 AS category, count(*) AS n FROM t1 x GROUP BY 1,2")
+            self.assertEqual(result["displayColumns"], ["city", "category", "n"])
+            for sql in [
+                "SELECT c0 AS c1 FROM t1", "SELECT upper(c0) AS c0 FROM t1",
+                "SELECT c0, c1 AS city FROM t1", "SELECT c0 FROM (SELECT c1 AS c0 FROM t1) x",
+                "WITH x AS (SELECT c1 AS c0 FROM t1) SELECT c0 FROM x",
+            ]:
+                self.assertNotIn("displayColumns", box.execute(sql))
+
     def test_local_timestamps_and_elapsed_time(self):
         self.write("t1", [
             ("2017-05-01 23:53:00", "2017-05-02T00:25:00.123456"),

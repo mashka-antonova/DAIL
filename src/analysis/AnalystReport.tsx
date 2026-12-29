@@ -298,7 +298,9 @@ export function AnalystReport({
       {stale && (
         <div className="qa-note va-stale">
           <strong>{t('Рабочие таблицы изменились', 'Working tables have changed')}</strong>
-          <div>{tables.map((table) => table.name + ' · V' + table.versionId).join(' / ')}</div>
+          <div data-dialog-only>
+            {tables.map((table) => table.name + ' · V' + table.versionId).join(' / ')}
+          </div>
           {recalculate && (
             <button className="link" type="button" onClick={recalculate}>
               {t('Пересчитать', 'Recalculate')} →
@@ -345,7 +347,7 @@ export function AnalystReport({
         </section>
       )}
       {message.agreement && (
-        <p className="qa-caption">
+        <p className="qa-caption" data-dialog-only>
           <strong>{t('Для следующих вопросов', 'For follow-up questions')}</strong> ·{' '}
           {message.agreement}
         </p>

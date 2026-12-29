@@ -185,6 +185,16 @@ class Quality(unittest.TestCase):
         self.assertEqual(self.rows(url, mode="normalized", group=1)["different"], [0, 1])
         self.assertEqual(self.rows(url, column=0, category="missing")["total"], 2)
 
+    def test_duplicate_whitespace_matches_preparation_without_removing_zero_width(self):
+        path = self.load("id,text\nA,\x1c\u0085x\u00a0\nA,x\nA,x\u200b\nB,a\x1f\u0085b\nB,a b")
+        for options, counts in [(["trim"], (1, 2)), (["trim", "spaces"], (2, 4))]:
+            with self.subTest(options=options):
+                run = self.wait(
+                    self.start(path, steps=["profile", "normalized"], normalize=options)
+                )
+                match = run["matches"][0]
+                self.assertEqual((match["groups"], match["participants"]), counts)
+
     def test_orders_example_and_changed_analysis(self):
         source = (Path(__file__).parent / "fixtures" / "quality_sample.csv").read_bytes()
         path = self.load(source)

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from .analyst_sql import SQL_GUIDE
 from .assistant_reply import Strict, unique
 from .codex_transport import Unavailable, require
+from .dictionary import SAMPLE
 from .import_csv import Problem, read_page
 from .reports import private
 
@@ -17,6 +18,8 @@ SKILLS = Path(__file__).with_name("analyst_skills")
 GUIDE = "\n\n".join((SKILLS / name).read_text(encoding="utf-8").strip()
                     for name in ("research.md", "evidence.md")) + "\n\n" + SQL_GUIDE
 HIDDEN = "•••"
+MAX_PROMPT_BYTES = 128000
+RESULT_BYTES = 32000
 CONTACT = re.compile(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?\d[\s()-]*){11,}", re.I)
 REFERENCE = re.compile(r"\[\[([1-9]\d?):([1-9]\d{0,2}):([1-9]\d?)\]\]")
 
@@ -68,8 +71,11 @@ def project_context(context, sources, focus):
         key = f"t{i}"
         hidden[key] = set()
         audit = context.audit(data)
-        dictionary = context.dictionary.get(data, audit)
-        examples = read_page(context.catalog.snapshot(data), 0, 64)
+        # Without an audit we infer field types from the first 256 rows.
+        # Reuse that read, keeping the smaller example window for consent.
+        records = read_page(context.catalog.snapshot(data), 0, 64 if audit else SAMPLE)
+        dictionary = context.dictionary.get(data, audit, sample=records)
+        examples = records[:64]
         fields = {}
         for j, field in enumerate(dictionary["fields"]):
             cid = field["columnId"]
@@ -105,16 +111,34 @@ def project_context(context, sources, focus):
     return tables, hidden
 
 
-def evidence(queries):
+def fit_examples(context):
+    """Reserve room for results before approval. Never drop tables or fields."""
+    # Apply the same deterministic limit before sealing and before sending.
+    # Work retains this reduced context, so later turns never regain examples
+    # omitted from the preview.
+    budget = MAX_PROMPT_BYTES - RESULT_BYTES - 8000 - len(GUIDE.encode())
+    for limit in (3, 2, 1, 0):
+        if len(encode(context).encode()) <= budget:
+            return
+        context["exampleLimit"] = limit
+        for table in context["tables"]:
+            for col in table["columns"].values():
+                if limit and "examples" in col:
+                    col["examples"] = col["examples"][:limit]
+                elif not limit:
+                    col.pop("examples", None)
+
+
+def evidence(queries, budget=RESULT_BYTES):
     results = []
     for i, q in enumerate(queries, 1):
         item = {"query": i, "sql": q["sql"], "columns": q["columns"],
                 "error": q["error"], "truncated": q["truncated"], "rows": []}
         # Preserve indices even if a cell must be withheld.
-        remaining = max(2048, 32000 // len(queries))
+        remaining = budget // len(queries)
         for row in q["rows"]:
             values = [shared(v) for v in row]
-            remaining -= len(encode(values).encode())
+            remaining -= len(encode(values).encode()) + 1
             if remaining < 0:
                 item["truncated"] = True
                 break
@@ -127,7 +151,16 @@ def prompt(context, message):
     payload = {**context, "call": message["calls"] + 1, "allowance": message["limit"],
                "results": evidence(message["queries"]), "relationships": message["links"]}
     text = GUIDE + "\nDATA\n" + encode(payload)
-    if len(text.encode()) > 128000:
+    # Large schemas or several long queries can leave less than 32 KB for
+    # result rows. Keep their original indices and mark any omitted suffix.
+    if len(text.encode()) > MAX_PROMPT_BYTES and message["queries"]:
+        payload["results"] = evidence(message["queries"], 0)
+        available = MAX_PROMPT_BYTES - len(GUIDE.encode()) - len(encode(payload).encode()) - 64
+        payload["results"] = evidence(message["queries"], max(0, available))
+        text = GUIDE + "\nDATA\n" + encode(payload)
+        if any(q["rows"] for q in message["queries"]) and not any(r["rows"] for r in payload["results"]):
+            raise Problem("size_limit")
+    if len(text.encode()) > MAX_PROMPT_BYTES:
         raise Problem("size_limit")
     return text, payload["results"]
 

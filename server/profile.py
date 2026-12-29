@@ -230,7 +230,13 @@ def _rule(rule):
         violation = "fmt<>?"
         args = [rule["expected"]]
         if rule["expected"] in {"DD/MM/YYYY", "MM/DD/YYYY"}:
-            violation += " AND fmt<>'DD/MM | MM/DD'"
+            # The regional preference selects a reading, not the only valid format.
+            # A valid slash date also admits the other order iff the day is <= 12.
+            # Equal day/month values (02/02) are unambiguous but fit both rules.
+            violation = (
+                "fmt NOT IN ('DD/MM/YYYY','MM/DD/YYYY','DD/MM | MM/DD')"
+                " OR (fmt<>? AND fmt<>'DD/MM | MM/DD' AND substr(iso,9,2)>'12')"
+            )
         elif rule["expected"] in {"1234.56", "1234,56", "1.234", "1,234"}:
             violation += " AND NOT (fmt='1,234 | 1.234' AND contains(v,?))"
             args.append("," if "," in rule["expected"] else ".")

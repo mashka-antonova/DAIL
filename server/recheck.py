@@ -2,7 +2,7 @@
 
 import json
 
-from .audit_engine import ALGORITHM, MODES
+from .audit_engine import ALGORITHM, MODES, check_revision
 
 
 def source_run(db, data):
@@ -50,7 +50,9 @@ def compare(db, data, source, result):
     repeated = 0
     for f in before:
         checked = _coverage(f, result, data["rows"])
-        if source["algorithm"] != ALGORITHM:
+        if source["algorithm"] != ALGORITHM or f.get("checkRevision", 1) != check_revision(
+            f, source["settings"]
+        ):
             unverified.append({**f, "why": "methodChanged"})
         elif f["id"] in after:
             repeated += 1

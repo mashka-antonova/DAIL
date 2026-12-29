@@ -214,7 +214,8 @@ class Versions:
                 # authorize use of its missing-value rules.
                 audit = self.catalog.path.parent / "audits" / f"{run}.duckdb" if request.sourceRunId else None
                 counts = transform(source, target, trims, replacements, audit)
-                diff = difference(source, target, original, names, fields=fields)
+                blocks = []
+                diff = difference(source, target, original, names, fields=fields, blocks=blocks)
                 for column, i in zip(diff["columns"], fields, strict=True):
                     if i in counts:
                         column.update(counts[i], missingAction=replacements[i].kind)
@@ -226,6 +227,7 @@ class Versions:
                 )
                 diff.update(id=key, expiresAt=expires)
                 info = {
+                    "changeBlocks": blocks,
                     "summary": {k: v for k, v in diff.items() if k != "changes"},
                     "snapshotSha256": digest(target),
                     "columns": names,
@@ -294,7 +296,9 @@ class Versions:
             self.ready(db, data, p)
             info = json.loads(p["info"])
             result = info["summary"]
-            indexes = [int(c["columnId"][1:]) for c in result["columns"]]
+            if offset >= result["total"]:
+                return {**result, "offset": offset, "changes": []}
+            indexes = [int(c["columnId"][1:]) for c in result["columns"] if c["changedCells"]]
             changes = difference(
                 self.catalog.snapshot(data),
                 self.file(key),
@@ -303,7 +307,9 @@ class Versions:
                 offset,
                 limit,
                 indexes,
-            )["changes"]
+                page_only=True,
+                blocks=info.get("changeBlocks"),
+            )
             return {**result, "offset": offset, "changes": changes}
 
     def cancel(self, data, key, reject=False):
@@ -383,6 +389,7 @@ class Versions:
                         if dest.exists():
                             raise Problem("storage", 503)
                         result = info.pop("summary")
+                        info.pop("changeBlocks", None)
                         for k in ("changedRows", "changedCells", "changedHeaders"):
                             info[k] = result[k]
                         target.rename(dest)

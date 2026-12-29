@@ -133,6 +133,11 @@ class VersionsTest(unittest.TestCase):
         d = self.load(b"a,b\n" + b" p,q \n" * 8200)
         p = self.prepare(d, trim(0), trim(1))
         self.assertEqual((p["total"], len(p["changes"])), (16400, 50))
+        url = d + "/1/previews/" + p["id"]
+        early = self.c.request("GET", url + "?offset=50&limit=2")
+        self.assertEqual((early["total"], early["changedRows"]), (16400, 8200))
+        self.assertEqual([x["record"] for x in early["changes"]], [26, 26])
+        self.assertEqual(self.c.request("GET", url + "?offset=16400")["changes"], [])
         page = self.c.request("GET", d + "/1/previews/" + p["id"] + "?offset=16381&limit=5")
         self.assertEqual(
             [(x["record"], x["columnId"]) for x in page["changes"]],
@@ -142,6 +147,18 @@ class VersionsTest(unittest.TestCase):
         after = self.c.request("GET", d + "/1/compare/2?offset=16381&limit=5")
         self.assertEqual(after["changes"], page["changes"])
         self.c.request("GET", d + "/1/compare/2?limit=51", status=422)
+
+    def test_sparse_changes_across_different_parquet_group_boundaries(self):
+        # Flush the imported CSV at different boundaries than the prepared version.
+        with patch("server.import_csv.BATCH_CHARS", 1500):
+            d = self.load(b"a,b\n" + b" X,x\n" + b"Z,z\n" * 17000 + b" Y,y \n")
+        p = self.prepare(d, trim(0), trim(1))
+        url = d + "/1/previews/" + p["id"]
+        self.assertEqual(p["total"], 3)
+        self.assertEqual([x["record"] for x in p["changes"]], [1, 17002, 17002])
+        for offset in range(3):
+            page = self.c.request("GET", url + f"?offset={offset}&limit=2")
+            self.assertEqual(page["changes"], p["changes"][offset : offset + 2])
 
     def test_cancel_noop_empty_table_and_validation(self):
         d = self.load()

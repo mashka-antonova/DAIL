@@ -43,7 +43,9 @@ _DATE_TEXT = (
 )
 _NUMERIC = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
 _DATE = {"before": "<", "after": ">"}
-_TRIM = r"E' \t\n\r'||chr(160)||chr(8239)"
+# Python str.isspace(): Unicode separators, line/record breaks and NEL.
+# DuckDB's trim with a long Unicode character list is costly on wide CSVs.
+_SPACE = r"\x09-\x0d\x1c-\x1f\x{85}\p{Z}"
 _PERIOD = {
     "day": "strftime(stamp, '%Y-%m-%d')",
     "month": "strftime(stamp, '%Y-%m')",
@@ -121,7 +123,11 @@ def validate(data, spec):
 
 
 def _clean(col):
-    return f"trim({col}, {_TRIM})"
+    return f"regexp_replace({col}, '^[{_SPACE}]+|[{_SPACE}]+$', '', 'g')"
+
+
+def _filled(col):
+    return f"regexp_matches({col}, '[^{_SPACE}]')"
 
 
 def _number(col):
@@ -132,17 +138,21 @@ def _number(col):
     )
 
 
-def _date(col):
+def _stamp(col):
     # Accept dates and local date-times; do not silently infer a timezone or
     # a locale for ambiguous slash dates. Reject non-calendar dates and year 0.
     cleaned = _clean(col)
     return (
-        f"CASE WHEN regexp_full_match({cleaned}, '{_DATE_TEXT}') THEN "
-        f"try_strptime({cleaned}, ['%Y-%m-%d', '%d.%m.%Y', '%Y-%m-%d %H:%M', "
+        f"CASE WHEN regexp_full_match({cleaned}, '{_DATE_TEXT}') "
+        f"AND NOT regexp_matches({cleaned}, '^(0000-|[0-9]{{1,2}}[.][0-9]{{1,2}}[.]0000)') THEN "
+        f"try_strptime(replace({cleaned}, 'T', ' '), ['%Y-%m-%d', '%d.%m.%Y', '%Y-%m-%d %H:%M', "
         "'%d.%m.%Y %H:%M', '%Y-%m-%d %H:%M:%S', '%d.%m.%Y %H:%M:%S', "
-        "'%Y-%m-%dT%H:%M', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M:%S.%f', "
-        "'%Y-%m-%d %H:%M:%S.%f', '%d.%m.%Y %H:%M:%S.%f'])::DATE END"
+        "'%Y-%m-%d %H:%M:%S.%f', '%d.%m.%Y %H:%M:%S.%f']) END"
     )
+
+
+def _date(col):
+    return f"({_stamp(col)})::DATE"
 
 
 def _where(filters):
@@ -150,14 +160,12 @@ def _where(filters):
     for f in filters:
         col = f.column
         if f.op in {"empty", "filled"}:
-            op = "=" if f.op == "empty" else "<>"
-            conditions.append(f"{_clean(col)} {op} ''")
+            conditions.append(("NOT " if f.op == "empty" else "") + _filled(col))
             continue
         if f.op in _NUMERIC:
             expr = f"{_number(col)} {_NUMERIC[f.op]} ?::{_TYPE}"
         elif f.op in _DATE:
-            dt = _date(col)
-            expr = f"year({dt}) > 0 AND {dt} {_DATE[f.op]} ?::DATE"
+            expr = f"{_date(col)} {_DATE[f.op]} ?::DATE"
         elif f.op == "contains":
             expr = f"contains(lower({col}), lower(?))"
         else:
@@ -171,7 +179,7 @@ def _source(q):
     """The only identifiers are generated cN names checked against this snapshot."""
     where, params = _where(q.filters)
     if q.measure:
-        blank = f"{_clean(q.measure)} = ''"
+        blank = f"NOT {_filled(q.measure)}"
         x = (
             f"CASE WHEN NOT ({blank}) THEN {q.measure} END"
             if q.metric == "distinct"
@@ -180,13 +188,13 @@ def _source(q):
     else:
         blank, x = "false", "1"
     if q.period != "none":
-        blank_date = f"{_clean(q.group)} = ''"
+        blank_date = f"NOT {_filled(q.group)}"
         stamp = _date(q.group)
-        label = f"CASE WHEN year(stamp) > 0 THEN {_PERIOD[q.period]} END"
+        label = _PERIOD[q.period]
     else:
         blank_date, stamp = "false", "NULL::DATE"
         label = (
-            f"CASE WHEN {_clean('raw_key')} <> '' THEN raw_key END" if q.group else "NULL::VARCHAR"
+            f"CASE WHEN {_filled('raw_key')} THEN raw_key END" if q.group else "NULL::VARCHAR"
         )
     sql = f"""WITH parsed AS (
     SELECT rid, {x} AS x, {blank} AS blank, {blank_date} AS blank_date,

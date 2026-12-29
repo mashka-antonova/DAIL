@@ -7,7 +7,7 @@ import type { Result } from '../analysis/types.ts'
 import type { Grain, GrainField } from '../analysis/grain.ts'
 import { get, problem, type Dataset, type Issue, type Overview } from '../projects/api.ts'
 import { navigate } from '../projects/library.ts'
-import { Back, Loading, Notice } from '../projects/shared.tsx'
+import { Back, Loading, Notice, tableLabels } from '../projects/shared.tsx'
 import { label } from '../quality/words.ts'
 import { DictionaryEditor, useEntries, type Entries, type Field } from './Context.tsx'
 import './dictionary.css'
@@ -18,6 +18,7 @@ export function DictionaryPage({ data, project }: Props) {
   const { t } = useDail()
   const scope = 'project/' + project.id
   const table = scope + '/' + data.id
+  const tableName = tableLabels(project.datasets)
   return (
     <>
       <Back onClick={() => navigate(scope)}>
@@ -39,7 +40,7 @@ export function DictionaryPage({ data, project }: Props) {
             >
               {project.datasets.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} · {d.version}
+                  {tableName(d)} · {d.version}
                 </option>
               ))}
             </select>

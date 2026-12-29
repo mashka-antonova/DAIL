@@ -6,9 +6,27 @@ from pathlib import Path
 import duckdb
 
 from .import_csv import Problem
+from .profile_formats import WHITESPACE
 
 MODES = ("exact", "normalized", "key", "conflict")
 ALGORITHM = "DAIL Quality 1.0"
+_SPACE = "[" + "".join(f"\\x{{{ord(c):x}}}" for c in WHITESPACE) + "]"
+
+
+def check_revision(finding, settings):
+    """Keep earlier audits usable, distinguishing only checks whose semantics changed."""
+    if finding["code"] == "normalized":
+        options = set(settings["normalize"])
+        if "invisible" not in options and options & {"trim", "spaces"}:
+            return 2
+    elif finding["code"] == "rule" and finding.get("param") == "format":
+        for rule in settings["rules"]:
+            if rule["id"] == finding["ruleId"] and rule.get("expected") in {
+                "DD/MM/YYYY",
+                "MM/DD/YYYY",
+            }:
+                return 2
+    return 1
 
 
 @contextmanager
@@ -105,9 +123,9 @@ def norm(i, options):
     if "invisible" in options:
         ref = f"regexp_replace({ref}, '[\\p{{Cf}}\\p{{Cc}}]', '', 'g')"
     if "spaces" in options:
-        ref = f"regexp_replace({ref}, '[\\p{{Z}}[:space:]]+', ' ', 'g')"
+        ref = f"regexp_replace({ref}, '{_SPACE}+', ' ', 'g')"
     if "trim" in options:
-        ref = f"regexp_replace({ref}, '^[\\p{{Z}}[:space:]]+|[\\p{{Z}}[:space:]]+$', '', 'g')"
+        ref = f"regexp_replace({ref}, '^{_SPACE}+|{_SPACE}+$', '', 'g')"
     if "case" in options:
         ref = f"lower({ref})"
     if "missing" in options:
@@ -214,5 +232,9 @@ def calculate(db, data, settings, progress):
         )
     if "key" in matches:
         issue("missingKey", settings["keys"], matches["key"]["excluded"])
+    for finding in findings:
+        revision = check_revision(finding, settings)
+        if revision != 1:
+            finding["checkRevision"] = revision
     progress("save", 98)
     return {**result, "matches": [matches[m] for m in steps if m in MODES], "missing": summary}

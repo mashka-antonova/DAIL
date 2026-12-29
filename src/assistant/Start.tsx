@@ -12,7 +12,7 @@ import {
   problem,
 } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
-import { Notice } from '../projects/shared.tsx'
+import { Notice, tableLabels } from '../projects/shared.tsx'
 import type { Task } from './studies.ts'
 import { analytical, fromHome, withAssistant } from '../analysis/open.ts'
 
@@ -102,8 +102,15 @@ export function PickSource({ choose, close }: { choose: (s: Source) => void; clo
   const path = id ? '/projects/' + id : ''
   const { value, error, refresh } = useResource<Overview>(path, (s) => get(path, s))
   const table = value?.datasets.find((d) => d.id === column) ?? value?.datasets[0]
+  const tableName = tableLabels(value?.datasets ?? [])
   function useTable(d: Dataset) {
-    choose({ projectId: id, datasetId: d.id, name: d.name, epoch: d.epoch, versionId: d.versionId })
+    choose({
+      projectId: id,
+      datasetId: d.id,
+      name: tableName(d),
+      epoch: d.epoch,
+      versionId: d.versionId,
+    })
     close()
   }
   return (
@@ -133,14 +140,14 @@ export function PickSource({ choose, close }: { choose: (s: Source) => void; clo
         <select value={table?.id ?? ''} onChange={(e) => select(e.target.value)}>
           {value?.datasets.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name} · {d.version}
+              {tableName(d)} · {d.version}
             </option>
           ))}
         </select>
       </label>
       {table && (
         <p className="caption ai-selection">
-          {table.name} · {table.version} · {dimensions(table, state.lang)}
+          {tableName(table)} · {table.version} · {dimensions(table, state.lang)}
         </p>
       )}
       <div className="ai-row">

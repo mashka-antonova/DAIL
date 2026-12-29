@@ -63,8 +63,11 @@ export function saveReport(source: HTMLElement, message: Message) {
     question.remove()
     answer.after(original)
   }
-  // Subscription, token usage and reset dates belong to the account owner.
-  report.querySelectorAll('button,.va-controls,.va-meta,[role="alert"]').forEach((el) => el.remove())
+  // Keep the stale warning but omit the full project roster, future chat
+  // instructions and account details. Used versions are listed below.
+  report
+    .querySelectorAll('button,.va-controls,.va-meta,[data-dialog-only],[role="alert"]')
+    .forEach((el) => el.remove())
   // The SQL legends already name relevant fields. Avoid bundling the
   // dictionary and schema of every unrelated table in a shareable file.
   const used = new Set(

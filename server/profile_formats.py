@@ -7,6 +7,10 @@ from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import NamedTuple
 
+# Match str.strip() in the profiler, DuckDB duplicate checks and Arrow preparation.
+# Includes non-breaking spaces, NEXT LINE and the four ASCII record separators.
+WHITESPACE = "".join(chr(i) for i in range(0x3100) if chr(i).isspace())
+
 # Conservative portability checks, not a validator for a particular SQL dialect.
 # https://www.postgresql.org/docs/current/sql-keywords-appendix.html
 # https://www.postgresql.org/docs/current/sql-syntax-lexical.html

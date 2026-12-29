@@ -299,6 +299,8 @@ try {
   await checkAmounts()
   await management(page, shot)
   await checkBatchImport()
+  await checkDelayedSaves()
+  await checkPartialBatch()
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')
@@ -353,10 +355,13 @@ async function checkBatchImport() {
     assert.deepEqual(await preview.allTextContents(), ['001', '25', 'RUB'])
     const broken = items.filter({ hasText: 'Сбой.csv' })
     assert.match(await broken.innerText(), /Ошибка чтения/)
-    await broken.click()
+    await page.setViewportSize({ width: 320, height: 710 })
+    await click('Перейти к файлу')
+    assert.equal(await broken.getAttribute('aria-pressed'), 'true')
     assert.match(await page.getByRole('alert').innerText(), /Запись № 1/)
     assert.equal(await preview.count(), 0)
     await shot('batch-import-error')
+    await page.setViewportSize({ width: 1366, height: 768 })
     await click('Убрать из списка')
     assert.equal(await broken.count(), 0)
     assert.equal(await items.count(), 2)
@@ -367,6 +372,9 @@ async function checkBatchImport() {
     const oneColumn = page.getByLabel(/Подтверждаю/)
     await oneColumn.waitFor()
     assert.ok(await save.isDisabled())
+    await items.filter({ hasText: 'Заказы.csv' }).click()
+    await click('Перейти к файлу')
+    await oneColumn.waitFor()
     await oneColumn.check()
     assert.ok(await save.isEnabled())
     await separator.selectOption('auto')
@@ -402,6 +410,125 @@ async function checkBatchImport() {
     page.off('request', observe)
   }
 }
+// Delay the response only. Every write is performed by the real local service.
+async function delayedSave(match, submit, whileWaiting) {
+  const gate = Promise.withResolvers()
+  const sent = page.waitForRequest((req) => req.method() === 'POST' && match.test(req.url()))
+  const handler = async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const response = await route.fetch()
+    await gate.promise
+    await route.fulfill({ response })
+  }
+  await page.route(match, handler)
+  try {
+    await click(submit)
+    await sent
+    await whileWaiting()
+    const updated = page.waitForResponse(
+      (res) => res.request().method() === 'GET' && res.url().endsWith('/api/v1/projects'),
+    )
+    gate.resolve()
+    await updated
+  } finally {
+    gate.resolve()
+    await page.unroute(match, handler)
+  }
+}
+
+async function checkDelayedSaves() {
+  const name = page.getByLabel('Название проекта')
+  const create = 'Новый проект с задержкой'
+  await click('Новый проект')
+  await name.fill(create)
+  await delayedSave(/\/api\/v1\/projects$/, 'Создать проект', async () => {
+    assert.ok(await name.isDisabled())
+    assert.ok(await btn('Отмена').isDisabled())
+    await click('Главная')
+    await page.locator('.landing').waitFor()
+  })
+  await page.locator('.landing .entry').filter({ hasText: create }).waitFor()
+
+  await click('Добавить данные')
+  await upload('Первый.csv', sample)
+  await delayedSave(/\/confirm$/, 'Сохранить таблицу', async () => {
+    assert.ok(await name.isDisabled())
+    assert.ok(await page.getByLabel('Куда сохранить').isDisabled())
+    await click('Главная')
+    await click('Добавить данные')
+    await upload('Второй.csv', sample)
+    await name.waitFor()
+  })
+  assert.equal(await name.inputValue(), 'Второй')
+  await click('Отмена')
+  await click('Добавить данные')
+  const project = 'Пакет с задержкой'
+  await input().setInputFiles(
+    ['Один.csv', 'Два.csv'].map((name) => ({ name, mimeType: 'text/csv', buffer: sample })),
+  )
+  await name.fill(project)
+  await delayedSave(/\/confirm$/, /^Сохранить таблицы/, async () => {
+    assert.ok(await name.isDisabled())
+    await click('Проекты')
+    await page.locator('.project-items .entry').first().waitFor()
+  })
+  const entry = page.locator('.project-items .entry').filter({ hasText: project })
+  await entry.waitFor()
+  assert.match(await entry.innerText(), /Таблиц · 1/)
+  await click('Главная')
+}
+
+async function checkPartialBatch() {
+  const project = 'Повторная попытка'
+  const match = /\/confirm$/
+  const confirmed = []
+  const interrupt = async (route) => {
+    confirmed.push(route.request().url())
+    if (confirmed.length === 2) return route.fulfill({ status: 503, json: { code: 'storage' } })
+    await route.continue()
+  }
+  await page.route(match, interrupt)
+  try {
+    await click('Добавить данные')
+    await input().setInputFiles(
+      ['100', '200'].map((value) => ({
+        name: 'Продажи.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('Месяц,Итог\nИюль,' + value + '\n'),
+      })),
+    )
+    await page.getByLabel('Название проекта').fill(project)
+    await click(/^Сохранить таблицы/)
+    await page.getByRole('alert').waitFor()
+    assert.match(await page.locator('.save-area').innerText(), /Сохранено · 1 \/ 2/)
+    await click(/^Сохранить таблицы · 1/)
+    await page.getByRole('heading', { name: project, exact: true }).waitFor()
+    assert.equal(confirmed.length, 3)
+    assert.equal(confirmed[1], confirmed[2])
+    assert.notEqual(confirmed[0], confirmed[1])
+  } finally {
+    await page.unroute(match, interrupt)
+  }
+  const names = ['1. Продажи.csv', '2. Продажи.csv']
+  assert.deepEqual(await page.locator('.dataset-list .dataset-entry b').allTextContents(), names)
+  await click('Удалить таблицу ' + names[1])
+  assert.equal(await page.locator('.pm-target strong').innerText(), names[1])
+  await click('Отмена')
+  await page.locator('.dataset-entry').nth(1).click()
+  await page.locator('.data-view table').waitFor()
+  assert.equal(await page.locator('.project-head h1').innerText(), names[1])
+  await click('Словарь данных')
+  await page.locator('.qa-head select').waitFor()
+  assert.deepEqual(
+    await page.locator('.qa-head select option').allTextContents(),
+    names.map((name) => name + ' · V1'),
+  )
+  await click('Главная')
+  console.log(
+    'Late confirmations, interrupted batch retry and distinguishing duplicate filenames passed.',
+  )
+}
+
 async function checkAmounts() {
   const project = 'Сводный отчёт о продажах и возвратах за ' + '2026'.repeat(12)
   const source = 'Показатели_' + 'выручка'.repeat(10) + '.csv'

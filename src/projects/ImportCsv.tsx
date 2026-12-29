@@ -16,7 +16,7 @@ import {
   type Settings,
 } from './api.ts'
 import { navigate, useResource } from './library.ts'
-import { Back, Grid, Notice, ProjectForm } from './shared.tsx'
+import { Back, Grid, Notice, ProjectForm, useCurrentScreen } from './shared.tsx'
 import { attachNewTable } from '../assistant/Start.tsx'
 import { BatchImport } from './BatchImport.tsx'
 import { CsvFormat } from './CsvFormat.tsx'
@@ -26,6 +26,7 @@ const defaults: Settings = { encoding: 'utf-8', delimiter: 'auto' }
 export function ImportCsv({ scope }: { scope?: string }) {
   const { t, state, library, send } = useDail()
   const { lang } = state
+  const currentScreen = useCurrentScreen()
   const { value: health } = useResource<{ limits: { bytes: number; rows: number; columns: number } }>(
     '/health',
     (signal) => get('/health', signal),
@@ -122,24 +123,29 @@ export function ImportCsv({ scope }: { scope?: string }) {
     if (!preview || saving || reading) return
     setSaving(true)
     setError(undefined)
+    temporary.current = null
     try {
       const result = await post<Saved>(importsPath(scope) + '/' + preview.id + '/confirm', {
         ...(target ? { projectId: target } : fields),
         oneColumn,
       })
-      temporary.current = null
       library.items.refresh()
-      if (library.path === 'import/question' && location.hash === '#import/question') {
+      if (!currentScreen()) return
+      if (library.path === 'import/question') {
         attachNewTable(result, preview.name)
         return
       }
-      if (location.hash.startsWith('#import')) {
-        history.replaceState(null, '', '#project/' + result.projectId)
-        navigate('project/' + result.projectId + '/' + result.datasetId)
-      }
+      history.replaceState(null, '', '#project/' + result.projectId)
+      navigate('project/' + result.projectId + '/' + result.datasetId)
     } catch (reason) {
+      if (!currentScreen()) {
+        void discard(preview.id)
+        library.items.refresh()
+        return
+      }
       const issue = problem(reason)
       if (issue.code === 'expired') setPreview(undefined)
+      else temporary.current = preview.id
       setError(issue)
       setSaving(false)
     }
@@ -159,6 +165,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
         target={target}
         setTarget={setTarget}
         initial={fields}
+        limit={limits?.bytes}
         cancel={() => setBatch(undefined)}
       />
     )
@@ -292,6 +299,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
                 <input
                   type="checkbox"
                   checked={oneColumn}
+                  disabled={saving}
                   onChange={(e) => confirmColumn(e.target.checked)}
                 />
                 {t(
@@ -305,7 +313,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
             {!scope && (
               <label>
                 {t('Куда сохранить', 'Save to')}
-                <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                <select value={target} disabled={saving} onChange={(e) => setTarget(e.target.value)}>
                   <option value="">{t('Новый проект', 'New project')}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -327,7 +335,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
                 )}
               </p>
             ) : (
-              <ProjectForm value={fields} onChange={setFields} />
+              <ProjectForm value={fields} onChange={setFields} disabled={saving} />
             )}
             <div className="actions">
               <button className="primary" type="submit" disabled={!canSave}>

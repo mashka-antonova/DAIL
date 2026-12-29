@@ -1,8 +1,37 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon, useDail } from '../ui.tsx'
 import { numericColumns } from '../core/alignment.ts'
 import { describe, number, type Issue, type ProjectFields } from './api.ts'
 export { numericColumns }
+
+// Old responses must not navigate away from a newer form, even when it
+// happens to have exactly the same URL.
+export function useCurrentScreen() {
+  const { library } = useDail()
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  return () => mounted.current && location.hash.slice(1) === library.path
+}
+
+// Match the existing numbered table selector. Keep the actual CSV name
+// untouched for downloads, saved data and all non-duplicate labels.
+export function tableLabels(tables: { id: string; name: string }[]) {
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const { name } of tables) {
+    if (seen.has(name)) repeated.add(name)
+    seen.add(name)
+  }
+  const names = new Map(
+    tables.map(({ id, name }, i) => [id, repeated.has(name) ? i + 1 + '. ' + name : name]),
+  )
+  return (table: { id: string; name: string }) => names.get(table.id) ?? table.name
+}
 
 export function Notice({ error, retry }: { error: Issue; retry?: () => void }) {
   const { t } = useDail()
@@ -30,9 +59,11 @@ export function Loading() {
 export function ProjectForm({
   value,
   onChange,
+  disabled = false,
 }: {
   value: ProjectFields
   onChange: (fields: ProjectFields) => void
+  disabled?: boolean
 }) {
   const { t } = useDail()
   return (
@@ -42,6 +73,7 @@ export function ProjectForm({
         <input
           required
           maxLength={120}
+          disabled={disabled}
           value={value.name}
           placeholder={t('Например, продажи за год', 'For example, annual sales')}
           onChange={(e) => onChange({ ...value, name: e.target.value })}
@@ -52,6 +84,7 @@ export function ProjectForm({
         <textarea
           rows={3}
           maxLength={2000}
+          disabled={disabled}
           value={value.description}
           placeholder={t(
             'Что хочешь изучить? Необязательно.',

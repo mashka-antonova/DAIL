@@ -15,7 +15,7 @@ from decimal import Decimal
 import duckdb
 import pyarrow.parquet as pq
 
-from .query_engine import _clean, _date, _number
+from .query_engine import _date, _filled, _number, _stamp
 
 
 SQL_GUIDE = """One read-only DuckDB SELECT per query. Tables t1,t2,... and columns c0,c1,...
@@ -25,7 +25,8 @@ count(c1) for coverage. day_value(c2) strips time; use stamp_value(c2) for local
 (YYYY-MM-DD or DD.MM.YYYY with optional HH:MM:SS and microseconds). Invalid values return
 NULL. For elapsed hours use date_diff('microsecond',stamp_value(c2),stamp_value(c3))/3600000000.
 Preserve raw id strings. Aliases should describe the result. Return up to 100 rows,
-20 columns. Use WHERE, CASE, count, count(distinct ...), sum, avg, min/max, median, stddev,
+20 columns. Use WHERE, CASE, count, count(distinct ...), sum, avg, min/max, stddev,
+median(num(c1)) for a numeric median (plain aggregate only, use CASE inside for conditions),
 count(distinct (c0,c1)) for pairs (filter out rows with missing key parts if appropriate),
 quantile_cont, corr, trim, upper/lower, date_trunc, GROUP BY, HAVING, ORDER BY, LIMIT.
 For top per group use row_number() over(partition by ... order by ... desc, ...) and QUALIFY.
@@ -51,11 +52,13 @@ def _require(ok, message="Unsupported SQL. Use a single read-only SELECT on the 
         raise SqlError(message)
 
 
-FUNCTIONS = set("""
-    count count_star countif count_if row sum avg mean min max median mode quantile quantile_cont
+AGGREGATES = set("""
+    count count_star countif count_if sum avg mean min max median mode quantile quantile_cont
     quantile_disc stddev stddev_pop stddev_samp var_pop var_samp variance corr covar_pop covar_samp
     regr_slope regr_intercept regr_r2 bool_and bool_or any_value first last
-    row_number rank dense_rank percent_rank cume_dist lag lead ntile first_value last_value
+""".split())
+FUNCTIONS = AGGREGATES | set("""
+    row row_number rank dense_rank percent_rank cume_dist lag lead ntile first_value last_value
     + - * / // % ** ^ ~~ !~~ ~~* !~~* abs round floor ceil ceiling sqrt pow power exp log ln
     sign trunc greatest least nullif if num day_value trim ltrim rtrim upper lower length
     left right substr substring contains starts_with ends_with year month day hour minute second stamp_value
@@ -106,25 +109,139 @@ _MULTIPLIED = ("Join duplicates measures. Avoid SUM or AVG across repeated match
                "Calculate separate aggregates by source table instead.")
 
 
-def _measure_sources(node, aliases):
-    """Direct aggregates on a single source, excluding predicates and other scopes."""
-    def walk(value):
-        if isinstance(value, dict):
-            yield value
-            for key, child in value.items():
-                if key not in {"filter", "when_expr", "order_bys"}:
-                    yield from walk(child)
-        elif isinstance(value, list):
-            for child in value:
-                yield from walk(child)
+def _walk(value, *, skip=()):
+    if isinstance(value, dict):
+        yield value
+        for key, child in value.items():
+            if key not in skip:
+                yield from _walk(child, skip=skip)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child, skip=skip)
 
-    for expr in walk(node):
-        if expr.get("function_name", "").lower() not in {"sum", "avg", "mean"}:
-            continue
-        columns = [e["column_names"] for e in walk(expr.get("arguments")) if e.get("class") == "COLUMN_REF"]
-        sources = {aliases.get(c[0].lower()) if len(c) == 2 else None for c in columns}
-        if len(sources) == 1 and None not in sources:
-            yield from sources
+
+def _projection(tree):
+    """Keep canonical fields used anywhere, including predicates and join keys.
+
+    Wildcards, whole-row references, computed aliases and positional queries
+    fall back to the full schema. Never infer columns from raw SQL substrings.
+    """
+    columns = set()
+    for expr in _walk(tree):
+        if expr.get("class") == "STAR":
+            return None
+        if expr.get("class") == "COLUMN_REF":
+            column = expr["column_names"][-1].lower()
+            if not re.fullmatch(r"c[0-9]+", column):
+                return None
+            columns.add(column)
+    return columns
+
+
+def _measure_sources(node, schema):
+    """Trace amounts through simple projections before checking for repeated sums."""
+    measures = set()
+
+    def scan(query, known, labels=()):
+        known = known.copy()
+        for cte in query["cte_map"].get("map", []):
+            entry = cte["value"]
+            known[cte["key"].lower()] = scan(entry["query_node"], known, entry.get("aliases", []))
+        bindings = {}
+
+        def bind(source):
+            if source["type"] == "JOIN":
+                bind(source["left"])
+                bind(source["right"])
+            elif source["type"] == "SUBQUERY":
+                bindings[source.get("alias", "").lower()] = scan(
+                    source["subquery"]["node"], known, source.get("column_name_alias", []))
+            else:
+                name = source["table_name"].lower()
+                bindings[source.get("alias", name).lower()] = known[name]
+
+        bind(query["from_table"])
+
+        def origin(value, *, grouping=False):
+            sources = set()
+            # A condition on the order status does not make the item cost
+            # an order-level amount. Only trace the calculated value.
+            skip = () if grouping else {"filter", "when_expr", "order_bys"}
+            for ref in _walk(value, skip=skip):
+                if grouping and ref.get("class") == "WINDOW":
+                    # Row numbers, for instance, can distinguish two lines
+                    # even when every projected parent value is the same.
+                    return set()
+                if ref.get("class") != "COLUMN_REF":
+                    continue
+                cols = ref["column_names"]
+                for alias, fields in bindings.items():
+                    if len(cols) == 1 or alias == cols[0].lower():
+                        sources.update(fields.get(cols[-1].lower(), ()))
+            return sources
+
+        for expr in _walk(query, skip={"cte_map", "from_table"}):
+            if expr.get("function_name", "").lower() in {"sum", "avg", "mean"}:
+                sources = origin(expr.get("arguments"))
+                if len(sources) == 1:
+                    measures.update(sources)
+
+        output = {}
+        keys = {}
+        automatic = []
+
+        def append(name, sources, key_sources, expression=None):
+            name = (labels[len(output)] if len(output) < len(labels) else name).lower()
+            label, index = name, 0
+            while label in output:
+                index += 1
+                label = f"{name}_{index}"
+            output[label] = sources
+            keys[label] = key_sources
+            if query.get("aggregate_handling") == "FORCE_AGGREGATES" and not any(
+                    part.get("function_name", "").lower() in AGGREGATES for part in _walk(expression)):
+                automatic.append(key_sources)
+
+        for field in query["select_list"]:
+            if field.get("class") == "STAR":
+                qualifier = field.get("relation_name", "").lower()
+                for alias, fields in bindings.items():
+                    if qualifier and qualifier != alias:
+                        continue
+                    for column, tables in fields.items():
+                        append(column, tables, tables)
+            else:
+                append(field.get("alias") or field.get("column_names", [""])[-1],
+                       origin(field), origin(field, grouping=True), field)
+
+        # DISTINCT(order, amount, item) can still repeat the order amount.
+        # Retire a source only if the grouping key consists of its fields.
+        def key_sources(expr):
+            literal = expr.get("literal", {})
+            if literal.get("kind") == "INTEGER":
+                index = int(literal["text"]) - 1
+                return list(keys.values())[index] if 0 <= index < len(keys) else set()
+            sources = origin(expr, grouping=True)
+            if not sources and expr.get("class") == "COLUMN_REF" and len(expr["column_names"]) == 1:
+                return keys.get(expr["column_names"][0].lower(), set())
+            return sources
+
+        groups = []
+        if query.get("group_expressions"):
+            groups.append([key_sources(expr) for expr in query["group_expressions"]])
+        elif automatic:
+            groups.append(automatic)
+        for modifier in query.get("modifiers", []):
+            if modifier["type"] == "DISTINCT_MODIFIER":
+                targets = modifier.get("distinct_on_targets")
+                groups.append([key_sources(expr) for expr in targets] if targets else list(keys.values()))
+        for group in groups:
+            if group and all(group) and len(set.union(*group)) == 1:
+                output = {label: sources - group[0] for label, sources in output.items()}
+        return output
+
+    scan(node, {name: {c: {name} for c in fields} for name, fields in schema.items()})
+    return measures
 
 
 class _Plan:
@@ -134,7 +251,6 @@ class _Plan:
         self.tables = set()
         self.joins = []
         self.functions = set()
-        self.measures = set()
         _require(isinstance(sql, str) and 0 < len(sql) <= 8000 and "\x00" not in sql)
         statements = db.extract_statements(sql)
         _require(len(statements) == 1 and statements[0].type == duckdb.StatementType.SELECT)
@@ -142,8 +258,24 @@ class _Plan:
             "SELECT json_serialize_sql(?, skip_null:=true, skip_empty:=true, skip_default:=true)", [sql]
         ).fetchall()[0][0])
         _require(not tree["error"] and len(tree["statements"]) == 1)
-        self._query(tree["statements"][0]["node"], set())
+        self.node = tree["statements"][0]["node"]
+        self._query(self.node, set())
         _require(len(self.tables) == len(self.joins) + 1, _JOIN_RULE)
+        self.columns = _projection(self.node)
+
+    def display_columns(self, columns, fields):
+        """Recover real headings for direct references only. Keep SQL aliases intact."""
+        source = self.node["from_table"]
+        selected = self.node["select_list"]
+        if source["type"] != "BASE_TABLE" or len(selected) != len(columns):
+            return columns
+        names = fields.get(source["table_name"].lower(), {})
+        labels = []
+        for item, name in zip(selected, columns, strict=True):
+            if item.get("class") == "COLUMN_REF" and not item.get("alias"):
+                name = names.get(item["column_names"][-1].lower()) or name
+            labels.append(name)
+        return labels if len(set(labels)) == len(labels) else columns
 
     def _query(self, node, known):
         _require(node["type"] == "SELECT_NODE")
@@ -158,8 +290,7 @@ class _Plan:
         if source["type"] == "SUBQUERY":
             self._query(source["subquery"]["node"], scope)
         elif source["type"] == "JOIN":
-            aliases = self._join(source)
-            self.measures.update(_measure_sources(node["select_list"], aliases))
+            self._join(source)
         else:
             self._base(source, scope)
         _expression({key: value for key, value in node.items() if key not in {"cte_map", "from_table"}},
@@ -206,7 +337,6 @@ class _Plan:
             _require(alias_a in aliases, _JOIN_RULE)
             self.joins.append((aliases[alias_a], x, b, y, edge["join_type"]))
             aliases[alias_b] = b
-        return aliases
 
 
 def _link(db, join, hidden):
@@ -318,12 +448,14 @@ def _result(db, sql):
 class Sandbox:
     """Only controller-provided tN snapshots enter a private, memory-only database."""
 
-    def __init__(self, sources, check, hidden=None):
+    def __init__(self, sources, check, hidden=None, headings=None):
         self.sources = dict(sources)
+        self.headings = headings or {}
         _require(all(re.fullmatch(r"t[0-9]+", name) for name in self.sources))
         self.hidden = {name: set(cols) for name, cols in (hidden or {}).items()}
         self.check = check
-        self.loaded = set()
+        self.loaded = {}
+        self.schema = {}
         self.inspected = set()
 
     def __enter__(self):
@@ -342,12 +474,13 @@ class Sandbox:
             self.db.execute("SET disabled_optimizers='join_order,build_side_probe_side'")
             self.db.execute("CREATE MACRO num(v) AS " + _number("v"))
             self.db.execute("CREATE MACRO day_value(v) AS " + _date("v"))
-            self.db.execute(f"""
-                CREATE MACRO stamp_value(v) AS CASE WHEN day_value(v) IS NOT NULL THEN
-                    coalesce(try_cast({_clean('v')} AS TIMESTAMP),
-                        try_strptime({_clean('v')}, ['%d.%m.%Y', '%d.%m.%Y %H:%M',
-                            '%d.%m.%Y %H:%M:%S', '%d.%m.%Y %H:%M:%S.%f']))
-                END
+            self.db.execute("CREATE MACRO stamp_value(v) AS " + _stamp("v"))
+            # As in the manual engine, keep the midpoint in fixed-point
+            # arithmetic. DuckDB's interpolated median can lose whole units.
+            self.db.execute("""
+                CREATE MACRO median(v) AS
+                (quantile_disc(v, 0.5 ORDER BY v ASC) +
+                 quantile_disc(v, 0.5 ORDER BY v DESC)) * 0.5
             """)
             self.db.execute("SET lock_configuration = true")
         except duckdb.Error:
@@ -360,22 +493,30 @@ class Sandbox:
         self.pool.shutdown(wait=True)
         self.db.close()
 
-    def _load(self, table):
+    def _load(self, table, needed):
         if table in self.loaded:
-            return
+            fields = set(self.schema[table])
+            required = fields if needed is None else needed & fields
+            if required <= self.loaded[table]:
+                return
         with pq.ParquetFile(self.sources[table]) as parquet:
             names = parquet.schema_arrow.names
             _require(names and names == [f"c{i}" for i in range(len(names))])
+            self.schema[table] = names
+            if needed is not None:
+                names = [name for name in names if name in needed]
+            self.loaded.pop(table, None)
             visible = [name for name in names if name not in self.hidden.get(table, ())]
-            columns = ", ".join(f"{name} VARCHAR" for name in names)
+            # count(*) needs only the row count from the Parquet metadata.
+            columns = ", ".join(f"{name} VARCHAR" for name in names) or "c0 VARCHAR"
             # A cancelled earlier load may have left an incomplete table.
             self.db.execute(f"CREATE OR REPLACE TEMP TABLE {table} ({columns})")
             if not visible:
-                self.db.execute(f"INSERT INTO {table} SELECT " + ",".join("NULL" for _ in names)
+                self.db.execute(f"INSERT INTO {table} SELECT " + ",".join(["NULL"] * max(1, len(names)))
                                 + " FROM range(?)", [parquet.metadata.num_rows])
             else:
                 projection = ", ".join(
-                    f"CASE WHEN {_clean(k)} <> '' THEN {k} END" if k in visible else "NULL"
+                    f"CASE WHEN {_filled(k)} THEN {k} END" if k in visible else "NULL"
                     for k in names
                 )
                 for batch in parquet.iter_batches(columns=visible, batch_size=16384, use_threads=False):
@@ -385,7 +526,7 @@ class Sandbox:
                         self.db.execute(f"INSERT INTO {table} SELECT {projection} FROM _batch")
                     finally:
                         self.db.unregister("_batch")
-        self.loaded.add(table)
+        self.loaded[table] = set(names)
 
     def _tick(self):
         _require(time.monotonic() < self.deadline, "SQL time limit exceeded.")
@@ -399,7 +540,7 @@ class Sandbox:
                 _require(sql in self.inspected, "Review the join before executing this query.")
             for table in sorted(plan.tables):
                 self._tick()
-                self._load(table)
+                self._load(table, plan.columns)
             self._tick()
             if inspect:
                 links = []
@@ -414,18 +555,24 @@ class Sandbox:
                     # A unique parent amount repeated for multiple line items
                     # is also unsafe even though the key is unique on one side.
                     joined = {plan.joins[0][0]}
+                    measures = _measure_sources(plan.node, self.schema)
                     for (_, _, table, _, _), link in zip(plan.joins, links, strict=True):
                         if link["repeatedLeft"]:
-                            _require(joined.isdisjoint(plan.measures), _MULTIPLIED)
+                            _require(joined.isdisjoint(measures), _MULTIPLIED)
                         if link["repeatedRight"]:
-                            _require(table not in plan.measures, _MULTIPLIED)
+                            _require(table not in measures, _MULTIPLIED)
                         joined.add(table)
                 return links
             # Only the trusted loader above writes temporary tables. Never
             # commit any work from the supplied SELECT, even in this private DB.
             self.db.execute("BEGIN TRANSACTION READ ONLY")
             try:
-                return _result(self.db, sql)
+                result = _result(self.db, sql)
+                if self.headings:
+                    labels = plan.display_columns(result["columns"], self.headings)
+                    if labels != result["columns"]:
+                        result["displayColumns"] = labels
+                return result
             finally:
                 self.db.execute("ROLLBACK")
         except duckdb.OutOfMemoryException:

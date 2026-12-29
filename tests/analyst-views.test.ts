@@ -1,6 +1,40 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cellText, plotFields, sqlLegend, timeline, type Query } from '../src/analysis/analyst.ts'
+import {
+  cellText,
+  plotFields,
+  sqlLegend,
+  timeline,
+  mergeConversation,
+  type Conversation,
+  type Message,
+  type Query,
+} from '../src/analysis/analyst.ts'
+
+test('A status update replaces the pending answer, keeps history and signals stale versions', () => {
+  const dialog = { id: 'd1', title: 'Question', time: 'now', stale: false }
+  const first = { id: 'm1', stale: false, state: 'done' } as Message
+  const pending = { id: 'm2', stale: false, state: 'running' } as Message
+  const old = { dialog, messages: [first, pending] }
+  const noChanges = { dialog, messages: [], fromMessage: 'm2' }
+  assert.equal(mergeConversation(old, noChanges).messages, old.messages)
+  const finished: Message = { ...pending, state: 'done', answer: 'verified' }
+  const done = mergeConversation(old, { ...noChanges, messages: [finished] })
+  assert.deepEqual(done.messages, [first, finished])
+  const next = { ...pending, id: 'm3' }
+  const added = mergeConversation(done, { ...noChanges, messages: [next] })
+  assert.deepEqual(added.messages, [first, finished, next])
+  const stale = mergeConversation(added, {
+    ...noChanges,
+    fromMessage: 'm3',
+    dialog: { ...dialog, stale: true },
+  })
+  assert.ok(stale.messages.every((m) => m.stale))
+  assert.ok(added.messages.every((m) => !m.stale))
+  const other: Conversation = { ...noChanges, dialog: { ...dialog, id: 'd2' } }
+  assert.equal(mergeConversation(old, other), other)
+  assert.equal(mergeConversation(done, old), old)
+})
 
 function query(chart: Query['chart'], columns: string[], rows: Query['rows']): Query {
   return { chart, columns, rows, title: '', sql: '', reason: '', truncated: false, error: null }
@@ -25,6 +59,27 @@ test('A requested time series stays on its first metric even with missing values
   assert.equal(timeline(['2024-02', '2024-01']), undefined)
   assert.equal(timeline(['2024-01', '2024-01']), undefined)
   assert.equal(timeline([2024, null, 2025]), undefined)
+  assert.equal(timeline(['2026-02-01', '2026-02-31', '2026-04-01']), undefined)
+  assert.equal(timeline(['2025-02-29', '2025-03-02']), undefined)
+  assert.deepEqual(timeline(['2024-02-28', '2024-02-29', '2024-03-01']), [0, 0.5, 1])
+  assert.deepEqual(
+    timeline(['2026-05-01', '2026-05-01 12:00', '2026-05-02T03:00:00+03:00']),
+    [0, 0.5, 1],
+  )
+})
+
+test('A rate in an automatic chart is a metric, not part of an unrelated word', () => {
+  for (const column of ['conversion_rate', 'conversionRate', 'Доля визитов', 'Процентов']) {
+    const sample = query(
+      'table',
+      ['month', 'corporate_sales', column],
+      [
+        ['Jan', 120, 0.12],
+        ['Feb', 119, 0.15],
+      ],
+    )
+    assert.equal(plotFields(sample)?.preferred, 2)
+  }
 })
 
 test('Longer tables can be plotted without treating ranks, ids or numeric periods as metrics', () => {

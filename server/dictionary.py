@@ -122,7 +122,7 @@ class Dictionary:
                 revision INTEGER NOT NULL, updated TEXT NOT NULL, card TEXT NOT NULL,
                 PRIMARY KEY (dataset,field))""")
 
-    def get(self, data, audit=None):
+    def get(self, data, audit=None, *, sample=None):
         # trim_text and rename_column preserve each physical field 1:1, even on a branch.
         # Fail closed if a future transformation changes that contract.
         original = self.catalog.dataset(data["projectId"], data["id"], 1)
@@ -138,7 +138,9 @@ class Dictionary:
                     "SELECT * FROM dictionary_entries WHERE dataset=?", (data["id"],)
                 )
             }
-        rows = [] if audit else read_page(self.catalog.snapshot(data), 0, SAMPLE)
+        rows = [] if audit else sample
+        if rows is None:
+            rows = read_page(self.catalog.snapshot(data), 0, SAMPLE)
         fields = []
         for i, name in enumerate(data["columns"]):
             key = f"c{i}"

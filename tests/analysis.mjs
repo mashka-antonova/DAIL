@@ -139,6 +139,8 @@ export async function analysis(page, shot) {
   await current.locator('.va-download').click()
   const html = await readFile(await (await download).path(), 'utf8')
   assert.match(html, /Восток.*145.*Запад.*110,5/s)
+  assert.match(await current.innerText(), /Выручка определяется суммой продаж/)
+  const containsMemory = html.includes('Выручка определяется суммой продаж')
   assert.doesNotMatch(html, /<script|\[\[1:|va-meta|ai-usage|Лимит подписки/i)
   const original = page.url()
   await page.reload()
@@ -192,6 +194,18 @@ export async function analysis(page, shot) {
   await click('Анализ', page.locator('.qa-tabs'))
   await page.locator('.va-dialogs button').filter({ hasText: question }).click()
   await current.locator('.va-stale').waitFor()
+  const outdated = page.waitForEvent('download')
+  await current.locator('.va-download').click()
+  const olderHtml = await readFile(await (await outdated).path(), 'utf8')
+  assert.match(olderHtml, /Рабочие таблицы изменились/)
+  assert.match(olderHtml, /Продажи\.csv/)
+  assert.deepEqual(
+    { containsMemory, unrelatedTable: olderHtml.includes('Покупки.csv') },
+    {
+      containsMemory: false,
+      unrelatedTable: false,
+    },
+  )
   const beforeRecalc = sent
   await click(/^Пересчитать/, current)
   await preview.waitFor()
@@ -305,6 +319,7 @@ export async function analysis(page, shot) {
   await send('Насколько полны сведения о доходах?')
   const comparison = /Невоград.*30\s*%.*Ясенск.*10\s*%/
   await answer.filter({ hasText: comparison }).waitFor()
+  assert.equal(await current.locator('figcaption').innerText(), 'доля · city')
   assert.match(await current.locator('.va-meta').innerText(), /3 \/ 3/)
   assert.equal(sent, before + 2)
   await shot('report-deep')
@@ -316,6 +331,7 @@ export async function analysis(page, shot) {
   const deepText = await readFile(await (await deepDownload).path(), 'utf8')
   assert.match(deepText.replaceAll('&nbsp;', ' '), comparison)
   assert.match(deepText, /Пропусков 20/)
+  assert.match(deepText, /доля · city/)
   assert.doesNotMatch(deepText, /<script|\[\[1:/i)
   await page.reload()
   await answer.filter({ hasText: comparison }).waitFor()

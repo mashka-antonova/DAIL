@@ -11,7 +11,7 @@ import {
   type Overview,
 } from './api.ts'
 import { navigate } from './library.ts'
-import { Notice } from './shared.tsx'
+import { Notice, tableLabels, useCurrentScreen } from './shared.tsx'
 import './management.css'
 
 export type Operation = { project: Overview } & (
@@ -28,6 +28,7 @@ export function ManageDialog({
   reload: () => void
 }) {
   const { t, state, library } = useDail()
+  const currentScreen = useCurrentScreen()
   const { project, kind } = operation
   const table = operation.kind === 'table' ? operation.data : undefined
   const [name, rename] = useState(project.name)
@@ -43,8 +44,9 @@ export function ManageDialog({
   }, [])
 
   function finish() {
-    close()
     library.items.refresh()
+    if (!currentScreen()) return
+    close()
     if (kind === 'project') navigate('projects')
     else reload()
   }
@@ -123,7 +125,7 @@ export function ManageDialog({
           ) : (
             <>
               <div className="pm-target">
-                <strong>{table?.name ?? project.name}</strong>
+                <strong>{table ? tableLabels(project.datasets)(table) : project.name}</strong>
                 <span className="caption">
                   {table
                     ? [

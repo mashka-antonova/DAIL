@@ -207,6 +207,50 @@ class RecheckTests(unittest.TestCase):
                 "POST", path, {"mode": "detailed", "raw": True, "distribution": 0}, status=422
             )
 
+    def test_older_check_remains_readable_and_does_not_confirm_a_false_fix(self):
+        with local_server(self.root) as c:
+            base = self.upload(c, "place,date\n A,25/12/2026\nA,25/12/2026")
+            before, after = base + "1/audits", base + "2/audits"
+            settings = {
+                "steps": ["profile", "normalized", "rules"],
+                "normalize": ["trim"],
+                "rules": [
+                    {
+                        "id": "mdy",
+                        "column": 1,
+                        "kind": "format",
+                        "expected": "MM/DD/YYYY",
+                        "name": "Date",
+                    }
+                ],
+            }
+            first = self.audit(c, before, settings=settings)
+            source = first["id"]
+            original = before + "/" + source
+            c.request("POST", original + "/findings/normalized/decisions", {"status": "confirmed"})
+        # Simulate the stored result before individual check revisions were recorded.
+        with Catalog(self.root).connection() as db:
+            raw = db.execute("SELECT result FROM quality_runs WHERE id=?", (source,)).fetchone()
+            saved = json.loads(raw[0])
+            for f in saved["findings"]:
+                f.pop("checkRevision", None)
+            db.execute("UPDATE quality_runs SET result=? WHERE id=?", (json.dumps(saved), source))
+        with local_server(self.root) as c:
+            old = c.request("GET", original)
+            previous = {f["id"]: f for f in old["findings"]}
+            self.assertEqual(previous["normalized"]["status"], "confirmed")
+            same = self.audit(c, before, settings=settings)
+            repeated = {f["id"] for f in same["findings"] if f["repeated"]}
+            self.assertIn("c0_spaces", repeated)
+            self.assertTrue({"normalized", "c1_rule_mdy"}.isdisjoint(repeated))
+            self.apply(c, base, [TRIM], source)
+            result = self.audit(c, after, settings=old["settings"], sourceRunId=source)
+            comparison = result["recheck"]
+            changed = {f["id"] for f in comparison["unverified"] if f["why"] == "methodChanged"}
+            self.assertEqual(changed, {"normalized", "c1_rule_mdy"})
+            self.assertIn("c0_spaces", {f["id"] for f in comparison["cleared"]})
+            self.assertEqual(c.request("GET", original)["findings"], old["findings"])
+
     def test_previous_schema_keeps_audits_and_decisions_on_v1(self):
         catalog = Catalog(self.root)
         key = new_id()

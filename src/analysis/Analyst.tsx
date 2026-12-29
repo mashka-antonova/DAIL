@@ -4,7 +4,15 @@ import { get, post, problem, when, type Dataset, type Overview, type Issue } fro
 import { navigate, useResource } from '../projects/library.ts'
 import { Loading, Notice } from '../projects/shared.tsx'
 import { useConfig } from '../assistant/Codex.tsx'
-import type { Action, Catalog, Consent, Conversation, Message, ResultId } from './analyst.ts'
+import {
+  mergeConversation,
+  type Action,
+  type Catalog,
+  type Consent,
+  type Conversation,
+  type Message,
+  type ResultId,
+} from './analyst.ts'
 import { AnalystReport, Sources, explanation } from './AnalystReport.tsx'
 import { takeText } from './open.ts'
 
@@ -114,7 +122,23 @@ export function Analyst({ project, table, data, dialogId }: Props) {
   const route = table + '/analysis/'
   const catalog = useResource<Catalog>(base, (signal) => get(base, signal), true)
   const path = dialogId ? base + '/dialogs/' + dialogId : ''
-  const room = useResource<Conversation>(path, (signal) => get(path, signal), true)
+  const received = useRef<{ path: string; value: Conversation } | null>(null)
+  const room = useResource<Conversation>(
+    path,
+    async (signal) => {
+      const previous = received.current?.path === path ? received.current.value : undefined
+      const tail = previous?.messages.at(-1)
+      const search =
+        tail && previous?.revision
+          ? '?' + new URLSearchParams({ tail: tail.id, known: previous.revision })
+          : ''
+      const update = await get<Conversation>(path + search, signal)
+      const value = mergeConversation(previous, update)
+      if (!signal.aborted) received.current = { path, value }
+      return value
+    },
+    true,
+  )
   const config = useConfig()
   const draftKey = path || base
   const [text, update] = useState(() => drafts.get(draftKey) ?? '')
@@ -319,8 +343,21 @@ export function Analyst({ project, table, data, dialogId }: Props) {
             <Sources tables={preview.tables} label={t('Рабочие таблицы проекта', 'Project tables')} />
             <p>
               {t(
-                'Codex получит вопрос, часть диалога, названия таблиц и столбцов, разрешённые описания из словаря, сводки и примеры значений. По мере работы он также получит результаты расчётов. Перед объединением таблиц ты увидишь связь.',
-                'Codex receives your question, relevant chat history, table and column names, shared dictionary entries, summaries and sample values. It will also receive calculation results. Review relationships before any join.',
+                'Codex получит вопрос, часть диалога, названия таблиц и столбцов, разрешённые описания из словаря и сводки.',
+                'Codex receives your question, relevant chat history, table and column names, shared dictionary entries and summaries.',
+              )}{' '}
+              {preview.exampleLimit === 0
+                ? t(
+                    'Чтобы уместить все таблицы, DAIL убрал примеры значений.',
+                    'DAIL omitted examples to fit all tables.',
+                  )
+                : t(
+                    `Примеров значений на столбец — до ${preview.exampleLimit ?? 5}.`,
+                    `Up to ${preview.exampleLimit ?? 5} sample values per column.`,
+                  )}{' '}
+              {t(
+                'Далее Codex получит результаты расчётов. Перед объединением таблиц ты увидишь связь.',
+                'Codex will also receive calculation results. Review relationships before any join.',
               )}
             </p>
             <details>

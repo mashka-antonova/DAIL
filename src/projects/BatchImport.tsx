@@ -15,7 +15,7 @@ import {
   type Settings,
 } from './api.ts'
 import { navigate } from './library.ts'
-import { Back, Grid, Notice, ProjectForm } from './shared.tsx'
+import { Back, Grid, Notice, ProjectForm, useCurrentScreen } from './shared.tsx'
 import { CsvFormat } from './CsvFormat.tsx'
 import './batch.css'
 
@@ -34,10 +34,11 @@ type Props = {
   target: string
   setTarget: (target: string) => void
   initial: ProjectFields
+  limit?: number
   cancel: () => void
 }
 
-export function BatchImport({ files, scope, target, setTarget, initial, cancel }: Props) {
+export function BatchImport({ files, scope, target, setTarget, initial, limit, cancel }: Props) {
   const {
     library,
     state: { lang },
@@ -49,17 +50,31 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
   const [selected, select] = useState(0)
   const [fields, edit] = useState(initial)
   const [saving, busy] = useState(false)
-  const [failure, warn] = useState<Issue>()
+  const [failure, warn] = useState<{ issue: Issue; file: string }>()
+  const currentScreen = useCurrentScreen()
+  const selectionTitle = useRef<HTMLHeadingElement>(null)
+  const confirmation = useRef<HTMLInputElement>(null)
   const previews = useRef(new Set<string>())
   const active = useRef(true)
   const targetName = library.items.value?.find((p) => p.id === target)?.name
   const next = items.find((item) => !item.preview && !item.error)
+  const tooLarge = limit && next && next.file.size > limit ? limit : undefined
   const current = items[selected]!
   const saved = items.filter((item) => item.saved).length
   const hashes = items.map((i) => i.preview?.sha256).filter(Boolean)
-  const ready = items.every(
-    (item) => item.saved || (item.preview && (!item.preview.singleColumn || item.oneColumn)),
+  const issueIndex = items.findIndex(
+    (item) => !item.saved && (item.error || (item.preview?.singleColumn && !item.oneColumn)),
   )
+  const issue = items[issueIndex]
+  const ready = !next && !issue
+  function showIssue() {
+    select(issueIndex)
+    requestAnimationFrame(() => {
+      const target = confirmation.current ?? selectionTitle.current
+      target?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: 'center' })
+    })
+  }
   function change(item: Item, patch: Partial<Item>) {
     setItems((rows) => rows.map((old) => (old.file === item.file ? { ...old, ...patch } : old)))
   }
@@ -85,6 +100,10 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
         change(item, { error: { code: 'filename' } })
         return
       }
+      if (tooLarge) {
+        change(item, { error: { code: 'size_limit', limit: tooLarge } })
+        return
+      }
       try {
         const preview = await prepare(item.file, scope, item.format, request.signal)
         if (request.signal.aborted || !active.current) {
@@ -99,7 +118,7 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
     }
     void read(next)
     return () => request.abort()
-  }, [next, scope])
+  }, [next, scope, tooLarge])
 
   function dropPreview(item: Item) {
     if (item.preview && previews.current.delete(item.preview.id)) void discard(item.preview.id)
@@ -129,20 +148,32 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
     let first = items[0]?.saved
     for (const [index, item] of items.entries()) {
       if (item.saved || !item.preview) continue
-      if (!active.current) return
+      if (!active.current || !currentScreen()) return
+      // Leaving can discard queued previews, but the one being committed
+      // now belongs to the server until it returns a definite result.
+      previews.current.delete(item.preview.id)
       try {
         const result = await post<Saved>(importsPath(scope) + '/' + item.preview.id + '/confirm', {
           ...(projectId ? { projectId } : fields),
           oneColumn: !!item.oneColumn,
         })
-        previews.current.delete(item.preview.id)
-        if (!active.current) return
+        if (!active.current || !currentScreen()) {
+          // A confirmation can succeed after the user has left this screen.
+          // Refresh the list but never submit the remaining files or redirect.
+          library.items.refresh()
+          return
+        }
         first ??= result
         projectId = result.projectId
         setTarget(projectId)
         change(item, { saved: result })
       } catch (e) {
-        if (!active.current) return
+        if (!active.current || !currentScreen()) {
+          void discard(item.preview.id)
+          library.items.refresh()
+          return
+        }
+        previews.current.add(item.preview.id)
         const issue = problem(e)
         if (issue.code === 'expired') {
           dropPreview(item)
@@ -150,13 +181,13 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
         }
         select(index)
         busy(false)
-        warn(issue)
+        warn({ issue, file: item.file.name })
         library.items.refresh()
         return
       }
     }
     library.items.refresh()
-    if (!active.current || location.hash !== '#' + library.path) return
+    if (!active.current || !currentScreen()) return
     if (library.path === 'import/question' && first) attachNewTable(first, items[0]!.file.name)
     else navigate('project/' + projectId)
   }
@@ -214,7 +245,9 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
             </p>
           )}
           <div className="grid-heading">
-            <h3>{current.file.name}</h3>
+            <h3 ref={selectionTitle} tabIndex={-1}>
+              {current.file.name}
+            </h3>
             {!current.saved && items.length > 1 && (
               <button type="button" className="link" disabled={saving} onClick={remove}>
                 {t('Убрать из списка', 'Remove from list')}
@@ -241,6 +274,7 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
               <label className="check notice">
                 <input
                   type="checkbox"
+                  ref={confirmation}
                   checked={!!current.oneColumn}
                   disabled={saving || !!current.saved}
                   onChange={(e) => change(current, { oneColumn: e.target.checked })}
@@ -272,7 +306,10 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
               {t('Проект', 'Project')} · {targetName || fields.name}
             </strong>
           ) : (
-            <ProjectForm value={fields} onChange={edit} />
+            <ProjectForm value={fields} onChange={edit} disabled={saving} />
+          )}
+          {!scope && !saved && library.items.error && (
+            <Notice error={library.items.error} retry={library.items.refresh} />
           )}
           <p className="caption" role="status">
             {t(
@@ -281,7 +318,38 @@ export function BatchImport({ files, scope, target, setTarget, initial, cancel }
             )}{' '}
             {t('Сохранено', 'Saved')} · {saved} / {items.length}
           </p>
-          {failure && <Notice error={failure} />}
+          {issue && (
+            <div className="notice" role="status">
+              <div>
+                <b>{issue.file.name}</b> ·{' '}
+                {issue.error
+                  ? t(
+                      'Проверь формат или убери файл из списка.',
+                      'Check the format or remove this file.',
+                    )
+                  : t(
+                      'Подтверди один столбец или выбери другой разделитель.',
+                      'Confirm a single column or change the delimiter.',
+                    )}{' '}
+                <button type="button" className="link" onClick={showIssue}>
+                  {t('Перейти к файлу', 'Go to file')}
+                </button>
+              </div>
+            </div>
+          )}
+          {failure && (
+            <>
+              <p>
+                {t('Сохранение прервано на файле', 'Saving stopped at')} <b>{failure.file}</b>.{' '}
+                {saved > 0 &&
+                  t(
+                    'Уже добавленные таблицы останутся в проекте. Можно повторить сохранение оставшихся файлов.',
+                    'Saved tables stay in the project. You can retry the remaining files.',
+                  )}
+              </p>
+              <Notice error={failure.issue} />
+            </>
+          )}
           <div className="actions">
             {(saving || saved < items.length) && (
               <button

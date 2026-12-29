@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useDail } from '../ui.tsx'
 import { get, post, problem, when, type Dataset, type Overview, type Issue } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
-import { Back, Loading, Notice } from '../projects/shared.tsx'
+import { Back, Loading, Notice, tableLabels } from '../projects/shared.tsx'
 import { baseFor } from '../assistant/Ask.tsx'
 import { useEntries } from '../assistant/Context.tsx'
 import { Builder, describe, starters } from './fields.tsx'
@@ -62,6 +62,7 @@ export function Tabs({
 export function Analysis({ data, project, questionId }: Props) {
   const { t, state } = useDail()
   const table = 'project/' + project.id + '/' + data.id
+  const tableName = tableLabels(project.datasets)
   const dialogId = questionId?.match(/^d[a-f0-9]{32}$/)?.[0]
   const ai = questionId ? !!dialogId || questionId === 'chat' : withAssistant()
   return (
@@ -104,7 +105,7 @@ export function Analysis({ data, project, questionId }: Props) {
             >
               {project.datasets.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} · {d.version}
+                  {tableName(d)} · {d.version}
                 </option>
               ))}
             </select>

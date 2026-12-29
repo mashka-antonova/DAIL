@@ -1,5 +1,6 @@
 """Explicit transformations over stable row positions and technical column IDs."""
 
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -11,10 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .audit_engine import database
 from .import_csv import BATCH_ROWS, Problem
+from .profile_formats import WHITESPACE
 
-# The exact Unicode characters removed by Python str.strip(), including
-# non-breaking spaces and the four ASCII record separators.
-WHITESPACE = "".join(chr(i) for i in range(0x3100) if chr(i).isspace())
 ALGORITHM = "DAIL preparation 1.1"
 Column = Annotated[str, Field(pattern=r"^c(0|[1-9][0-9]{0,2})$")]
 
@@ -169,8 +168,26 @@ def merges(source: Path, target: Path, details):
             field.update(mergedGroups=k, mergedValues=n)
 
 
-def difference(source, target, before, after, offset=0, limit=50, fields=None):
-    """Compare equal-order snapshots in bounded batches. Page by cell, not by record."""
+def _batches(file, columns, blocks):
+    if blocks is None:
+        yield from file.iter_batches(batch_size=BATCH_ROWS, columns=columns, use_threads=False)
+        return
+    # CSV imports may flush early for wide cells. Resolve record ranges separately
+    # for each snapshot, since the Parquet row groups need not line up.
+    boundaries = [0]
+    for i in range(file.num_row_groups):
+        boundaries.append(boundaries[-1] + file.metadata.row_group(i).num_rows)
+    for start, size, _, _ in blocks:
+        first = bisect_right(boundaries, start) - 1
+        stop = bisect_left(boundaries, start + size)
+        table = file.read_row_groups(list(range(first, stop)), columns=columns, use_threads=False)
+        yield table.slice(start - boundaries[first], size).combine_chunks().to_batches()[0]
+
+
+def difference(
+    source, target, before, after, offset=0, limit=50, fields=None, *, page_only=False, blocks=None
+):
+    """Compare equal-order snapshots in batches. Build or reuse a preview's cell index."""
     headers = [
         {"columnId": f"c{i}", "before": a, "after": b}
         for i, (a, b) in enumerate(zip(before, after, strict=True))
@@ -195,8 +212,15 @@ def difference(source, target, before, after, offset=0, limit=50, fields=None):
         with pq.ParquetFile(source) as left, pq.ParquetFile(target) as right:
             if left.metadata.num_rows != right.metadata.num_rows:
                 raise Problem("storage", 503)
-            opts = {"batch_size": BATCH_ROWS, "columns": columns, "use_threads": False}
-            for a, b in zip(left.iter_batches(**opts), right.iter_batches(**opts), strict=True):
+            selected = None
+            if page_only and blocks is not None:
+                selected = [b for b in blocks if b[2] < offset + limit and b[3] > offset]
+            pairs = zip(
+                _batches(left, columns, selected), _batches(right, columns, selected), strict=True
+            )
+            for block_id, (a, b) in enumerate(pairs):
+                if selected is not None:
+                    base, _, cells, _ = selected[block_id]
                 masks = []
                 start = cells
                 any_change = None
@@ -211,6 +235,9 @@ def difference(source, target, before, after, offset=0, limit=50, fields=None):
                     masks.append((j, mask))
                     any_change = mask if any_change is None else pc.or_(any_change, mask)
                 if any_change is not None:
+                    if not page_only and blocks is not None:
+                        # Row start, row count and half-open interval of changed cells.
+                        blocks.append([base, len(a), start, cells])
                     rows += pc.sum(any_change).as_py()
                     if cells > offset and len(changes) < limit:
                         skip = max(0, offset - start)
@@ -249,6 +276,10 @@ def difference(source, target, before, after, offset=0, limit=50, fields=None):
                             if len(changes) == limit:
                                 break
                 base += len(a)
+                if page_only and len(changes) == limit:
+                    break
+    if page_only:
+        return changes
     return {
         "headers": headers,
         "changedHeaders": len(headers),
