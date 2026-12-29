@@ -1,4 +1,5 @@
-import { locale, type Language } from '../core/demo.ts'
+import { numberFormats } from './formatNumbers.ts'
+import type { Language } from '../core/demo.ts'
 import type { Info } from '../assistant/Codex.tsx'
 
 export type Table = {
@@ -123,10 +124,10 @@ export type Message = {
 
 // Keep numeric strings as written. A text identifier can have leading zeroes.
 export function cellText(lang: Language) {
-  const format = new Intl.NumberFormat(locale(lang), { maximumSignificantDigits: 17 })
+  const format = numberFormats(lang).cell
   return (value: Cell | undefined) => {
     if (value == null) return '—'
-    if (typeof value === 'number') return format.format(value)
+    if (typeof value === 'number') return format(value)
     if (typeof value === 'boolean') return lang === 'ru' ? (value ? 'Да' : 'Нет') : value ? 'Yes' : 'No'
     return value || (lang === 'ru' ? '(пусто)' : '(blank)')
   }

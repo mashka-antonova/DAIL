@@ -40,6 +40,15 @@ export async function analysis(page, shot) {
   await shot('analysis-empty')
   const question = 'Сумма выручки по регионам'
   const grain = 'Что представляет собой одна строка из таблицы?'
+  // Column suggestions and local input must share the same unfinished question.
+  await box.fill('Сумма')
+  await page.locator('.qa-columns > summary').click()
+  await click('Выручка', page.locator('.qa-columns'))
+  assert.equal(await box.inputValue(), 'Сумма «Выручка» ')
+  assert.ok(await box.evaluate((field) => document.activeElement === field))
+  await box.press('Shift+Enter')
+  assert.ok((await box.inputValue()).includes('\n'))
+  await page.locator('.qa-columns > summary').click()
   await box.fill(grain)
   await box.press('Enter')
   await page.locator('.qa-report .dp-grain').waitFor()

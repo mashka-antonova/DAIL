@@ -5,7 +5,6 @@ import { useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
 import type { T } from '../core/demo.ts'
 import { DeviceLogin } from './DeviceLogin.tsx'
-import './assistant.css'
 
 type Config = { enabled: boolean; busy: boolean; probe: string | null; cli?: string; cliError?: string }
 export type Info = {

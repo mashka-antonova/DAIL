@@ -120,19 +120,20 @@ export const symbols = (t: T) =>
   )
 export const showValue = (value: string) => (value === '' ? '∅' : value.replaceAll(' ', '␣'))
 export const listIds = (ids: number[]) => (ids.length ? '№ ' + ids.join(', ') : '—')
+const russianPlurals = new Intl.PluralRules('ru')
+const percentFormat = (lang: Language) =>
+  new Intl.NumberFormat(locale(lang), { style: 'percent', maximumFractionDigits: 1 })
+const percentages = { ru: percentFormat('ru'), en: percentFormat('en') }
+
 export const recordCount = (n: number, t: T) => {
-  const form = new Intl.PluralRules('ru').select(n)
+  const form = russianPlurals.select(n)
   return t(
     `${n} ${form === 'one' ? 'запись' : form === 'few' ? 'записи' : 'записей'}`,
     `${n} record${n === 1 ? '' : 's'}`,
   )
 }
 export const percent = (n: number, total: number, lang: Language) =>
-  total
-    ? new Intl.NumberFormat(locale(lang), { style: 'percent', maximumFractionDigits: 1 }).format(
-        n / total,
-      )
-    : '—'
+  total ? percentages[lang].format(n / total) : '—'
 export const channelName = (value: string, t: T) =>
   value === ''
     ? t('Не указан', 'Not specified')

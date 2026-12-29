@@ -3,7 +3,6 @@ import { Icon, useDail } from '../ui.tsx'
 import { post, problem, type Issue } from '../projects/api.ts'
 import { Notice } from '../projects/shared.tsx'
 import type { Run } from './types.ts'
-import './report.css'
 
 type Mode = 'external' | 'standard' | 'detailed'
 type Format = 'html' | 'md'

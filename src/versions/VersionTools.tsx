@@ -16,7 +16,6 @@ import {
 import { navigate, useResource } from '../projects/library.ts'
 import { Notice } from '../projects/shared.tsx'
 import { actionTitle, scopeTitle, type Action } from './actions.ts'
-import './versions.css'
 
 type Entry = {
   versionId: number

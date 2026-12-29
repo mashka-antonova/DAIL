@@ -12,7 +12,6 @@ import {
 } from './api.ts'
 import { navigate } from './library.ts'
 import { Notice, tableLabels, useCurrentScreen } from './shared.tsx'
-import './management.css'
 
 export type Operation = { project: Overview } & (
   { kind: 'rename' | 'project' } | { kind: 'table' | 'renameTable'; data: Dataset }

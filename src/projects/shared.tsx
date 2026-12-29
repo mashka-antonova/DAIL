@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { memo, useMemo, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, useDail } from '../ui.tsx'
 import { numericColumns } from '../core/alignment.ts'
 import { describe, number, type Issue, type ProjectFields } from './api.ts'
@@ -97,7 +97,7 @@ export function ProjectForm({
   )
 }
 
-export function Grid({
+export const Grid = memo(function Grid({
   columns,
   rows,
   offset = 0,
@@ -110,8 +110,8 @@ export function Grid({
 }) {
   const { state, t } = useDail()
   const [visible, toggle] = useState(false)
-  const numeric = numericColumns(rows)
-  const hasEmpty = rows.some((row) => row.includes(''))
+  const numeric = useMemo(() => numericColumns(rows), [rows])
+  const hasEmpty = useMemo(() => rows.some((row) => row.includes('')), [rows])
   return (
     <section className="raw-grid">
       <div className="grid-heading">
@@ -162,7 +162,7 @@ export function Grid({
       )}
     </section>
   )
-}
+})
 
 export function Back({
   onClick,

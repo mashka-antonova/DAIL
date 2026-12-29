@@ -90,6 +90,10 @@ const click = async (name) => btn(name).click()
 const input = () => page.locator('input[type=file]')
 async function shot(name) {
   await page.mouse.move(0, 0)
+  // Wait for the resize observer and the ensuing paint before taking a full-page screenshot.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  )
   await page.screenshot({ path: join(folder, name + '.png'), fullPage: true, animations: 'disabled' })
   await checkLayout(page, name)
 }
@@ -176,6 +180,11 @@ try {
   await page.getByLabel('Показать пробелы').check()
   assert.equal(await page.locator('tbody tr:nth-child(5) td:last-child').innerText(), '␣Касса␣')
   await shot('table')
+  const question = page.getByLabel('Вопрос по таблице', { exact: true })
+  await question.fill('Какие записи повторяются?')
+  assert.ok(await page.getByLabel('Показать пробелы').isChecked())
+  assert.equal(await page.locator('tbody tr:nth-child(5) td:last-child').innerText(), '␣Касса␣')
+  await question.clear()
   assert.equal(await page.getByRole('button', { name: /Сравнить версии/ }).count(), 0)
   assert.equal(await page.locator('.data-view tbody tr:first-child [data-number]').count(), 4)
   await dictionary(page, shot)

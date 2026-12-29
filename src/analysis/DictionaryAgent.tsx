@@ -6,7 +6,7 @@ import { Notice } from '../projects/shared.tsx'
 import { baseFor } from '../assistant/Ask.tsx'
 import type { Draft, Result } from './types.ts'
 import { requestId } from './open.ts'
-import { AgentReview } from './AgentReview.tsx'
+import { AgentReview } from './review/AgentReview.tsx'
 
 export function DictionaryAgent({
   data,

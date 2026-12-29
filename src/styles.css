@@ -1,0 +1,23 @@
+/* Keep the cascade stable when screens move or load in a different order. */
+@import './projects/batch.css';
+@import './projects/management.css';
+@import './assistant/assistant.css';
+@import './assistant/context.css';
+@import './quality/panels.css';
+@import './quality/report.css';
+@import './quality/quality.css';
+@import './versions/preparation.css';
+@import './versions/compare.css';
+@import './versions/versions.css';
+@import './analysis/analyst.css';
+@import './analysis/workspace.css';
+@import './analysis/agent.css';
+@import './analysis/answer.css';
+@import './analysis/report.css';
+@import './assistant/dictionary.css';
+@import './assistant/study.css';
+@import './analysis/deep.css';
+@import './analysis/analysis.css';
+@import './design.css';
+@import './study.css';
+@import './projects/projects.css';

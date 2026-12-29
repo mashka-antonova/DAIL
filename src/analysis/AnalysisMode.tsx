@@ -1,6 +1,4 @@
 import { useDail } from '../ui.tsx'
-import './analyst.css'
-import './workspace.css'
 
 export type Mode = 'ai' | 'manual' | 'study'
 

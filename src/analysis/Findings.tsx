@@ -1,11 +1,11 @@
-import { locale, translate, type Language, type T } from '../core/demo.ts'
+import { numberFormats } from './formatNumbers.ts'
+import { translate, type Language, type T } from '../core/demo.ts'
 import type { Dataset } from '../projects/api.ts'
 import { useDail } from '../ui.tsx'
 import { failure } from '../assistant/Codex.tsx'
-import { groupName } from './Answer.tsx'
-import { fieldName } from './fields.tsx'
+import { groupName } from './manual/answerDetails.ts'
+import { fieldName } from './manual/fields.ts'
 import type { Result } from './types.ts'
-import './report.css'
 
 function reason(code: string, t: T) {
   switch (code) {
@@ -39,7 +39,7 @@ function reason(code: string, t: T) {
 // Keep the app, dictionary and standalone report consistent, including denominators.
 export function findings(data: Dataset, result: Result, lang: Language) {
   const t = translate(lang)
-  const n = (value: number) => value.toLocaleString(locale(lang))
+  const n = numberFormats(lang).integer
   const fallback = result.insight?.fallback
   const checks = (result.checks ?? []).map((check) => {
     const { kind, columns, total, matched, distinct } = check
@@ -48,11 +48,7 @@ export function findings(data: Dataset, result: Result, lang: Language) {
     if (kind === 'missing_by') {
       const { groupCount, groups, truncated } = check
       const small = groups.filter((g) => g.total < 5)
-      const percent = (ratio: number) =>
-        ratio.toLocaleString(locale(lang), {
-          style: 'percent',
-          maximumFractionDigits: ratio > 0 && (ratio < 0.0001 || ratio > 0.9999) ? 6 : 2,
-        })
+      const percent = numberFormats(lang).missingShare
       const partial = groups.length < groupCount || truncated
       return {
         title:

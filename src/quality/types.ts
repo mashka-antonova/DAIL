@@ -205,3 +205,6 @@ export type PanelProps = {
   start: () => void
   busy: boolean
 }
+
+export type Ready = PanelProps & { run: Run }
+export type ColumnProps = Ready & { p: Profile }

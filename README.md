@@ -8,7 +8,7 @@
 | :---: | :---: |
 | [![Главная DAIL в светлой теме](DAIL-light.webp)](DAIL-light.webp) | [![Главная DAIL в тёмной теме](DAIL-dark.webp)](DAIL-dark.webp) |
 
-[Установка](#разработка-в-powershell) · [Импорт CSV](#как-открыть-свои-csv) · [ИИ-аналитик](docs/analyst.md) · [Настройки ИИ](docs/assistant.md) · [Серверная часть](server/README.md)
+[Установка](#разработка-в-powershell) · [Импорт CSV](#как-открыть-свои-csv) · [ИИ-аналитик](docs/analyst.md) · [Настройки ИИ](docs/assistant.md) · [Серверная часть](server/README.md) · [Интерфейс](src/README.md)
 
 ## Как провести первый анализ
 
@@ -118,7 +118,7 @@ DAIL открывает CSV и сохраняет проекты на компь
 3. `auditRows` отмечает пропуск № 4, совпадающие записи № 2 и 3 и пробелы в № 5. Совпадение определяется по всем пяти исходным ячейкам. У группы из двух записей один повтор сверх первой.
 4. `prepareChannels(rows, 'trim')` создаёт пару `before` и `after` для каждой записи. В № 5 получается `Касса`. В № 4 остаётся пустое поле. V1 не меняется.
 5. `groupChannels` собирает номера по значению `after`. У категории «Касса» получается `ids = [1, 5, 6, 8]`. Длина этого массива даёт `count = 4`. Доля составляет `4 / 8 = 50 %`.
-6. [state.ts](src/core/state.ts) в `execute` сохраняет результат запуска «Сравнение». [Компонент Chart](src/Results.tsx) рисует полосу по `count / total` и открывает оригинал по `ids`. `assessComparison` проверяет, как пропуск влияет на ответ. [makeProtocol](src/core/protocol.ts) читает тот же результат запуска и выводит строку «Касса | 4 | № 1, 5, 6, 8». `asMarkdown` сохраняет тот же документ в текстовом виде.
+6. [state.ts](src/core/state.ts) в `execute` сохраняет результат запуска «Сравнение». [Компонент Chart](src/demo/Results.tsx) рисует полосу по `count / total` и открывает оригинал по `ids`. `assessComparison` проверяет, как пропуск влияет на ответ. [makeProtocol](src/core/protocol.ts) читает тот же результат запуска и выводит строку «Касса | 4 | № 1, 5, 6, 8». `asMarkdown` сохраняет тот же документ в текстовом виде.
 
 | Сценарий | Касса | Онлайн | Не указан | Всего |
 |---|---:|---:|---:|---:|
@@ -187,15 +187,17 @@ pnpm run test:projects
 
 ## Как устроен DAIL
 
+[Карта интерфейса](src/README.md) помогает найти код каждого экрана и проследить путь от ввода вопроса до отображения результата.
+
 [Карта серверного кода](server/README.md) показывает, где искать нужный расчёт, как пройти от вопроса до числа в отчёте и какими тестами это проверить.
 
 - [Подготовка](src/versions/Preparation.tsx) собирает действия в один запрос. [Преобразования](server/preparation/transforms.py) читают данные по частям. [Хранилище версий](server/preparation/versions.py) сохраняет результат после подтверждения. [Сравнение](src/versions/Compare.tsx) показывает изменения и [распределения](server/analysis/distributions.py) двух выбранных версий.
 - [Рабочая область аудита](src/quality/Quality.tsx) получает настройки и результаты через [локальную службу](server/quality/api.py). [Расчёты](server/quality/engine.py) читают указанную версию, [хранилище](server/quality/store.py) связывает планы, запуски и решения, [выборка записей](server/quality/evidence.py) находит записи этой версии. [Экспорт](server/reports/builder.py) формирует HTML и Markdown по выбранному запуску.
 
-- [Home.tsx](src/Home.tsx), [Artwork.tsx](src/Artwork.tsx) и [design.css](src/design.css) воспроизводят утверждённый [макет](work/dail-start.html). На главной показаны недавние проекты и отдельно отмеченный пример. Изображения WebP нужны для документации и визуальных проверок.
-- [Загрузка CSV](src/projects/ImportCsv.tsx) и [обзор проекта](src/projects/Projects.tsx) общаются с [локальной службой FastAPI](server/app.py) через адреса `/api/v1`. Для списка и создания предусмотрен `/projects`. Для загрузки используются `/imports` или `/projects/{id}/imports` и затем `/{upload_id}/confirm`. Для истории предусмотрен `/projects/{id}/events` с параметрами `offset`, `limit`, `dataset_id`, `actor`. Для записей и оригинала служат окончания `/versions/{version_id}/rows` и `/original` у `/projects/{id}/datasets/{dataset_id}`.
+- [Home.tsx](src/app/Home.tsx), [Artwork.tsx](src/app/Artwork.tsx) и [design.css](src/design.css) воспроизводят утверждённый [макет](work/dail-start.html). На главной показаны недавние проекты и отдельно отмеченный пример. Изображения WebP нужны для документации и визуальных проверок.
+- [Загрузка CSV](src/projects/import/ImportCsv.tsx) и [обзор проекта](src/projects/Projects.tsx) общаются с [локальной службой FastAPI](server/app.py) через адреса `/api/v1`. Для списка и создания предусмотрен `/projects`. Для загрузки используются `/imports` или `/projects/{id}/imports` и затем `/{upload_id}/confirm`. Для истории предусмотрен `/projects/{id}/events` с параметрами `offset`, `limit`, `dataset_id`, `actor`. Для записей и оригинала служат окончания `/versions/{version_id}/rows` и `/original` у `/projects/{id}/datasets/{dataset_id}`.
 - [Чтение по частям](server/projects/import_csv.py) формирует снимок V1 в формате Parquet. Он хранит таблицу группами, поэтому для просмотра последних 50 записей не требуется читать предыдущие 999 950. [Каталог SQLite](server/projects/catalog.py) связывает проект, файлы и историю загрузок. Имена папок генерирует DAIL. Файлы разных проектов проверяются на принадлежность при выдаче.
-- [Navigation.tsx](src/Navigation.tsx), [Study.tsx](src/Study.tsx), [Results.tsx](src/Results.tsx) и [Dialog.tsx](src/Dialog.tsx) отвечают за план, этапы, краткий ответ, записи, историю и протоколы. Переводы сохраняют пользовательский вопрос и исходные строки. Числа и даты форматируются через Intl.
+- [Navigation.tsx](src/app/Navigation.tsx), [Study.tsx](src/demo/Study.tsx), [Results.tsx](src/demo/Results.tsx) и [Dialog.tsx](src/demo/Dialog.tsx) отвечают за план, этапы, краткий ответ, записи, историю и протоколы. Переводы сохраняют пользовательский вопрос и исходные строки. Числа и даты форматируются через Intl.
 - В [state.ts](src/core/state.ts) поле `latest` указывает на актуальные запуски в `runs`. При смене метода ссылки зависимых шагов снимаются. Снимки параметров и входных ссылок старых запусков остаются в истории. `finish` выполняет только недостающие базовые шаги.
 - В [demo.ts](src/core/demo.ts) интерфейс `Guide` определяет получение плана и объяснения. Реализован только локальный `demoGuide` с демонстрационным вопросом на двух языках. Допустимы различия в регистре, пробелах и пунктуации. Для другого вопроса интерфейс честно предлагает вернуться к примеру.
 

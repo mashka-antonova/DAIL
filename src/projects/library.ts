@@ -7,13 +7,18 @@ export function useResource<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
   keepWhileRefreshing = false,
 ) {
-  const [resource, setResource] = useState<Resource<T>>({ key: '' })
+  const [resource, setResource] = useState<Resource<T>>({ key })
   const [attempt, retry] = useState(0)
   const refresh = useCallback(() => retry((n) => n + 1), [])
   useEffect(() => {
     if (!key) return
     const controller = new AbortController()
-    setResource((current) => (keepWhileRefreshing && current.key === key ? current : { key }))
+    // The first render already shows loading. Clear only a previous response.
+    setResource((current) => {
+      if (current.key !== key) return { key }
+      if (keepWhileRefreshing || (!('value' in current) && !current.error)) return current
+      return { key }
+    })
     fetcher(controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setResource({ key, value })
@@ -36,7 +41,7 @@ export function navigate(path: string) {
 }
 export function useLibrary() {
   const path = useSyncExternalStore(subscribe, hash)
-  const [screen, projectId, datasetId] = path.split('/')
+  const [screen, projectId, datasetId, section, runId, version] = path.split('/')
   const id = projectId && /^[a-f0-9]{32}$/.test(projectId) ? projectId : undefined
   const table = datasetId && /^[a-f0-9]{32}$/.test(datasetId) ? datasetId : undefined
   const items = useResource<Summary[]>(live ? '/projects' : '', (signal) => get('/projects', signal))
@@ -45,6 +50,6 @@ export function useLibrary() {
     window.addEventListener('focus', items.refresh)
     return () => window.removeEventListener('focus', items.refresh)
   }, [screen, items.refresh])
-  return { items, screen: screen || '', id, table, path }
+  return { items, screen: screen || '', id, table, section, runId, version, path }
 }
 export type Library = ReturnType<typeof useLibrary>
