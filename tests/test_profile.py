@@ -9,9 +9,9 @@ import duckdb
 import pyarrow as pa
 from pydantic import ValidationError
 
-from server.audit_plan import Plan
-from server.profile import profile
-from server.profile_formats import headers, recognize
+from server.quality.formats import headers, recognize
+from server.quality.plan import Plan
+from server.quality.profile import profile
 
 
 class FormatTests(unittest.TestCase):
@@ -426,6 +426,42 @@ class ProfileTests(unittest.TestCase):
         ]:
             with self.assertRaises(ValidationError):
                 Plan.model_validate({"rules": [dict(column=0, id="a", name="A", **opts)]})
+
+    def test_numeric_batches_keep_zeroes_padding_and_exact_integers(self):
+        # A block of distinct numeric strings qualifies for vectorized classification.
+        values = [str(n) for n in range(1200)] + ["007", "999999999999999", "0", "007"]
+        report = self.run_profile(
+            {"amount": values}, **{"global": {"role": "number", "services": [], "tokens": []}}
+        )
+        column = report["profiles"][0]
+        self.assertEqual(column["distinct"], 1202)
+        self.assertEqual(column["type"], "mixed")
+        self.assertEqual(column["stats"]["n"], 1202)
+        self.assertEqual(column["stats"]["zero"], 2)
+        self.assertEqual(column["stats"]["max"], 999999999999999)
+        counts = {f["code"]: f["count"] for f in report["findings"]}
+        self.assertEqual(counts["leading"], 2)
+
+    def test_numeric_batches_defer_exceptions_to_full_recognition(self):
+        values = [str(n) for n in range(1100)]
+        for extra, code in [
+            ("20240229", "mixed"),
+            ("9007199254740993", "precision"),
+            ("1,234", "ambiguous"),
+        ]:
+            with self.subTest(extra=extra):
+                result = self.run_profile(
+                    {"amount": values + [extra]}, **{"global": {"services": []}}
+                )
+                self.assertEqual(result["profiles"][0]["stats"]["n"], 1100)
+                self.assertIn(code, {f["code"] for f in result["findings"]})
+        report = self.run_profile(
+            {"amount": values},
+            **{"global": {"services": ["999"], "tokens": [" 999 "], "include": ["token"]}},
+        )
+        column = report["profiles"][0]
+        self.assertEqual(column["tokens"], [{"value": " 999 ", "count": 1}])
+        self.assertEqual((column["missing"], column["service"], column["stats"]["n"]), (1, 0, 1099))
 
     def test_batch_boundary_and_cancellation(self):
         values = [str(i) for i in range(16500)] + ["123"]

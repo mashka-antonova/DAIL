@@ -48,7 +48,7 @@ DAIL проверяет все записи рабочей версии. Для 
 
 ## Проверка реализации
 
-[Карточки словаря](../server/dictionary.py) хранятся в `dictionary_entries` локального каталога проекта. [Сборка контекста](../server/assistant_context.py) выполняется на сервере. [Форма](../src/assistant/Context.tsx) показывает подготовленный запрос, [проверки](../tests/test_assistant_context.py) используют временные CSV без вызовов модели.
+[Карточки словаря](../server/projects/dictionary.py) хранятся в `dictionary_entries` локального каталога проекта. [Сборка контекста](../server/assistant/context.py) выполняется на сервере. [Форма](../src/assistant/Context.tsx) показывает подготовленный запрос, [проверки](../tests/test_assistant_context.py) используют временные CSV без вызовов модели.
 
 К пути `/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}` добавляются следующие окончания.
 

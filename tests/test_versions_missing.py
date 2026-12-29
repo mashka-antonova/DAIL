@@ -35,13 +35,20 @@ class MissingValues(unittest.TestCase):
             if result["state"] not in ("queued", "running"):
                 self.assertEqual(result["state"], "done")
                 return result
-            time.sleep(.05)
+            time.sleep(0.05)
         self.fail("Synthetic audit timed out")
 
     def preview(self, path, *actions, run=None, status=200):
-        return self.c.request("POST", path + "/1/previews", {
-            "actions": list(actions), "sourceRunId": run, "epoch": 0,
-        }, status=status)
+        return self.c.request(
+            "POST",
+            path + "/1/previews",
+            {
+                "actions": list(actions),
+                "sourceRunId": run,
+                "epoch": 0,
+            },
+            status=status,
+        )
 
     def save(self, path, preview):
         return self.c.request(
@@ -69,15 +76,25 @@ class MissingValues(unittest.TestCase):
             rows = reopened.request("GET", path + "/2/rows")["rows"]
             self.assertEqual([r[1] for r in rows], ["0", "", "", "", "", "", "", "12500", "98000"])
             self.assertEqual(rows[1], rows[2])
-            self.assertEqual(reopened.request("GET", path + "/1/compare/2")["changes"], p["changes"])
-            self.assertEqual(reopened.request("GET", path + "/2/compare/1")["changes"][-1]["after"], "-1")
-            self.assertEqual(reopened.request("GET", path)["versions"][0]["actions"], [normalize("c1")])
-            self.assertEqual(reopened.request("GET", path[:-9] + "/original", raw=True), source.encode())
+            self.assertEqual(
+                reopened.request("GET", path + "/1/compare/2")["changes"], p["changes"]
+            )
+            self.assertEqual(
+                reopened.request("GET", path + "/2/compare/1")["changes"][-1]["after"], "-1"
+            )
+            self.assertEqual(
+                reopened.request("GET", path)["versions"][0]["actions"], [normalize("c1")]
+            )
+            self.assertEqual(
+                reopened.request("GET", path[:-9] + "/original", raw=True), source.encode()
+            )
 
     def test_combined_plan_classifies_raw_cells_before_trim(self):
         path = self.load("a,b,c\n, X ,\n ,\t,\u00a0\nNA,0,NA\n-1,001,-1\n0, 0 ,0\n")
         actions = [
-            fill("c0", "Пропуск"), fill("c1", "0", "empty"), normalize("c2", "blank"),
+            fill("c0", "Пропуск"),
+            fill("c1", "0", "empty"),
+            normalize("c2", "blank"),
             {"kind": "trim_text", "columnId": "c1"},
             {"kind": "rename_column", "columnId": "c0", "newName": "Группа"},
         ]
@@ -88,10 +105,16 @@ class MissingValues(unittest.TestCase):
         self.save(path, p)
         v = self.c.request("GET", path + "/2/rows")
         self.assertEqual(v["schema"][0]["name"], "Группа")
-        self.assertEqual(v["rows"], [
-            ["Пропуск", "X", ""], ["Пропуск", "", ""], ["NA", "0", "NA"],
-            ["-1", "001", "-1"], ["0", "0", "0"],
-        ])
+        self.assertEqual(
+            v["rows"],
+            [
+                ["Пропуск", "X", ""],
+                ["Пропуск", "", ""],
+                ["NA", "0", "NA"],
+                ["-1", "001", "-1"],
+                ["0", "0", "0"],
+            ],
+        )
         self.assertIn("Пропуск,X,", self.c.request("GET", path + "/2/export", raw=True).decode())
         events = self.c.request("GET", path.split("/datasets/")[0] + "/events")
         self.assertNotIn("Пропуск", str(events))
@@ -109,9 +132,14 @@ class MissingValues(unittest.TestCase):
         run = self.audit(path)
         self.preview(other, normalize("c1"), run=run["id"], status=404)
         for actions in (
-            [normalize("c1")], [fill("c1", "", "blank")], [fill("c1", "\u00a0")],
-            [fill("c1", "bad\x00value")], [fill("c1", "a" * 121)], [fill("c1", "x", "all")],
-            [normalize("c1", "blank"), fill("c1", "0")], [normalize("c1", "empty")],
+            [normalize("c1")],
+            [fill("c1", "", "blank")],
+            [fill("c1", "\u00a0")],
+            [fill("c1", "bad\x00value")],
+            [fill("c1", "a" * 121)],
+            [fill("c1", "x", "all")],
+            [normalize("c1", "blank"), fill("c1", "0")],
+            [normalize("c1", "empty")],
         ):
             self.preview(path, *actions, status=422)
         self.assertEqual(self.preview(path, normalize("c1"), run=run["id"])["changedCells"], 0)

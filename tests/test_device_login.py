@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from server import codex_transport as cli
+from server.codex import transport as cli
 from tests.local_server import local_server
 from tests.test_codex import FakeControl, FakePipe
 
@@ -39,10 +39,12 @@ class DevicePeer(FakePipe):
                 self.queue[-1]["result"]["config"]["forced_login_method"] = None
 
     def complete(self, login_id="attempt-one", error=None):
-        self.queue.append({
-            "method": "account/login/completed",
-            "params": {"loginId": login_id, "success": error is None, "error": error},
-        })
+        self.queue.append(
+            {
+                "method": "account/login/completed",
+                "params": {"loginId": login_id, "success": error is None, "error": error},
+            }
+        )
 
 
 class DeviceLogin(unittest.TestCase):
@@ -63,10 +65,18 @@ class DeviceLogin(unittest.TestCase):
 
     def tearDown(self):
         self.invoke.assert_not_called()
-        self.assertLessEqual(set(self.peer.calls), {
-            "initialize", "initialized", "config/read", "modelProvider/list",
-            "account/read", "account/login/start", "account/login/cancel",
-        })
+        self.assertLessEqual(
+            set(self.peer.calls),
+            {
+                "initialize",
+                "initialized",
+                "config/read",
+                "modelProvider/list",
+                "account/read",
+                "account/login/start",
+                "account/login/cancel",
+            },
+        )
 
     def post(self, operation, body, status=200):
         return self.client.request("POST", "/assistant/device/" + operation, body, status=status)

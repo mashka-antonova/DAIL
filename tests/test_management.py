@@ -72,12 +72,18 @@ class ManagementTest(unittest.TestCase):
             self.fail("Audit timeout")
         self.post(run + "/findings/exact/decisions", {"status": "accepted", "reason": "yes"})
         self.post(v1 + "/investigations", {"mode": "quick", "question": "Сравни каналы"})
-        self.post(v1 + "/dictionary", {
-            "epoch": 0, "columnId": "c0", "revision": 0, "card": {"label": "Номер"}
-        })
-        self.post(v1 + "/questions", {
-            "epoch": 0, "question": "Сколько строк?", "requestId": uuid4().hex,
-        })
+        self.post(
+            v1 + "/dictionary",
+            {"epoch": 0, "columnId": "c0", "revision": 0, "card": {"label": "Номер"}},
+        )
+        self.post(
+            v1 + "/questions",
+            {
+                "epoch": 0,
+                "question": "Сколько строк?",
+                "requestId": uuid4().hex,
+            },
+        )
         previews = v1 + "/previews"
         action = {"actions": [{"kind": "trim_text", "columnId": "c4"}]}
         pending = self.post(previews, action)["id"]
@@ -103,11 +109,20 @@ class ManagementTest(unittest.TestCase):
         self.assertEqual(self.get(self.project + "/events")["total"], 2)
         self.assertEqual(self.get("/projects")[0]["tableCount"], 1)
         for table in (
-            "quality_runs", "quality_decisions", "quality_plans", "dictionary_entries",
-            "questions", "studies", "study_revisions", "table_versions", "version_previews",
+            "quality_runs",
+            "quality_decisions",
+            "quality_plans",
+            "dictionary_entries",
+            "questions",
+            "studies",
+            "study_revisions",
+            "table_versions",
+            "version_previews",
             "pending_removals",
         ):
-            self.assertEqual(self.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0, table)
+            self.assertEqual(
+                self.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0, table
+            )
         self.assertFalse(self.db.execute("PRAGMA foreign_key_check").fetchall())
         with local_server(self.root) as reopened:
             path = self.project + "/datasets/" + other["datasetId"] + "/original"
@@ -118,9 +133,13 @@ class ManagementTest(unittest.TestCase):
         other = self.client.confirm(self.client.upload(SAMPLE), name="Другой проект")
         untouched = self.folder / "unregistered.csv"
         untouched.write_bytes(SAMPLE)
-        self.post(self.project + "/delete", {
-            "updatedAt": self.get(self.project)["updatedAt"], "confirm": True,
-        })
+        self.post(
+            self.project + "/delete",
+            {
+                "updatedAt": self.get(self.project)["updatedAt"],
+                "confirm": True,
+            },
+        )
         self.get(self.project, status=404)
         self.post(self.project + "/delete", self.delete, status=404)
         self.assertEqual(self.get("/projects")[0]["id"], other["projectId"])

@@ -10,8 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from server.catalog import Catalog
-from server.import_csv import DEFAULT_LIMITS, make_snapshot
+from server.projects.catalog import Catalog
+from server.projects.import_csv import DEFAULT_LIMITS, make_snapshot
 from tests.local_server import local_server
 from tests.test_server import SAMPLE
 
@@ -150,7 +150,7 @@ class VersionsTest(unittest.TestCase):
 
     def test_sparse_changes_across_different_parquet_group_boundaries(self):
         # Flush the imported CSV at different boundaries than the prepared version.
-        with patch("server.import_csv.BATCH_CHARS", 1500):
+        with patch("server.projects.import_csv.BATCH_CHARS", 1500):
             d = self.load(b"a,b\n" + b" X,x\n" + b"Z,z\n" * 17000 + b" Y,y \n")
         p = self.prepare(d, trim(0), trim(1))
         url = d + "/1/previews/" + p["id"]

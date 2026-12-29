@@ -8,9 +8,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
-from server import codex_transport
-from server.assistant_reply import validate_reply
-from server.query_advice import QUERY_SCHEMA, read_query
+from server.assistant.query_advice import QUERY_SCHEMA, read_query
+from server.assistant.reply import validate_reply
+from server.codex import transport as codex_transport
 from tests.local_server import local_server
 from tests.test_codex import answer
 

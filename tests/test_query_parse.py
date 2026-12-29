@@ -3,7 +3,7 @@
 import unittest
 from copy import deepcopy
 
-from server.query_parse import infer
+from server.analysis.parser import infer
 
 RU = ["Дата", "Регион", "Продажи", "Товар", "Покупатель", "Цена", "Канал", "Статус"]
 EN = ["ORDER_DATE", "Region", "SALES_VALUE", "Product", "customer_id", "price", "channel", "status"]

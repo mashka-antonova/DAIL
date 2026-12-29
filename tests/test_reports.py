@@ -7,10 +7,13 @@ from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 
-from server.audit_engine import ALGORITHM, calculate, database
-from server.audit_plan import Plan
-from server.import_csv import DEFAULT_LIMITS, Problem, make_snapshot
-from server.reports import SECTIONS, render, safe
+from server.core.database import database
+from server.core.errors import Problem
+from server.core.privacy import safe
+from server.projects.import_csv import DEFAULT_LIMITS, make_snapshot
+from server.quality.engine import ALGORITHM, calculate
+from server.quality.plan import Plan
+from server.reports import SECTIONS, render
 
 
 class Inspect(HTMLParser):
@@ -148,6 +151,30 @@ class Reports(unittest.TestCase):
         self.assertNotIn("Column profiles", only)
         self.assertNotIn('href="#columns"', only)
 
+    def test_partial_report_keeps_canonical_order_without_duplicates(self):
+        opts = {"lang": "en", "sections": ["protocol", "columns", "protocol"]}
+        tree = Inspect()
+        tree.feed(render(self.db, self.audit, opts))
+        self.assertEqual(tree.sections, ["columns", "protocol"])
+        md = render(self.db, self.audit, {**opts, "format": "md"})
+        headings = [line for line in md.splitlines() if line.startswith("## ")]
+        self.assertEqual(headings, ["## Column profiles", "## Execution log"])
+
+    def test_finding_labels_preserve_order_and_hide_original_names(self):
+        findings = [
+            dict(id=str(i), columns=indices, code="missing", severity="warning", count=1, total=6)
+            for i, indices in enumerate(([2], [5, 4, 3, 2, 1, 0], list(range(6))))
+        ]
+        md = render(
+            self.db,
+            {**self.audit, "findings": findings},
+            {"lang": "en", "format": "md", "sections": ["findings"]},
+        )
+        self.assertIn("| Field 03 |", md)
+        self.assertIn("| Field 06, Field 05, Field 04, Field 03, Field 02, Field 01 |", md)
+        self.assertEqual(md.count("| All columns |"), 1)
+        self.assertNotIn("SalesDate", md)
+
     def test_standard_contains_saved_source_numbers_but_no_examples_or_comments(self):
         for fmt in ("html", "md"):
             doc = render(
@@ -274,9 +301,13 @@ class Reports(unittest.TestCase):
             "Bearer abc",
             "Secret value",
             "auth\u200b_token",
+            "ｐａｓｓｗｏｒｄ",
+            "паро\u200bль",
             "file:///tmp/test",
         ):
             self.assertEqual(safe(text), "•••")
         for text in ("=CMD()", "  @sum", "-15", "+SUM(a)"):
             self.assertTrue(safe(text).startswith("'"))
         self.assertEqual(safe("=A\nB"), "'=A↵B")
+        self.assertEqual(safe("a\t\x00b\u200b"), "a⇥b")
+        self.assertEqual(safe("Город · №５"), "Город · №５")

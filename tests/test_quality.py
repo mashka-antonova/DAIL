@@ -278,7 +278,7 @@ class Quality(unittest.TestCase):
             release.wait(5)
             progress("profile", 50)
 
-        with patch("server.audit_store.calculate", side_effect=paused):
+        with patch("server.quality.store.calculate", side_effect=paused):
             url = self.start(path)
             self.assertTrue(started.wait(5))
             self.c.request("POST", path, {"settings": {}}, status=409)
@@ -286,7 +286,7 @@ class Quality(unittest.TestCase):
             release.set()
             self.wait(url, "cancelled")
         with (
-            patch("server.audit_store.calculate", side_effect=OSError("test")),
+            patch("server.quality.store.calculate", side_effect=OSError("test")),
             self.assertLogs("dail"),
         ):
             self.wait(self.start(path), "error")

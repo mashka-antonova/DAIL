@@ -9,9 +9,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from server import codex_transport as cli
-from server.assistant import Control
-from server.assistant_reply import SCHEMA, sample, validate_reply
+from server.assistant.control import Control
+from server.assistant.reply import SCHEMA, sample, validate_reply
+from server.codex import transport as cli
 
 
 def step(kind, column=None):
@@ -90,11 +90,18 @@ class FakePipe:
             if mode == "mcp_unknown":
                 del reply["config"]["mcp_servers"]
         if m == "model/list":
-            reply = {"data": [] if mode == "unsupported" else [
-                {"model": "gpt-6.2-sol", "supportedReasoningEfforts": [
-                    {"reasoningEffort": "high" if mode == "no_medium" else "medium"}
-                ]}
-            ]}
+            reply = {
+                "data": []
+                if mode == "unsupported"
+                else [
+                    {
+                        "model": "gpt-6.2-sol",
+                        "supportedReasoningEfforts": [
+                            {"reasoningEffort": "high" if mode == "no_medium" else "medium"}
+                        ],
+                    }
+                ]
+            }
         if m == "modelProvider/list":
             reply = {
                 "defaultProviderId": "openai",

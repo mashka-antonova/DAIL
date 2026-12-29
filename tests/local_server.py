@@ -9,7 +9,7 @@ from urllib.parse import quote
 import uvicorn
 
 from server.app import create_app
-from server.import_csv import DEFAULT_LIMITS
+from server.projects.import_csv import DEFAULT_LIMITS
 
 
 @contextmanager

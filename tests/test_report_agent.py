@@ -8,31 +8,42 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
-from server import codex_transport
-from server.report_agent import RANKING_SCHEMA, REPORT_SCHEMA, read_report
+from server.assistant.report_agent import RANKING_SCHEMA, REPORT_SCHEMA, read_report
+from server.codex import transport as codex_transport
 from tests.local_server import local_server
 from tests.test_query_advice import SUGGESTION
 
 
 def plan(**extra):
-    return json.dumps({
-        "kind": "metrics", "explanation": "Сопоставим суммы и средние по группам.",
-        "limitation": "Различие не доказывает причину.",
-        "calculations": [SUGGESTION, {**SUGGESTION, "metric": "avg"}],
-        "descriptions": [], "evidence": [], **extra,
-    })
+    return json.dumps(
+        {
+            "kind": "metrics",
+            "explanation": "Сопоставим суммы и средние по группам.",
+            "limitation": "Различие не доказывает причину.",
+            "calculations": [SUGGESTION, {**SUGGESTION, "metric": "avg"}],
+            "descriptions": [],
+            "evidence": [],
+            **extra,
+        }
+    )
 
 
 GRAIN = "Что представляет собой одна строка из таблицы?"
 
 
 def rank(**extra):
-    return json.dumps({
-        "kind": "ranking", "category": "column_01", "group": "column_02",
-        "metric": "sum", "measure": "column_03",
-        "explanation": "Сравниваем общий объём по полю column_03.",
-        "limitation": "Цена перевозки здесь не учитывается.", **extra,
-    })
+    return json.dumps(
+        {
+            "kind": "ranking",
+            "category": "column_01",
+            "group": "column_02",
+            "metric": "sum",
+            "measure": "column_03",
+            "explanation": "Сравниваем общий объём по полю column_03.",
+            "limitation": "Цена перевозки здесь не учитывается.",
+            **extra,
+        }
+    )
 
 
 class ReportFlow(unittest.TestCase):
@@ -62,14 +73,29 @@ class ReportFlow(unittest.TestCase):
         return self.client.request("GET", self.v + path, status=status)
 
     def ask(self, question="Как различаются продажи?", mode="report", titles=True, **extra):
-        self.q = self.post("/questions", {
-            "epoch": 0, "question": question, "mode": mode, "requestId": uuid4().hex, **extra,
-        })
+        self.q = self.post(
+            "/questions",
+            {
+                "epoch": 0,
+                "question": question,
+                "mode": mode,
+                "requestId": uuid4().hex,
+                **extra,
+            },
+        )
         self.path = "/questions/" + self.q["id"]
-        self.body = {"purpose": "report", "titles": titles, "context": {
-            "taskId": self.q["id"], "question": question, "lang": "ru", "section": "analysis",
-            "groups": ["size"], "withMeaning": True,
-        }}
+        self.body = {
+            "purpose": "report",
+            "titles": titles,
+            "context": {
+                "taskId": self.q["id"],
+                "question": question,
+                "lang": "ru",
+                "section": "analysis",
+                "groups": ["size"],
+                "withMeaning": True,
+            },
+        }
         return self.q
 
     def send(self, state="done", preview=None):
@@ -81,7 +107,7 @@ class ReportFlow(unittest.TestCase):
             if row["state"] not in ("checking", "thinking"):
                 self.assertEqual(row["state"], state, row)
                 return row
-            time.sleep(.025)
+            time.sleep(0.025)
         self.fail("report timeout")
 
     def test_autonomous_report_one_consent_and_real_calculations(self):
@@ -114,8 +140,13 @@ class ReportFlow(unittest.TestCase):
         local = self.ask(GRAIN, "auto")
         self.assertIn("grain", local["result"])
         self.assertFalse(self.sent)
-        self.reply = plan(kind="structure", calculations=[], explanation="Вероятно, это продажа.",
-                          evidence=["column_01"], descriptions=[{"column": "column_01", "meaning": "Сумма покупки."}])
+        self.reply = plan(
+            kind="structure",
+            calculations=[],
+            explanation="Вероятно, это продажа.",
+            evidence=["column_01"],
+            descriptions=[{"column": "column_01", "meaning": "Сумма покупки."}],
+        )
         for mode in ("report", "dictionary_ai"):
             self.ask(GRAIN, mode)
             self.send()
@@ -160,10 +191,13 @@ Beta;West;5;r6
         self.assertEqual(result["runId"], row["id"])
         self.assertNotIn("insight", result)
         answer = result["ranking"]
-        self.assertEqual(answer["groups"], [
-            {"label": "East", "items": [{"label": "Alpha", "count": 7.75}]},
-            {"label": "West", "items": [{"label": "Beta", "count": 6}]},
-        ])
+        self.assertEqual(
+            answer["groups"],
+            [
+                {"label": "East", "items": [{"label": "Alpha", "count": 7.75}]},
+                {"label": "West", "items": [{"label": "Beta", "count": 6}]},
+            ],
+        )
         self.assertIn("«mass»", answer["explanation"])
         self.assertEqual(answer["limit"], 1)
         self.assertEqual(self.get(self.path)["result"]["ranking"], answer)
@@ -171,14 +205,25 @@ Beta;West;5;r6
 
     def test_overall_ranking_and_clarification(self):
         self.ask("Определи топ-1 районов по сумме")
-        self.reply = rank(category="column_02", group=None, measure="column_01",
-                          explanation="Сравним суммы по районам.")
+        self.reply = rank(
+            category="column_02",
+            group=None,
+            measure="column_01",
+            explanation="Сравним суммы по районам.",
+        )
         self.send()
         result = self.get(self.path)["result"]
         self.assertEqual([(g["label"], g["value"]) for g in result["groups"]], [("Western", 155)])
         self.ask("Можешь определить топ-2 лидеров?")
-        self.reply = rank(kind="clarification", category=None, group=None, measure=None,
-                          metric=None, explanation="По какому показателю выбрать лидеров?", limitation="")
+        self.reply = rank(
+            kind="clarification",
+            category=None,
+            group=None,
+            measure=None,
+            metric=None,
+            explanation="По какому показателю выбрать лидеров?",
+            limitation="",
+        )
         self.assertIn("показателю", self.send()["reply"]["clarification"])
         self.assertIsNone(self.get(self.path)["result"])
 
@@ -188,19 +233,32 @@ Beta;West;5;r6
         self.v = "/projects/{projectId}/datasets/{datasetId}/versions/1".format(**ids)
         self.ask("Какая дисциплина привлекает больше всего студентов в каждом филиале?")
         self.body.update(interpret=True, deep=True)
-        choice = {"category": "column_02", "group": "column_01", "metric": "distinct",
-                  "measure": "column_03", "limit": 1}
-        self.reply = plan(kind="ranking", explanation="Считаем каждого студента один раз.",
-                          limitation="", calculations=[choice], checks=[])
+        choice = {
+            "category": "column_02",
+            "group": "column_01",
+            "metric": "distinct",
+            "measure": "column_03",
+            "limit": 1,
+        }
+        self.reply = plan(
+            kind="ranking",
+            explanation="Считаем каждого студента один раз.",
+            limitation="",
+            calculations=[choice],
+            checks=[],
+        )
         preview = self.post("/agent-preview", self.body)
         self.assertNotIn("rankLimit", preview["payload"])
         self.assertIn("reviewPrompt", preview)
         self.assertEqual(self.send(preview=preview)["sent"], 1)
         ranking = self.get(self.path)["result"]["ranking"]
-        self.assertEqual(ranking["groups"], [
-            {"label": "A", "items": [{"label": "Math", "count": 2}]},
-            {"label": "B", "items": [{"label": "Art", "count": 1}]},
-        ])
+        self.assertEqual(
+            ranking["groups"],
+            [
+                {"label": "A", "items": [{"label": "Math", "count": 2}]},
+                {"label": "B", "items": [{"label": "Art", "count": 1}]},
+            ],
+        )
         self.assertEqual(len(self.sent), 1)
         for invalid in (
             plan(kind="metrics", calculations=[choice]),
@@ -208,19 +266,33 @@ Beta;West;5;r6
             plan(kind="ranking", calculations=[{**choice, "limit": 101}]),
         ):
             with self.assertRaises(codex_transport.Unavailable):
-                read_report(invalid, preview["payload"], {"columns": source.splitlines()[0].split(";")})
+                read_report(
+                    invalid, preview["payload"], {"columns": source.splitlines()[0].split(";")}
+                )
 
     def test_model_cannot_override_rank_limit_or_request_unsupported_fields(self):
         data = {"columns": ["Depot", "division", "mass", "order_id", "private"]}
-        payload = {"rankLimit": 2, "task": "analysis", "columns": [
-            {"id": f"column_{i:02}", "type": t}
-            for i, t in enumerate(("text", "text", "decimal", "integer"), 1)
-        ]}
+        payload = {
+            "rankLimit": 2,
+            "task": "analysis",
+            "columns": [
+                {"id": f"column_{i:02}", "type": t}
+                for i, t in enumerate(("text", "text", "decimal", "integer"), 1)
+            ],
+        }
         for invalid in (
-            rank(limit=4), rank(category="column_05"), rank(group="column_01"),
-            rank(metric="count"), rank(metric="avg"), rank(measure="column_04"),
-            rank(measure=None), rank(group="c0"), rank(category="column_03", measure="column_01"),
-            rank(explanation="Итог равен 123"), rank(sql="select *"), rank(kind="clarification"),
+            rank(limit=4),
+            rank(category="column_05"),
+            rank(group="column_01"),
+            rank(metric="count"),
+            rank(metric="avg"),
+            rank(measure="column_04"),
+            rank(measure=None),
+            rank(group="c0"),
+            rank(category="column_03", measure="column_01"),
+            rank(explanation="Итог равен 123"),
+            rank(sql="select *"),
+            rank(kind="clarification"),
         ):
             with self.subTest(invalid=invalid), self.assertRaises(codex_transport.Unavailable):
                 read_report(invalid, payload, data)
@@ -235,7 +307,9 @@ Beta;West;5;r6
 
     def test_clarify_or_decline_instead_of_wrong_answer(self):
         self.ask()
-        self.reply = plan(kind="clarification", explanation="Какой показатель сравнить?", calculations=[])
+        self.reply = plan(
+            kind="clarification", explanation="Какой показатель сравнить?", calculations=[]
+        )
         self.assertEqual(self.send()["reply"]["clarification"], "Какой показатель сравнить?")
         self.assertIsNone(self.get(self.path)["result"])
         for invalid in (
@@ -262,10 +336,15 @@ Beta;West;5;r6
         self.assertEqual(self.sent, [])
 
     def test_follow_up_keeps_private_filters_across_all_metrics(self):
-        first = self.ask("По области", "manual", spec={
-            "metric": "sum", "measure": "c0",
-            "filters": [{"column": "c1", "op": "eq", "value": "Eastern"}],
-        })
+        first = self.ask(
+            "По области",
+            "manual",
+            spec={
+                "metric": "sum",
+                "measure": "c0",
+                "filters": [{"column": "c1", "op": "eq", "value": "Eastern"}],
+            },
+        )
         self.ask("А теперь по регионам?", previousId=first["id"])
         self.send()
         self.assertNotIn("Eastern", self.sent[0][0])
@@ -277,7 +356,7 @@ Beta;West;5;r6
         for invalid in (
             plan(calculations=[SUGGESTION, {**SUGGESTION, "group": "column_98"}]),
             plan(calculations=[{**SUGGESTION, "metric": "rows", "measure": None, "group": None}]),
-            plan(calculations=[{**SUGGESTION, "filters": [{"column":"column_02","op":"eq"}]}]),
+            plan(calculations=[{**SUGGESTION, "filters": [{"column": "column_02", "op": "eq"}]}]),
             plan(calculations=[]),
         ):
             self.ask()

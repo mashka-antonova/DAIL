@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from tests.local_server import local_server
 
-
 ROOT = "/import-drafts"
 CSV = b"key,amount\n001,23\n002,30\n"
 FILES = ["Январь.csv", "Январь.csv", "Февраль.csv"]
@@ -34,11 +33,12 @@ class ImportDraftTests(unittest.TestCase):
             batch = self.begin(client)
             a = self.upload(client)
             b = self.upload(client, 1)
-            client.request("POST", self.path + "/settings",
-                           {"name": "Заказы", "description": "Сравнение"})
+            client.request(
+                "POST", self.path + "/settings", {"name": "Заказы", "description": "Сравнение"}
+            )
         with local_server(self.root) as client:
             self.assertEqual(client.request("GET", "/projects"), [])
-            summary, = client.request("GET", ROOT)
+            (summary,) = client.request("GET", ROOT)
             self.assertEqual((summary["ready"], summary["saved"], summary["total"]), (2, 0, 3))
             self.assertEqual(summary["expiresAt"], batch["expiresAt"])
             data = client.request("GET", self.path)
@@ -66,7 +66,9 @@ class ImportDraftTests(unittest.TestCase):
             self.begin(client)
             a = self.upload(client)
             with closing(sqlite3.connect(self.root / "projects.sqlite3")) as db:
-                seconds = db.execute("SELECT expires FROM import_drafts").fetchone()[0] - time.time()
+                seconds = (
+                    db.execute("SELECT expires FROM import_drafts").fetchone()[0] - time.time()
+                )
                 self.assertTrue(86390 < seconds <= 86400)
                 db.execute("UPDATE import_drafts SET expires=0")
                 db.commit()
@@ -98,7 +100,9 @@ class ImportDraftTests(unittest.TestCase):
             (self.root / "staging" / a["id"] / "original.csv").write_bytes(b"x" * len(CSV))
             client.confirm(a, name="Не сохранять", status=409)
             self.assertNotIn("preview", client.request("GET", self.path)["items"][0])
-            with patch("server.catalog.clean_preview", side_effect=PermissionError("busy")):
+            with patch(
+                "server.projects.import_drafts.clean_preview", side_effect=PermissionError("busy")
+            ):
                 response = client.request("POST", self.path + "/delete", {})
                 self.assertTrue(response["cleanupPending"])
             self.assertEqual(client.request("GET", ROOT), [])
@@ -134,6 +138,7 @@ class ImportDraftTests(unittest.TestCase):
             self.begin(client)
             a = self.upload(client)
         with local_server(self.root) as client:
+
             def reparse(slot, settings, status=200):
                 query = self.query + str(slot) + "&previous=" + a["id"] + settings
                 return client.upload(b"", query=query, filename=FILES[slot], status=status)
@@ -152,7 +157,9 @@ class ImportDraftTests(unittest.TestCase):
 
     def test_scoped_draft_deleted_with_project(self):
         with local_server(self.root) as client:
-            project = client.request("POST", "/projects", {"name": "Проверка"}, status=201)["projectId"]
+            project = client.request("POST", "/projects", {"name": "Проверка"}, status=201)[
+                "projectId"
+            ]
             scope = "/projects/" + project
             self.begin(client, scope=project, target=project)
             self.upload(client, status=422)

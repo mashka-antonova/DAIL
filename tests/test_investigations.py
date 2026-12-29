@@ -8,9 +8,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from server import audit_store, study_results
-from server.import_csv import Problem
-from server.investigations import Studies
+from server.core.errors import Problem
+from server.quality import store as audit_store
+from server.studies import results as study_results
+from server.studies.service import Studies
 from tests.local_server import local_server
 from tests.test_server import SAMPLE
 
@@ -249,7 +250,7 @@ class Investigations(unittest.TestCase):
             release.wait(5)
             return original(*args)
 
-        with patch("server.audit_store.calculate", side_effect=delayed):
+        with patch("server.quality.store.calculate", side_effect=delayed):
             try:
                 result = self.post(self.base + "/audits", {"settings": {}}, status=202)
                 self.assertTrue(entered.wait(5))
@@ -278,7 +279,7 @@ class Investigations(unittest.TestCase):
             resume.wait(5)
             return original(*args)
 
-        with patch("server.study_results.counts", side_effect=delayed):
+        with patch("server.studies.results.counts", side_effect=delayed):
             try:
                 with ThreadPoolExecutor(2) as pool:
                     futures = [pool.submit(self.post, url + "/answer") for _ in range(2)]

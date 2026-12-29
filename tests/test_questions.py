@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
-from server import codex_transport, query_engine
+from server.analysis import engine as query_engine
+from server.codex import transport as codex_transport
 from tests.local_server import local_server
 
 CSV = (

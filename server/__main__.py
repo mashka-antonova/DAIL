@@ -11,7 +11,7 @@ from urllib.request import ProxyHandler, build_opener
 
 import uvicorn
 
-from .app import INDEX, create_app
+from server.app import INDEX, create_app
 
 
 def main():
@@ -38,7 +38,7 @@ def main():
                             return
                 except (ValueError, OSError):
                     pass
-            raise SystemExit("DAIL: port is busy. Check existing DAIL windows.")
+            raise SystemExit("DAIL: port is busy. Check existing DAIL windows.") from None
         app = create_app(root, args.port)
         server = uvicorn.Server(
             uvicorn.Config(

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from server import codex_transport
+from server.codex import transport as codex_transport
 from tests.local_server import local_server
 from tests.test_codex import FakePipe, answer, step
 
@@ -73,7 +73,7 @@ class AssistantTests(unittest.TestCase):
         return self.b + "/" + self.post(self.b, body or self.preview())["id"]
 
     def wait(self, path, state=None):
-        for i in range(120):
+        for _ in range(120):
             row = self.get(path)
             if row["state"] not in ("thinking", "checking") or row["state"] == state:
                 return row

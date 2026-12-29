@@ -59,11 +59,11 @@
 
 ## Как читать код и обращаться к службе
 
-1. [Quality.tsx](../src/quality/Quality.tsx) показывает план, запускает проверку и читает её состояние. [Settings.tsx](../src/quality/Settings.tsx) отвечает за редактор. [audit_plan.py](../server/audit_plan.py) проверяет допустимые параметры. Пользователь вводит условия через форму.
-2. [audit_store.py](../server/audit_store.py) связывает запуск с таблицей, планом и решениями. [audit_engine.py](../server/audit_engine.py) содержит `calculate`, `missing_matrix` и `match`. В [profile.py](../server/profile.py) удобно проследить, как одно значение входит в профиль и статистику.
-3. [Panels.tsx](../src/quality/Panels.tsx) и [Charts.tsx](../src/quality/Charts.tsx) показывают результат. [Evidence.tsx](../src/quality/Evidence.tsx) запрашивает подходящие записи через [evidence.py](../server/evidence.py). [reports.py](../server/reports.py) собирает документ по результату того же запуска.
+1. [Quality.tsx](../src/quality/Quality.tsx) показывает план, запускает проверку и читает её состояние. [Settings.tsx](../src/quality/Settings.tsx) отвечает за редактор. [audit_plan.py](../server/quality/plan.py) проверяет допустимые параметры. Пользователь вводит условия через форму.
+2. [audit_store.py](../server/quality/store.py) связывает запуск с таблицей, планом и решениями. [audit_engine.py](../server/quality/engine.py) содержит `calculate`, `missing_matrix` и `match`. В [profile.py](../server/quality/profile.py) удобно проследить, как одно значение входит в профиль и статистику.
+3. [Panels.tsx](../src/quality/Panels.tsx) и [Charts.tsx](../src/quality/Charts.tsx) показывают результат. [Evidence.tsx](../src/quality/Evidence.tsx) запрашивает подходящие записи через [evidence.py](../server/quality/evidence.py). [reports.py](../server/reports/builder.py) собирает документ по результату того же запуска.
 
-[Программный интерфейс аудита](../server/audit_api.py) доступен по пути `/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/audits`. В таблице ниже приведены окончания этого пути. Идентификаторы проекта, таблицы и запуска выдаёт служба. Номера записей начинаются с 1, индексы столбцов и смещения страниц с 0. Для POST нужны заголовки `Origin` с локальным адресом службы, `X-DAIL-Client: 1` и `Content-Type: application/json`. Предел запроса JSON для аудита равен 2 МиБ.
+[Программный интерфейс аудита](../server/quality/api.py) доступен по пути `/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/audits`. В таблице ниже приведены окончания этого пути. Идентификаторы проекта, таблицы и запуска выдаёт служба. Номера записей начинаются с 1, индексы столбцов и смещения страниц с 0. Для POST нужны заголовки `Origin` с локальным адресом службы, `X-DAIL-Client: 1` и `Content-Type: application/json`. Предел запроса JSON для аудита равен 2 МиБ.
 
 | Метод и окончание | Результат |
 | --- | --- |
@@ -77,7 +77,7 @@
 | `GET /{id}/groups?mode=normalized&extra=true` | Группы с дополнительными повторами. Доступны режимы `exact`, `normalized`, `key` и `conflict`, если они были включены. |
 | `POST /{id}/findings/{fid}/decisions` | Например, `{"status":"accepted","comment":"Сверено","reason":"Подарок"}`. Допустимы также `review`, `confirmed` и `deferred`. |
 | `POST /{id}/recheck/{fid}/decisions` | Для замечания из `recheck.cleared` доступны `resolved` и `review` с обоснованием. |
-| `POST /{id}/report` | Например, `{"mode":"external","format":"html","lang":"ru"}`. Возвращает `text` с содержимым документа. Набор разделов и параметры определены в `Export` в [reports.py](../server/reports.py). |
+| `POST /{id}/report` | Например, `{"mode":"external","format":"html","lang":"ru"}`. Возвращает `text` с содержимым документа. Набор разделов и параметры определены в `Export` в [reports.py](../server/reports/builder.py). |
 
 [Интеграционные тесты](../tests/test_quality.py) выполняют эти действия с временными проектами. [Замер](../tests/bench_quality.py) формирует файл на 100 МиБ с 1 000 000 записей и проверяет совпадение первой и последней после перезапуска. [Команды запуска и тестов](../README.md#разработка-в-powershell) выполняются из папки проекта в PowerShell.
 

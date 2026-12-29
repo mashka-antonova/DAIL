@@ -6,10 +6,11 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from server.audit_engine import ALGORITHM
-from server.audit_plan import Plan
-from server.catalog import Catalog, new_id, timestamp
-from server.import_csv import DEFAULT_LIMITS, make_snapshot
+from server.core.identifiers import new_id, timestamp
+from server.projects.catalog import Catalog
+from server.projects.import_csv import DEFAULT_LIMITS, make_snapshot
+from server.quality.engine import ALGORITHM
+from server.quality.plan import Plan
 from tests.local_server import local_server
 
 TRIM = {"kind": "trim_text", "columnId": "c0"}

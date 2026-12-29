@@ -71,27 +71,28 @@ const rows = async (page, ids) => {
 }
 const escape = (page) => page.keyboard.press('Escape')
 
-async function comparePng(page, mock, dark) {
+async function compareHomeScreenshot(page, mock, dark) {
   const name = dark ? 'dark' : 'light'
-  const approved = await readFile(new URL(`../DAIL-${name}.png`, import.meta.url))
+  const approved = await readFile(new URL(`../DAIL-${name}.webp`, import.meta.url))
   await mock.mouse.move(0, 0)
   const shots = await Promise.all(
     [page, mock].map((p) => p.screenshot({ scale: 'device', animations: 'disabled' })),
   )
-  // PNGs show a 1024 CSS px viewport at 2x. Ignore the dynamic date and project list.
+  // Compare at the gallery's CSS width regardless of pixel density. The WebP
+  // includes a live project list, so keep just the heading, landscape and input.
   const [live, control] = await page.evaluate(
     async (images) => {
       const data = await Promise.all(
         images.map(async (src) => {
           const img = new Image()
-          img.src = 'data:image/png;base64,' + src
+          img.src = src
           await img.decode()
           const canvas = document.createElement('canvas')
-          canvas.width = img.width
-          canvas.height = img.height
+          canvas.width = 1536
+          canvas.height = Math.round(img.height * canvas.width / img.width)
           const ctx = canvas.getContext('2d')
-          ctx.drawImage(img, 0, 0)
-          return ctx.getImageData(410, 105, 1638, 805).data
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+          return ctx.getImageData(221, 52, 1315, 400).data
         }),
       )
       return data.slice(1).map((rendered) => {
@@ -107,13 +108,17 @@ async function comparePng(page, mock, dark) {
         return (4 * close) / data[0].length
       })
     },
-    [approved, ...shots].map((buffer) => buffer.toString('base64')),
+    [
+      'data:image/webp;base64,' + approved.toString('base64'),
+      ...shots.map((shot) => 'data:image/png;base64,' + shot.toString('base64')),
+    ],
   )
   console.log(
-    `DAIL-${name}.png · hero and composer · app ${(100 * live).toFixed(2)}%, original HTML ${(100 * control).toFixed(2)}% within 8/255 per RGB channel`,
+    `DAIL-${name}.webp · hero and composer · app ${(100 * live).toFixed(2)}%, original HTML ${(100 * control).toFixed(2)}% within 8/255 per RGB channel`,
   )
   // Subpixel font and mesh rasterization differs between rendering engines.
   // Use the approved HTML rendered in the same browser as the control.
+  assert.ok(control > 0.75, 'Reference image no longer aligns with the approved HTML')
   assert.ok(live >= control - 0.001)
 }
 
@@ -147,6 +152,7 @@ async function homeChecks() {
     [1024, 768],
     [1366, 768],
     [1440, 900],
+    [1536, 788],
     [390, 844],
     [320, 640],
   ]) {
@@ -160,7 +166,7 @@ async function homeChecks() {
       if (dark) await mock.locator('[data-go="dark"]').click()
       const name = (dark ? 'dark-' : 'light-') + width
       await screenshot(page, name)
-      if (width === 1024) await comparePng(page, mock, dark)
+      if (width === 1536) await compareHomeScreenshot(page, mock, dark)
       const ref = await metrics(mock)
       const live = await metrics(page)
       const diff = live.rects.filter(([selector, ...vals], i) =>

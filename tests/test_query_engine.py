@@ -5,9 +5,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from server.audit_engine import database
-from server.import_csv import DEFAULT_LIMITS, Problem, make_snapshot
-from server.query_engine import execute, records, validate
+from server.analysis.engine import execute, records, validate
+from server.core.database import database
+from server.core.errors import Problem
+from server.projects.import_csv import DEFAULT_LIMITS, make_snapshot
 
 SAMPLE = (
     "Группа;Цена;День;Код\n"
@@ -97,7 +98,7 @@ class QueryEngine(unittest.TestCase):
         self.assertEqual((result["missing"], result["invalidDates"], result["value"]), (2, 2, 3.6))
         self.assertEqual([x["label"] for x in result["groups"]], ["2024-02-29", None])
         self.assertEqual([x["id"] for x in self.rows(spec, 1)["rows"]], [1, 3])
-        self.assertEqual(self.answer(filters=[{"column":"c0", "op":"empty"}])["matched"], 2)
+        self.assertEqual(self.answer(filters=[{"column": "c0", "op": "empty"}])["matched"], 2)
 
     def test_all_filter_operators_and_intersection(self):
         self.load()

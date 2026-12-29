@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from server.import_csv import Limits
+from server.projects.import_csv import Limits
 from tests.bench_csv import peak_mib
 from tests.local_server import local_server
 

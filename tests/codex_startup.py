@@ -6,8 +6,8 @@ import tempfile
 import threading
 from pathlib import Path
 
-from server import codex_transport as cli
-from server.assistant import Control
+from server.assistant.control import Control
+from server.codex import transport as cli
 
 
 class StartupPipe(cli.Pipe):

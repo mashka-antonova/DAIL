@@ -6,10 +6,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from server.audit_store import Cancelled
-from server.grain import asks_grain, inspect_grain
-from server.import_csv import DEFAULT_LIMITS, Problem, make_snapshot
-from server.investigations import Job
+from server.analysis.grain import asks_grain, inspect_grain
+from server.core.errors import Problem
+from server.projects.import_csv import DEFAULT_LIMITS, make_snapshot
+from server.quality.store import Cancelled
+from server.studies.service import Job
 
 
 class GrainTest(unittest.TestCase):
@@ -18,9 +19,7 @@ class GrainTest(unittest.TestCase):
         (root / "original.csv").write_text(csv, encoding="utf-8")
         self.table = make_snapshot(root, "utf-8", ";", DEFAULT_LIMITS)
         self.catalog = SimpleNamespace(snapshot=lambda _: root / "v1.parquet")
-        self.fields = [
-            {"columnId": f"c{i}", "card": {}} for i in range(len(self.table["columns"]))
-        ]
+        self.fields = [{"columnId": f"c{i}", "card": {}} for i in range(len(self.table["columns"]))]
 
     def scan(self, job=None):
         value = inspect_grain(self.catalog, self.table, self.fields, job)
@@ -38,17 +37,18 @@ class GrainTest(unittest.TestCase):
         ):
             self.assertTrue(asks_grain(question), question)
         for question in (
-            "Покажи одну строку", "Сколько строк?", "Покажи запись 1",
-            "Что означает строка №3?", "How many rows are missing?",
-            "What is the average per row?", "What is the number of records?",
+            "Покажи одну строку",
+            "Сколько строк?",
+            "Покажи запись 1",
+            "Что означает строка №3?",
+            "How many rows are missing?",
+            "What is the average per row?",
+            "What is the number of records?",
         ):
             self.assertFalse(asks_grain(question), question)
 
     def test_exact_counts_raw_distinct_and_no_private_values(self):
-        self.load(
-            "order_id;customer_id;Note\n"
-            "02;A;private-note\n2;A; \t\n3;B;\n4; A; \u00a0\n"
-        )
+        self.load("order_id;customer_id;Note\n02;A;private-note\n2;A; \t\n3;B;\n4; A; \u00a0\n")
         result = self.scan(Job())
         self.assertEqual(result["rows"], 4)
         self.assertEqual(result["columns"], 3)

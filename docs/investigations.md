@@ -42,7 +42,7 @@
 
 ## Для разработки
 
-[Служба исследований](../server/investigations.py) использует локальный каталог SQLite. Таблица `studies` хранит состояние, `study_revisions` — вопросы и редакции плана, `study_runs` — завершённые запуски. [Правила плана](../server/study_plan.py) принимают только операции `schema`, `audit`, `counts` и `preview`. [Вычисления](../server/study_results.py) читают сохранённый снимок и сопоставляют группы с исходными номерами записей.
+[Служба исследований](../server/studies/service.py) использует локальный каталог SQLite. Таблица `studies` хранит состояние, `study_revisions` — вопросы и редакции плана, `study_runs` — завершённые запуски. [Правила плана](../server/studies/plan.py) принимают только операции `schema`, `audit`, `counts` и `preview`. [Вычисления](../server/studies/results.py) читают сохранённый снимок и сопоставляют группы с исходными номерами записей.
 
 Базовый адрес — `/api/v1/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/investigations`. Для POST используй те же заголовки, что для [аудита](quality.md). Все операции проверяют принадлежность задачи выбранной версии. В `epoch` передай текущий счётчик смен рабочей версии, в `revision` — номер редакции задачи.
 

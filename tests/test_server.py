@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from server.import_csv import Limits
+from server.projects.import_csv import Limits
 from tests.local_server import local_server
 
 SAMPLE = (Path(__file__).parents[1] / "src/data/coupons_demo.csv").read_bytes()
