@@ -17,6 +17,7 @@ from .reports import private
 SKILLS = Path(__file__).with_name("analyst_skills")
 GUIDE = "\n\n".join((SKILLS / name).read_text(encoding="utf-8").strip()
                     for name in ("research.md", "evidence.md")) + "\n\n" + SQL_GUIDE
+DEEP_GUIDE = GUIDE + "\n\n" + (SKILLS / "deep.md").read_text(encoding="utf-8").strip()
 HIDDEN = "•••"
 MAX_PROMPT_BYTES = 128000
 RESULT_BYTES = 32000
@@ -41,7 +42,32 @@ class AnalystDecision(Strict):
     memory: str
 
 
+class Hypothesis(Strict):
+    title: str
+    status: Literal["supported", "contradicted", "insufficient"]
+    explanation: str
+    limitation: str
+
+
+class Recommendation(Strict):
+    action: str
+    basis: str
+    risk: str
+    metric: str
+
+
+class DeepDecision(AnalystDecision):
+    overview: int
+    hypotheses: list[Hypothesis]
+    recommendations: list[Recommendation]
+
+
 SCHEMA = AnalystDecision.model_json_schema()
+DEEP_SCHEMA = DeepDecision.model_json_schema()
+
+
+def guide(context):
+    return DEEP_GUIDE if context.get("depth") == "deep" else GUIDE
 
 
 def encode(value):
@@ -116,7 +142,7 @@ def fit_examples(context):
     # Apply the same deterministic limit before sealing and before sending.
     # Work retains this reduced context, so later turns never regain examples
     # omitted from the preview.
-    budget = MAX_PROMPT_BYTES - RESULT_BYTES - 8000 - len(GUIDE.encode())
+    budget = MAX_PROMPT_BYTES - RESULT_BYTES - 8000 - len(guide(context).encode())
     for limit in (3, 2, 1, 0):
         if len(encode(context).encode()) <= budget:
             return
@@ -134,6 +160,8 @@ def evidence(queries, budget=RESULT_BYTES):
     for i, q in enumerate(queries, 1):
         item = {"query": i, "sql": q["sql"], "columns": q["columns"],
                 "error": q["error"], "truncated": q["truncated"], "rows": []}
+        if q.get("derivedFrom"):
+            item.update(derivedFrom=q["derivedFrom"], method=q["reason"])
         # Preserve indices even if a cell must be withheld.
         remaining = budget // len(queries)
         for row in q["rows"]:
@@ -148,16 +176,19 @@ def evidence(queries, budget=RESULT_BYTES):
 
 
 def prompt(context, message):
+    instructions = guide(context)
     payload = {**context, "call": message["calls"] + 1, "allowance": message["limit"],
                "results": evidence(message["queries"]), "relationships": message["links"]}
-    text = GUIDE + "\nDATA\n" + encode(payload)
+    if context.get("depth") == "deep" and message["queries"]:
+        payload["tests"] = [q["reason"] for q in message["queries"]]
+    text = instructions + "\nDATA\n" + encode(payload)
     # Large schemas or several long queries can leave less than 32 KB for
     # result rows. Keep their original indices and mark any omitted suffix.
     if len(text.encode()) > MAX_PROMPT_BYTES and message["queries"]:
         payload["results"] = evidence(message["queries"], 0)
-        available = MAX_PROMPT_BYTES - len(GUIDE.encode()) - len(encode(payload).encode()) - 64
+        available = MAX_PROMPT_BYTES - len(instructions.encode()) - len(encode(payload).encode()) - 64
         payload["results"] = evidence(message["queries"], max(0, available))
-        text = GUIDE + "\nDATA\n" + encode(payload)
+        text = instructions + "\nDATA\n" + encode(payload)
         if any(q["rows"] for q in message["queries"]) and not any(r["rows"] for r in payload["results"]):
             raise Problem("size_limit")
     if len(text.encode()) > MAX_PROMPT_BYTES:
@@ -165,13 +196,25 @@ def prompt(context, message):
     return text, payload["results"]
 
 
-def read_decision(raw, results):
+def read_decision(raw, results, depth="quick"):
     try:
         require(isinstance(raw, str) and len(raw.encode()) <= 48000, "invalid_reply")
-        d = AnalystDecision.model_validate(json.loads(raw, object_pairs_hook=unique))
+        cls = DeepDecision if depth == "deep" else AnalystDecision
+        d = cls.model_validate(json.loads(raw, object_pairs_hook=unique))
         require(len(d.answer) <= 5000 and len(d.method) <= 1500 and len(d.memory) <= 600
                 and len(d.limitations) <= 8 and len(d.next) <= 5, "invalid_reply")
-        for text in [d.method, d.answer, d.memory, *d.limitations, *d.next]:
+        texts = [d.method, d.answer, d.memory, *d.limitations, *d.next]
+        if isinstance(d, DeepDecision):
+            if d.kind == "answer":
+                require(1 <= len(d.hypotheses) <= 6 and 1 <= len(d.recommendations) <= 3
+                        and d.method.strip(), "invalid_reply")
+                for block in [*d.hypotheses, *d.recommendations]:
+                    for text in block.model_dump().values():
+                        require(text.strip() and len(text) <= 1500, "invalid_reply")
+                        texts.append(text)
+            else:
+                require(not d.hypotheses and not d.recommendations, "invalid_reply")
+        for text in texts:
             require(len(text) <= 5000 and not re.search(r"[\x00-\x08]|https?://", text, re.I),
                     "invalid_reply")
         if d.kind == "query":
@@ -222,12 +265,42 @@ def render(decision, results, lang):
         require("[[" not in plain and "]]" not in plain, "unverified")
         return REFERENCE.sub(insert, text.strip())
 
+    def metric(text, query):
+        # A query may include several metrics, e.g. visits and conversion.
+        # For a summary chart, prefer the actual cited numeric measure.
+        for ref in REFERENCE.finditer(text):
+            source, row, column = map(int, ref.groups())
+            if source == query and type(results[source-1]["rows"][row-1][column-1]) in (int, float):
+                return column
+        return 0
+
     answer = format_text(decision.answer)
     if decision.kind == "answer" and any(r["rows"] for r in results):
         require(cited, "unverified")
-    return {"answer": answer, "method": format_text(decision.method),
-            "unverifiedNumbers": decision.kind == "answer" and any(
-                uncited_number(v) for v in [decision.answer, decision.method, *decision.limitations]
-            ),
-            "limitations": [format_text(v) for v in decision.limitations if v.strip()],
-            "next": [format_text(v) for v in decision.next if v.strip()]}
+    report = {"answer": answer, "method": format_text(decision.method),
+              "limitations": [format_text(v) for v in decision.limitations if v.strip()],
+              "next": [format_text(v) for v in decision.next if v.strip()]}
+    prose = [decision.answer, decision.method, *decision.limitations]
+    if isinstance(decision, DeepDecision) and decision.kind == "answer":
+        usable = [i for i, item in enumerate(results, 1) if item["rows"] and not item["error"]]
+        report["overview"] = decision.overview if decision.overview in usable else next(iter(usable), 0)
+        report["overviewColumn"] = metric(decision.answer, report["overview"])
+        report["hypotheses"] = []
+        report["recommendations"] = []
+        for block in [*decision.hypotheses, *decision.recommendations]:
+            # Derive drill-down targets from the same validated references
+            # used in the text. No free-form model-provided IDs or URLs.
+            raw = block.model_dump()
+            prose.extend(raw.values())
+            entry = {k: format_text(v) for k, v in raw.items()}
+            if isinstance(block, Hypothesis):
+                refs = [int(m[1]) for m in REFERENCE.finditer(block.explanation)]
+                require(refs or block.status == "insufficient", "unverified")
+                entry["queries"] = list(dict.fromkeys(refs))
+                entry["column"] = metric(block.explanation, refs[0]) if refs else 0
+                report["hypotheses"].append(entry)
+            else:
+                require(not usable or REFERENCE.search(block.basis), "unverified")
+                report["recommendations"].append(entry)
+    report["unverifiedNumbers"] = decision.kind == "answer" and any(uncited_number(v) for v in prose)
+    return report

@@ -234,9 +234,25 @@ export function sqlIssue(error: string, t: T) {
   )
 }
 
+function displayQuery(query: Query) {
+  return query.displayColumns ? { ...query, columns: query.displayColumns } : query
+}
+
+export function EvidenceChart({ result, column }: { result: Query; column?: number }) {
+  const {
+    state: { lang },
+  } = useDail()
+  const query = displayQuery(result)
+  const fields = plotFields(query)
+  const selected = (column ?? 0) - 1
+  const metric = fields?.measures.includes(selected) ? selected : fields?.preferred
+  const chart = chartFor(query, cellText(lang), fields?.dimensions ?? [], metric)
+  return chart ?? <ResultTable query={query} />
+}
+
 export function Results({ query: result, tables }: { query: Query; tables: Table[] }) {
   const { t, state } = useDail()
-  const query = result.displayColumns ? { ...result, columns: result.displayColumns } : result
+  const query = displayQuery(result)
   const [selected, select] = useState<number>()
   const fields = plotFields(query)
   const measure = selected ?? fields?.preferred
@@ -302,30 +318,37 @@ export function Results({ query: result, tables }: { query: Query; tables: Table
           <ResultTable query={query} />
         </details>
       )}
-      <details className="va-sql">
-        <summary>{t('Показать запрос SQL', 'Show SQL query')}</summary>
-        {legend.map(({ id, table, fields }) => (
-          <div className="va-source" key={id}>
-            <strong>
-              <code>{id}</code> · <bdi>{table.name}</bdi> · V{table.versionId}
-            </strong>
-            <div className="va-fields">
-              {fields.map((index) => (
-                <span key={index}>
-                  <code>
-                    {id}.c{index}
-                  </code>{' '}
-                  <bdi>{table.columns[index]}</bdi>
-                </span>
-              ))}
+      {query.derivedFrom ? (
+        <p className="qa-caption">
+          {t('Расчёт на основе групп из таблицы результатов №', 'Based on groups from result table #')}
+          {query.derivedFrom}
+        </p>
+      ) : (
+        <details className="va-sql">
+          <summary>{t('Показать запрос SQL', 'Show SQL query')}</summary>
+          {legend.map(({ id, table, fields }) => (
+            <div className="va-source" key={id}>
+              <strong>
+                <code>{id}</code> · <bdi>{table.name}</bdi> · V{table.versionId}
+              </strong>
+              <div className="va-fields">
+                {fields.map((index) => (
+                  <span key={index}>
+                    <code>
+                      {id}.c{index}
+                    </code>{' '}
+                    <bdi>{table.columns[index]}</bdi>
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-        <pre dir="ltr">
-          <code>{query.sql}</code>
-        </pre>
-        {query.error && <p className="qa-caption">{query.error}</p>}
-      </details>
+          ))}
+          <pre dir="ltr">
+            <code>{query.sql}</code>
+          </pre>
+          {query.error && <p className="qa-caption">{query.error}</p>}
+        </details>
+      )}
     </section>
   )
 }

@@ -4,7 +4,7 @@ import { when } from '../projects/api.ts'
 import { failure, Limits } from '../assistant/Codex.tsx'
 import type { T } from '../core/demo.ts'
 import { cellText, type Link, type Message, type Table } from './analyst.ts'
-import { Results, sqlIssue } from './Results.tsx'
+import { EvidenceChart, Results, sqlIssue } from './Results.tsx'
 import { saveReport } from './saveReport.ts'
 
 export function explanation(code: string, t: T) {
@@ -238,6 +238,80 @@ function prose(text: string) {
     .map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))
 }
 
+function Findings({ message, show }: { message: Message; show: (index: number) => void }) {
+  const { t } = useDail()
+  const status = {
+    supported: t('Данные поддерживают', 'Supported by data'),
+    contradicted: t('Данные противоречат', 'Contradicted by data'),
+    insufficient: t('Недостаточно данных', 'Insufficient evidence'),
+  }
+  const overview = message.queries[(message.overview ?? 0) - 1]
+  return (
+    <>
+      {overview && (
+        <div className="vi-highlight">
+          <h3>{overview.title}</h3>
+          <EvidenceChart result={overview} column={message.overviewColumn} />
+        </div>
+      )}
+      <div className="vi-basis">
+        <strong>{t('На чём основан вывод', 'Basis for the finding')}</strong>
+        <p>{prose(message.method)}</p>
+      </div>
+      <section className="vi-checks">
+        <h3>{t('Проверенные гипотезы', 'Hypotheses tested')}</h3>
+        {message.hypotheses?.map((h, i) => {
+          const chart = message.queries[(h.queries[0] ?? 0) - 1]
+          return (
+            <details key={i}>
+              <summary>
+                <span className="vi-verdict" data-status={h.status}>
+                  {status[h.status]}
+                </span>
+                <b>{prose(h.title)}</b>
+              </summary>
+              <div className="vi-check">
+                <p>{prose(h.explanation)}</p>
+                {chart && <EvidenceChart result={chart} column={h.column} />}
+                <p className="qa-caption">
+                  <b>{t('Ограничение', 'Limitation')}</b> · {prose(h.limitation)}
+                </p>
+                {h.queries.map((n) => (
+                  <div key={n}>
+                    <button type="button" className="link" onClick={() => show(n - 1)}>
+                      {t('Расчёт', 'Calculation')} {n} · {message.queries[n - 1]?.title} ↓
+                    </button>
+                    <span className="vi-print">
+                      {t('Расчёт', 'Calculation')} {n} · {message.queries[n - 1]?.title}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )
+        })}
+      </section>
+      <section className="vi-actions">
+        <h3>{t('Что делать дальше', 'Recommended actions')}</h3>
+        <ol>
+          {message.recommendations?.map((item, i) => (
+            <li key={i}>
+              <strong>{prose(item.action)}</strong>
+              <p>{prose(item.basis)}</p>
+              <p className="qa-caption">
+                <b>{t('Риск', 'Risk')}</b> · {prose(item.risk)}
+              </p>
+              <p className="qa-caption">
+                <b>{t('Как оценить результат', 'How to track results')}</b> · {prose(item.metric)}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </>
+  )
+}
+
 export function AnalystReport({
   message,
   children,
@@ -251,10 +325,13 @@ export function AnalystReport({
   const report = useRef<HTMLElement>(null)
   const { answer, queries, method, limitations, links, stale, tables } = message
   const completed = message.state === 'done'
+  const deep = completed && !!message.hypotheses?.length
   const failures = queries.filter((q) => q.error)
   const partial = queries.some((q) => q.sentRows != null && q.sentRows < q.rows.length)
   function showCalculation(index: number) {
     const target = report.current?.querySelectorAll<HTMLElement>('.va-query')[index]
+    const section = target?.closest('details')
+    if (section) section.open = true
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'start' })
   }
@@ -268,7 +345,7 @@ export function AnalystReport({
     clarify: t('Нужно уточнение', 'Clarification needed'),
     error: t('Анализ не завершён', 'Analysis incomplete'),
     stopped: t('Анализ остановлен', 'Analysis stopped'),
-    done: t('Отчёт аналитика', 'Analyst report'),
+    done: deep ? t('Глубокий анализ', 'Deep analysis') : t('Отчёт аналитика', 'Analyst report'),
   }
   return (
     <article ref={report} className="paper qa-card va-report">
@@ -303,7 +380,7 @@ export function AnalystReport({
           </div>
           {recalculate && (
             <button className="link" type="button" onClick={recalculate}>
-              {t('Пересчитать', 'Recalculate')} →
+              {t('Исследовать заново с ИИ', 'Investigate again with AI')} →
             </button>
           )}
         </div>
@@ -323,6 +400,7 @@ export function AnalystReport({
         </p>
       )}
       {answer && <div className="va-text">{prose(answer)}</div>}
+      {deep && <Findings message={message} show={showCalculation} />}
       {(limitations.length > 0 || partial || failures.length > 0) && (
         <section className="va-limits">
           <h3>{t('Что важно учитывать', 'Limitations')}</h3>
@@ -352,7 +430,7 @@ export function AnalystReport({
           {message.agreement}
         </p>
       )}
-      {method && (
+      {method && !deep && (
         <section className="va-method">
           <h3>{t('Как проверили', 'Method')}</h3>
           <p>{prose(method)}</p>
@@ -360,7 +438,7 @@ export function AnalystReport({
       )}
       {!!links.length && <Relationships message={message} />}
       {message.state !== 'running' && children}
-      {queries.length > 1 && (
+      {!deep && queries.length > 1 && (
         <details className="va-controls va-index">
           <summary>
             {t('Перейти к расчёту', 'Go to calculation')} · {queries.length}
@@ -373,9 +451,18 @@ export function AnalystReport({
           ))}
         </details>
       )}
-      {queries.map((query, i) => (
-        <Results key={i} query={query} tables={tables} />
-      ))}
+      {deep ? (
+        <details className="vi-calculations">
+          <summary>
+            {t('Все расчёты и исходные запросы', 'All calculations and queries')} · {queries.length}
+          </summary>
+          {queries.map((query, i) => (
+            <Results key={i} query={{ ...query, title: i + 1 + '. ' + query.title }} tables={tables} />
+          ))}
+        </details>
+      ) : (
+        queries.map((query, i) => <Results key={i} query={query} tables={tables} />)
+      )}
       <Sources tables={tables} label={t('Таблицы и версии', 'Tables and versions')} />
       <div className="va-meta qa-caption">
         {message.info && <Limits info={message.info} />}

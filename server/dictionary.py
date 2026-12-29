@@ -123,12 +123,14 @@ class Dictionary:
                 PRIMARY KEY (dataset,field))""")
 
     def get(self, data, audit=None, *, sample=None):
-        # trim_text and rename_column preserve each physical field 1:1, even on a branch.
+        # Preparation preserves each field 1:1. Refresh aligns incoming fields
+        # by unique headers before publishing them in the same physical order.
         # Fail closed if a future transformation changes that contract.
         original = self.catalog.dataset(data["projectId"], data["id"], 1)
         if len(data["columns"]) != len(original["columns"]) or data["operation"] not in {
             "import",
             "prepare",
+            "refresh",
         }:
             raise Problem("invalid")
         with self.catalog.connection() as db:

@@ -24,8 +24,12 @@ type Entry = {
   parentId: number | null
   createdAt: string
   columns: string[]
-  changedCells?: number
-  changedHeaders?: number
+  rows: number
+  fileName: string
+  operation: 'import' | 'prepare' | 'refresh'
+  delimiter: string
+  changedCells?: number | null
+  changedHeaders?: number | null
   actions: Action[]
 }
 type History = { activeVersionId: number; epoch: number; versions: Entry[] }
@@ -71,7 +75,7 @@ export function VersionTools({ project, data, reload }: Props) {
       if (!check.ok) throw { code: check.status === 422 ? 'export_encoding' : 'storage' }
       const link = document.createElement('a')
       link.href = path
-      link.download = data.name.slice(0, -4) + '-V' + selected + '.csv'
+      link.download = (exportSource?.fileName ?? data.fileName).slice(0, -4) + '-V' + selected + '.csv'
       link.click()
     } catch (e) {
       note(problem(e))
@@ -80,9 +84,17 @@ export function VersionTools({ project, data, reload }: Props) {
     }
   }
   const versions = value?.versions ?? []
+  const exportSource = versions.find((v) => v.versionId === selected)
   return (
     <section className="version-tools">
       <div className="vt-line">
+        <button
+          className="link"
+          disabled={busy || changed}
+          onClick={() => navigate('project/' + project.id + '/' + data.id + '/refresh')}
+        >
+          {t('Обновить таблицу', 'Update table')}
+        </button>
         <button className="link" aria-expanded={view === 'history'} onClick={() => toggle('history')}>
           {t('История версий', 'Version history')}
           {value && ' · ' + versions.length} <Icon>{view === 'history' ? '▴' : '▾'}</Icon>
@@ -102,7 +114,10 @@ export function VersionTools({ project, data, reload }: Props) {
         >
           {t('Экспорт CSV', 'Export CSV')} <Icon>{view === 'export' ? '▴' : '▾'}</Icon>
         </button>
-        <a href={apiRoot + recordPath(project.id, data.id) + '/original'} download={data.name}>
+        <a
+          href={apiRoot + recordPath(project.id, data.id) + '/original?version_id=' + data.versionId}
+          download={data.fileName}
+        >
           {t('Скачать оригинал', 'Download original')} <Icon>↓</Icon>
         </a>
       </div>
@@ -110,9 +125,9 @@ export function VersionTools({ project, data, reload }: Props) {
       {failed && <Notice error={failed} />}
       {(changed || failed?.code === 'version_changed') && (
         <div className="vt-line" role="status">
-          {t('В другой вкладке сменилась версия.', 'Version changed in another tab.')}
+          {t('В другой вкладке изменили таблицу.', 'The table changed in another tab.')}
           <button className="link" onClick={reload}>
-            {t('Обновить таблицу', 'Refresh table')}
+            {t('Открыть рабочую версию', 'Open working version')}
           </button>
         </div>
       )}
@@ -133,7 +148,12 @@ export function VersionTools({ project, data, reload }: Props) {
                     <b>{v.version}</b> {parent && <small>← {parent.version}</small>}
                   </div>
                   <div>
-                    {parent ? (
+                    {v.operation === 'refresh' ? (
+                      <span>
+                        {t('Новая выгрузка', 'New upload')} · {v.fileName} · {t('Строк', 'Rows')}{' '}
+                        {number(v.rows, lang)}
+                      </span>
+                    ) : parent ? (
                       <details>
                         <summary>
                           <span>
@@ -166,7 +186,10 @@ export function VersionTools({ project, data, reload }: Props) {
                         })}
                       </details>
                     ) : (
-                      t('Исходная таблица', 'Original table')
+                      <span>
+                        {t('Исходная таблица', 'Original table')} · {v.fileName} · {t('Строк', 'Rows')}{' '}
+                        {number(v.rows, lang)}
+                      </span>
                     )}
                     <time dateTime={v.createdAt}>{when(v.createdAt, lang)}</time>
                   </div>
@@ -230,7 +253,8 @@ export function VersionTools({ project, data, reload }: Props) {
             </button>
           </div>
           <p className="caption">
-            {t('Разделитель как в оригинале', 'Original delimiter')} · {separator(data.delimiter, t)}.{' '}
+            {t('Разделитель как в оригинале', 'Original delimiter')} ·{' '}
+            {separator(exportSource?.delimiter ?? data.delimiter, t)}.{' '}
             {t(
               'Сохраняются все записи. Чтобы сохранить нули в начале кодов и избежать выполнения формул в Excel, импортируй CSV как текст.',
               'All rows are included. Import CSV as text to keep leading zeros and avoid interpreting formulas in Excel.',

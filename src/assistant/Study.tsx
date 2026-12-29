@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon, useDail } from '../ui.tsx'
 import {
   get,
@@ -11,7 +11,7 @@ import {
   type Issue,
 } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
-import { Back, Loading, Notice } from '../projects/shared.tsx'
+import { Loading, Notice, useCurrentScreen } from '../projects/shared.tsx'
 import { Ask, Insights } from './Ask.tsx'
 import { Clarify, ColumnChoice, Editor, Question } from './StudyPlan.tsx'
 import { StudyResult, History, Protocol } from './StudyResults.tsx'
@@ -28,7 +28,8 @@ import {
   type TaskSummary,
 } from './studies.ts'
 import './study.css'
-import { openAnalysis, analytical, fromHome } from '../analysis/open.ts'
+import { openAnalysis, preferAssistant, takeText } from '../analysis/open.ts'
+import { WorkspaceHeader } from '../analysis/Workspace.tsx'
 
 type Props = { project: Overview; data: Dataset; taskId?: string }
 type Source = { data: Dataset; path: string; table: string }
@@ -45,7 +46,7 @@ function Modes({
 }) {
   const { t } = useDail()
   return (
-    <div className="modes" role="group" aria-label={t('Режим', 'Mode')}>
+    <div className="modes" role="group" aria-label={t('Просмотр проверки', 'Check view')}>
       <button
         type="button"
         disabled={disabled}
@@ -53,7 +54,7 @@ function Modes({
         onClick={() => change('research')}
       >
         <Icon>☷</Icon>
-        {t('Исследование', 'Research')}
+        {t('Этапы', 'Steps')}
       </button>
       <button
         type="button"
@@ -62,7 +63,7 @@ function Modes({
         onClick={() => change('quick')}
       >
         <Icon>ϟ</Icon>
-        {t('Быстрый ответ', 'Quick answer')}
+        {t('Сводка', 'Summary')}
       </button>
     </div>
   )
@@ -72,33 +73,20 @@ function Tasks({ data, path, table }: Source) {
   const { t, state } = useDail()
   const list = path + '?all_versions=true'
   const items = useResource<TaskSummary[]>(list, (signal) => get(list, signal))
-  const [mode, choose] = useState<Mode>('research')
+  const currentScreen = useCurrentScreen()
   const [question, write] = useState('')
   const [column, select] = useState('')
   const [pending, mark] = useState(false)
   const [failed, note] = useState<Issue>()
-  const quick = mode === 'quick'
-  async function create(e: FormEvent) {
-    e.preventDefault()
+  useEffect(() => {
+    const draft = takeText(table)
+    if (draft) write(draft)
+  }, [table])
+  async function create(mode: Mode) {
     if (pending) return
     mark(true)
     note(undefined)
     try {
-      if (analytical(question, true) && !column) {
-        navigate(
-          await fromHome(
-            {
-              datasetId: data.id,
-              projectId: table.split('/')[1]!,
-              epoch: data.epoch,
-              versionId: data.versionId,
-            },
-            question,
-            quick,
-          ),
-        )
-        return
-      }
       const task = await post<Task>(path, {
         question,
         mode,
@@ -106,7 +94,8 @@ function Tasks({ data, path, table }: Source) {
         epoch: data.epoch,
       })
       const route = table + '/study/' + task.id + '/' + task.versionId
-      if (quick && !task.clarification) {
+      if (!currentScreen()) return
+      if (mode === 'quick' && !task.clarification) {
         try {
           await post(path + '/' + task.id + '/answer', { revision: task.revision, epoch: task.epoch })
         } catch (e) {
@@ -116,7 +105,7 @@ function Tasks({ data, path, table }: Source) {
           return
         }
       }
-      navigate(route)
+      if (currentScreen()) navigate(route)
     } catch (e) {
       note(problem(e))
     } finally {
@@ -125,17 +114,14 @@ function Tasks({ data, path, table }: Source) {
   }
   return (
     <>
-      <div className="project-head">
-        <div>
-          <p className="minor">
-            {data.name} · {data.version}
-          </p>
-          <h1>{t('Исследования', 'Investigations')}</h1>
-        </div>
-      </div>
-      <form className="paper is-new" onSubmit={create}>
-        <Modes mode={mode} change={choose} disabled={pending} />
-        <Question value={question} update={write} required={quick} />
+      <form
+        className="paper is-new"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void create('research')
+        }}
+      >
+        <Question value={question} update={write} />
         <div className="is-examples">
           <button
             type="button"
@@ -154,31 +140,25 @@ function Tasks({ data, path, table }: Source) {
         </div>
         <ColumnChoice columns={data.columns} value={column} select={select} optional />
         <p className="caption">
-          {quick
-            ? t(
-                'DAIL посчитает ответ на компьютере и при необходимости запустит аудит.',
-                'DAIL calculates locally and runs a quality check if needed.',
-              )
-            : t(
-                'Проверь план, измени его при необходимости и запускай этапы по очереди.',
-                'Review the plan, edit it if needed and run each step when ready.',
-              )}
+          {t(
+            'Можно сначала проверить план или сразу выполнить все шаги на компьютере, включая аудит, если он нужен.',
+            'Review the plan first or run all steps locally, including a quality check when needed.',
+          )}
         </p>
         {failed && <Notice error={failed} />}
         <div className="actions">
-          <button type="submit" className="primary" disabled={pending || (quick && !question.trim())}>
-            {pending
-              ? t('Сохраняю задачу…', 'Saving task…')
-              : quick
-                ? t('Получить ответ', 'Get answer')
-                : t('Составить план', 'Build a plan')}
+          <button type="submit" className="primary" disabled={pending}>
+            {pending ? t('Сохраняю задачу…', 'Saving task…') : t('Составить план', 'Build a plan')}
             <Icon>→</Icon>
           </button>
-          {!quick && (
-            <span className="caption">
-              {t('План составляется на компьютере', 'Plan created locally')}
-            </span>
-          )}
+          <button
+            type="button"
+            className="outline"
+            onClick={() => void create('quick')}
+            disabled={pending || !question.trim()}
+          >
+            {t('Рассчитать всё', 'Run all steps')}
+          </button>
         </div>
       </form>
       <section className="is-stack">
@@ -205,9 +185,7 @@ function Tasks({ data, path, table }: Source) {
                   <b>{item.question || t('Без вопроса', 'Untitled task')}</b>
                   <small>
                     V{item.versionId} · {when(item.updatedAt, state.lang)} ·{' '}
-                    {item.mode === 'quick'
-                      ? t('Быстрый ответ', 'Quick answer')
-                      : t('Исследование', 'Research')}
+                    {item.mode === 'quick' ? t('Сводка', 'Summary') : t('Этапы', 'Steps')}
                     {item.versionId !== data.versionId && ' · ' + t('Только чтение', 'Read-only')}
                   </small>
                 </span>
@@ -444,7 +422,7 @@ function Quick({
           disabled={busy}
           onClick={() => switchView('research', results[0])}
         >
-          {t('Открыть исследование', 'Open research')} <Icon>→</Icon>
+          {t('Открыть этапы', 'View steps')} <Icon>→</Icon>
         </button>
       </div>
     </div>
@@ -478,7 +456,7 @@ function Research({
     : nameOf(selected.kind, t)
   return (
     <div className="is-research">
-      <nav aria-label={t('План исследования', 'Research plan')} className="is-plan">
+      <nav aria-label={t('План проверки', 'Check plan')} className="is-plan">
         <div className="inline">
           <h2>{t('План', 'Plan')}</h2>
           <span className="caption">
@@ -544,7 +522,7 @@ function Research({
               </button>
             ) : (
               <button className="primary" disabled={busy} onClick={() => switchView('quick')}>
-                {t('Открыть быстрый ответ', 'View quick answer')} <Icon>→</Icon>
+                {t('Открыть сводку', 'View summary')} <Icon>→</Icon>
               </button>
             )}
             {!complete && (
@@ -606,10 +584,7 @@ function Investigation(source: Source) {
   return (
     <>
       <header className="is-heading">
-        <p className="minor">
-          {data.name} · V{task.versionId}
-        </p>
-        <h1>{task.question || t('Исследование таблицы', 'Table investigation')}</h1>
+        <h2>{task.question || t('Проверка таблицы', 'Table check')}</h2>
         <Modes mode={mode} change={switchView} disabled={busy} />
       </header>
       {failure}
@@ -641,8 +616,8 @@ function Investigation(source: Source) {
       {editing && task.active && mode === 'quick' && (
         <p className="notice">
           {t(
-            'Здесь показан сохранённый план. Черновик правок остался в «Исследовании».',
-            'This view uses your saved plan. Return to Research to continue editing the draft.',
+            'Здесь показаны результаты сохранённого плана. Черновик правок остался в «Этапах».',
+            'This view uses your saved plan. Return to Steps to continue editing the draft.',
           )}
         </p>
       )}
@@ -652,9 +627,12 @@ function Investigation(source: Source) {
             <button
               type="button"
               className="primary"
-              onClick={() => openAnalysis(source.table, task.question)}
+              onClick={() => {
+                preferAssistant(false)
+                openAnalysis(source.table, task.question, 'manual')
+              }}
             >
-              {t('Задать вопрос в «Анализе»', 'Ask in Analysis')} →
+              {t('Перейти к ручному расчёту', 'Open manual calculation')} →
             </button>
           </div>
           <Clarify task={task} save={save} busy={busy} />
@@ -708,25 +686,30 @@ export function Study({ data, project, taskId }: Props) {
   const base =
     recordPath(project.id, data.id) + '/versions/' + (version || data.versionId) + '/investigations'
   return (
-    <div className="is-work">
-      <div className="inline">
-        <Back onClick={() => navigate(table)}>
-          {t('К таблице', 'Back to table') + ' · ' + data.name}
-        </Back>
+    <>
+      <WorkspaceHeader data={data} project={project} mode="study" savedVersion={version} />
+      <div className="is-work">
         {taskId && (
-          <button className="link" onClick={() => navigate(table + '/study')}>
-            <Icon>◷</Icon>
-            {t('Все задачи', 'All tasks')}
-          </button>
+          <div className="inline">
+            <button className="link" onClick={() => navigate(table + '/study')}>
+              <Icon>◷</Icon>
+              {t('Все задачи', 'All tasks')}
+            </button>
+          </div>
+        )}
+        {!valid ? (
+          <Notice error={{ code: 'not_found' }} />
+        ) : taskId ? (
+          <Investigation
+            key={base + '/' + taskId}
+            data={data}
+            table={table}
+            path={base + '/' + taskId}
+          />
+        ) : (
+          <Tasks data={data} table={table} path={base} />
         )}
       </div>
-      {!valid ? (
-        <Notice error={{ code: 'not_found' }} />
-      ) : taskId ? (
-        <Investigation key={base + '/' + taskId} data={data} table={table} path={base + '/' + taskId} />
-      ) : (
-        <Tasks data={data} table={table} path={base} />
-      )}
-    </div>
+    </>
   )
 }

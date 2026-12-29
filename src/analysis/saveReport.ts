@@ -43,6 +43,9 @@ export function saveReport(source: HTMLElement, message: Message) {
     .va-fields{display:flex;flex-wrap:wrap;gap:8px}.va-fields span{background:#f4eefc;padding:4px 8px;border-radius:4px}
     .va-source {margin:8px 0}.va-source code{color:#684890}
     .va-query details{margin-block:12px}
+    .vi-checks details,.vi-actions li,.vi-basis,.vi-highlight{margin:14px 0;padding:14px;background:#f8f6f1;border-radius:10px}
+    .vi-verdict,.vi-print{color:#665954;display:block;font-size:.88em}
+    .vi-actions li::marker{font-weight:bold;color:#684890}
     @media print{body{margin:0;padding:0;print-color-adjust:exact}pre{max-height:none}.va-scroll{overflow:visible}
       th,td{min-width:0;font-size:10px;padding:3px}tr,.va-bar{break-inside:avoid}.va-chart{break-inside:auto}}
   `

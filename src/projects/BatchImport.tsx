@@ -3,13 +3,12 @@ import { useDail } from '../ui.tsx'
 import { attachNewTable } from '../assistant/Start.tsx'
 import {
   dimensions,
-  discard,
   importsPath,
   post,
   prepare,
   problem,
+  when,
   type Issue,
-  type Preview,
   type ProjectFields,
   type Saved,
   type Settings,
@@ -17,53 +16,70 @@ import {
 import { navigate } from './library.ts'
 import { Back, Grid, Notice, ProjectForm, useCurrentScreen } from './shared.tsx'
 import { CsvFormat } from './CsvFormat.tsx'
+import { draftPath, type ImportDraft, type Slot } from './ImportDrafts.tsx'
 import './batch.css'
 
-type Item = {
-  file: File
+type Item = Slot & {
   format: Settings
-  preview?: Preview
   error?: Issue
   oneColumn?: boolean
-  saved?: Saved
+  previous?: string
 }
 
 type Props = {
-  files: File[]
-  scope?: string
-  target: string
-  setTarget: (target: string) => void
-  initial: ProjectFields
+  draft: ImportDraft
   limit?: number
   cancel: () => void
 }
 
-export function BatchImport({ files, scope, target, setTarget, initial, limit, cancel }: Props) {
+export function BatchImport({ draft, limit, cancel }: Props) {
   const {
     library,
     state: { lang },
     t,
   } = useDail()
+  const { scope } = draft
+  const path = draftPath + '/' + draft.id
   const [items, setItems] = useState<Item[]>(() =>
-    files.map((file) => ({ file, format: { encoding: 'utf-8', delimiter: 'auto' } })),
+    draft.items.map((row) => ({
+      ...row,
+      format: {
+        encoding: row.preview?.encoding ?? 'utf-8',
+        delimiter: row.preview?.delimiter ?? 'auto',
+      },
+    })),
   )
-  const [selected, select] = useState(0)
-  const [fields, edit] = useState(initial)
+  const [selected, select] = useState(() =>
+    Math.max(
+      0,
+      items.findIndex((i) => !i.saved),
+    ),
+  )
+  const [target, setTarget] = useState(draft.target)
+  const [fields, edit] = useState({ name: draft.name, description: draft.description })
   const [saving, busy] = useState(false)
+  const [changing, setChanging] = useState(false)
+  const [draftError, report] = useState<Issue>()
+  const updates = useRef(Promise.resolve(true))
+  const editId = useRef(0)
   const [failure, warn] = useState<{ issue: Issue; file: string }>()
   const currentScreen = useCurrentScreen()
   const selectionTitle = useRef<HTMLHeadingElement>(null)
   const confirmation = useRef<HTMLInputElement>(null)
-  const previews = useRef(new Set<string>())
   const active = useRef(true)
+  const locked = changing || saving
   const targetName = library.items.value?.find((p) => p.id === target)?.name
-  const next = items.find((item) => !item.preview && !item.error)
-  const tooLarge = limit && next && next.file.size > limit ? limit : undefined
+  const next = items.find(
+    (item) => !item.saved && !item.preview && !item.error && (item.file || item.previous),
+  )
+  const tooLarge = limit && next?.file && next.file.size > limit ? limit : undefined
   const current = items[selected]!
   const saved = items.filter((item) => item.saved).length
   const hashes = items.map((i) => i.preview?.sha256).filter(Boolean)
+  const missing = (item: Item) => !item.saved && !item.preview && !item.file && !item.previous
   const issueIndex = items.findIndex(
-    (item) => !item.saved && (item.error || (item.preview?.singleColumn && !item.oneColumn)),
+    (item) =>
+      !item.saved && (missing(item) || item.error || (item.preview?.singleColumn && !item.oneColumn)),
   )
   const issue = items[issueIndex]
   const ready = !next && !issue
@@ -76,18 +92,45 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
     })
   }
   function change(item: Item, patch: Partial<Item>) {
-    setItems((rows) => rows.map((old) => (old.file === item.file ? { ...old, ...patch } : old)))
+    setItems((rows) => rows.map((old) => (old.slot === item.slot ? { ...old, ...patch } : old)))
+  }
+  function remember(values: ProjectFields, destination: string) {
+    edit(values)
+    setTarget(destination)
+    const revision = ++editId.current
+    updates.current = updates.current.then(async () => {
+      // Coalesce rapid typing, keep the last destination and name in sequence.
+      if (revision !== editId.current) return true
+      try {
+        await post(path + '/settings', { ...values, target: destination })
+        report(undefined)
+        return true
+      } catch (reason) {
+        report(problem(reason))
+        return false
+      }
+    })
+  }
+  async function pause(destination: string) {
+    if (locked) return
+    setChanging(true)
+    if (await updates.current) {
+      if (currentScreen()) navigate(destination)
+    } else setChanging(false)
   }
   useEffect(() => {
     active.current = true
     const release = () => {
       active.current = false
-      for (const token of previews.current) void discard(token)
-      previews.current.clear()
+    }
+    const resume = () => {
+      active.current = true
     }
     window.addEventListener('pagehide', release)
+    window.addEventListener('pageshow', resume)
     return () => {
       window.removeEventListener('pagehide', release)
+      window.removeEventListener('pageshow', resume)
       release()
     }
   }, [])
@@ -96,7 +139,7 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
     if (!next) return
     const request = new AbortController()
     async function read(item: Item) {
-      if (!item.file.name.toLowerCase().endsWith('.csv')) {
+      if (!item.name.toLowerCase().endsWith('.csv')) {
         change(item, { error: { code: 'filename' } })
         return
       }
@@ -105,53 +148,79 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
         return
       }
       try {
-        const preview = await prepare(item.file, scope, item.format, request.signal)
-        if (request.signal.aborted || !active.current) {
-          void discard(preview.id)
-          return
-        }
-        previews.current.add(preview.id)
-        change(item, { preview })
+        const preview = await prepare(
+          item.previous ? { name: item.name } : item.file!,
+          scope,
+          item.format,
+          request.signal,
+          {
+            batch: draft.id,
+            slot: String(item.slot),
+            ...(item.previous && { previous: item.previous }),
+          },
+        )
+        if (!request.signal.aborted) change(item, { preview, previous: undefined })
       } catch (e) {
         if (!request.signal.aborted) change(item, { error: problem(e) })
       }
     }
     void read(next)
     return () => request.abort()
-  }, [next, scope, tooLarge])
+  }, [next, scope, tooLarge, draft.id])
 
-  function dropPreview(item: Item) {
-    if (item.preview && previews.current.delete(item.preview.id)) void discard(item.preview.id)
-  }
   function recheck(format: Settings) {
-    dropPreview(current)
-    change(current, { preview: undefined, error: undefined, format, oneColumn: false })
+    change(current, {
+      preview: undefined,
+      previous: current.preview?.id ?? current.previous,
+      error: undefined,
+      format,
+      oneColumn: false,
+    })
     warn(undefined)
   }
-  function remove() {
-    if (current.saved || saving) return
-    dropPreview(current)
-    select(Math.max(0, selected - 1))
-    setItems(items.filter((i) => i !== current))
-    warn(undefined)
+  async function remove() {
+    if (current.saved || locked) return
+    setChanging(true)
+    try {
+      await post(path + '/drop', { slot: current.slot, token: current.preview?.id ?? current.previous })
+      if (!currentScreen()) return
+      select(Math.max(0, selected - 1))
+      setItems((list) => list.filter((i) => i.slot !== current.slot))
+      warn(undefined)
+      if (items.length === saved + 1 && saved) navigate('project/' + target)
+    } catch (reason) {
+      warn({ issue: problem(reason), file: current.name })
+    } finally {
+      setChanging(false)
+    }
   }
-  function leave() {
-    if (saved) navigate('project/' + target)
-    else cancel()
+  async function leave() {
+    if (locked) return
+    setChanging(true)
+    try {
+      await post(path + '/delete', {})
+      if (!currentScreen()) return
+      if (saved) navigate('project/' + target)
+      else cancel()
+    } catch (reason) {
+      warn({ issue: problem(reason), file: current.name })
+      setChanging(false)
+    }
   }
   async function save(e: FormEvent) {
     e.preventDefault()
-    if (saving || !ready || !active.current) return
+    if (locked || !ready || !active.current) return
     warn(undefined)
     busy(true)
+    if (!(await updates.current)) {
+      busy(false)
+      return
+    }
     let projectId = target
     let first = items[0]?.saved
     for (const [index, item] of items.entries()) {
       if (item.saved || !item.preview) continue
       if (!active.current || !currentScreen()) return
-      // Leaving can discard queued previews, but the one being committed
-      // now belongs to the server until it returns a definite result.
-      previews.current.delete(item.preview.id)
       try {
         const result = await post<Saved>(importsPath(scope) + '/' + item.preview.id + '/confirm', {
           ...(projectId ? { projectId } : fields),
@@ -169,41 +238,33 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
         change(item, { saved: result })
       } catch (e) {
         if (!active.current || !currentScreen()) {
-          void discard(item.preview.id)
           library.items.refresh()
           return
         }
-        previews.current.add(item.preview.id)
         const issue = problem(e)
-        if (issue.code === 'expired') {
-          dropPreview(item)
-          change(item, { preview: undefined, oneColumn: false })
-        }
         select(index)
         busy(false)
-        warn({ issue, file: item.file.name })
+        warn({ issue, file: item.name })
         library.items.refresh()
         return
       }
     }
     library.items.refresh()
     if (!active.current || !currentScreen()) return
-    if (library.path === 'import/question' && first) attachNewTable(first, items[0]!.file.name)
+    if (library.path === 'import/question' && first) attachNewTable(first, items[0]!.name)
     else navigate('project/' + projectId)
   }
 
   return (
     <>
-      <Back onClick={leave} disabled={saving}>
-        {saved
-          ? t('Обзор проекта', 'Project overview')
-          : t('Выбрать другие файлы', 'Choose other files')}
+      <Back onClick={() => void pause(saved ? 'project/' + target : 'projects')} disabled={locked}>
+        {saved ? t('Обзор проекта', 'Project overview') : t('К проектам', 'Back to projects')}
       </Back>
       <div className="project-head">
         <div>
           <span className="minor">
             {t('Файлов проверено', 'Files checked')} ·{' '}
-            {items.filter((i) => i.preview || i.error).length} / {items.length}
+            {items.filter((i) => i.preview || i.error || i.saved).length} / {items.length}
           </span>
           <h1>{t('Добавить таблицы', 'Add tables')}</h1>
         </div>
@@ -218,20 +279,28 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
           </p>
           <div className="batch-files">
             {items.map((item, i) => (
-              <button type="button" key={i} aria-pressed={i === selected} onClick={() => select(i)}>
-                <b>{item.file.name}</b>
+              <button
+                type="button"
+                key={item.slot}
+                aria-pressed={i === selected}
+                disabled={changing}
+                onClick={() => select(i)}
+              >
+                <b>{item.name}</b>
                 <span>
                   {item.saved
                     ? t('Сохранено', 'Saved')
-                    : item.error
-                      ? t('Ошибка чтения', 'Read error')
-                      : item.preview?.singleColumn && !item.oneColumn
-                        ? t('Проверь один столбец', 'Check single column')
-                        : item.preview
-                          ? dimensions(item.preview, lang)
-                          : item === next
-                            ? t('Читаю…', 'Reading…')
-                            : t('В очереди', 'Queued')}
+                    : missing(item)
+                      ? t('Выбери файл заново', 'Select file again')
+                      : item.error
+                        ? t('Ошибка чтения', 'Read error')
+                        : item.preview?.singleColumn && !item.oneColumn
+                          ? t('Проверь один столбец', 'Check single column')
+                          : item.preview
+                            ? dimensions(item.preview, lang)
+                            : item === next
+                              ? t('Читаю…', 'Reading…')
+                              : t('В очереди', 'Queued')}
                 </span>
               </button>
             ))}
@@ -246,21 +315,60 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
           )}
           <div className="grid-heading">
             <h3 ref={selectionTitle} tabIndex={-1}>
-              {current.file.name}
+              {current.name}
             </h3>
             {!current.saved && items.length > 1 && (
-              <button type="button" className="link" disabled={saving} onClick={remove}>
+              <button
+                type="button"
+                className="link"
+                disabled={locked || current === next}
+                onClick={remove}
+              >
                 {t('Убрать из списка', 'Remove from list')}
               </button>
             )}
           </div>
-          <CsvFormat
-            settings={current.format}
-            preview={current.preview}
-            disabled={saving || !!current.saved || current === next}
-            onChange={recheck}
-          />
-          {current.error && <Notice error={current.error} retry={() => recheck(current.format)} />}
+          {missing(current) ? (
+            <label>
+              {t(
+                'Файл ещё не был принят. Выбери его заново.',
+                'Upload was interrupted. Select the file again.',
+              )}
+              <input
+                type="file"
+                key={current.slot}
+                accept=".csv,text/csv"
+                disabled={locked}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file)
+                    change(
+                      current,
+                      file.name === current.name
+                        ? { file, error: undefined }
+                        : { error: { code: 'wrong_file' } },
+                    )
+                  e.target.value = ''
+                }}
+              />
+            </label>
+          ) : (
+            !current.saved && (
+              <CsvFormat
+                settings={current.format}
+                preview={current.preview}
+                disabled={locked || current === next}
+                onChange={recheck}
+              />
+            )
+          )}
+          {current.error?.code === 'wrong_file' ? (
+            <p className="notice" role="alert">
+              {t('Нужен файл с именем', 'Select a file named')} «{current.name}».
+            </p>
+          ) : (
+            current.error && <Notice error={current.error} retry={() => recheck(current.format)} />
+          )}
         </section>
         {current.preview && (
           <section className="paper preview">
@@ -276,7 +384,7 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
                   type="checkbox"
                   ref={confirmation}
                   checked={!!current.oneColumn}
-                  disabled={saving || !!current.saved}
+                  disabled={locked || !!current.saved}
                   onChange={(e) => change(current, { oneColumn: e.target.checked })}
                 />
                 {t(
@@ -291,7 +399,11 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
           {!scope && !saved && (
             <label>
               {t('Куда сохранить', 'Save to')}
-              <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={saving}>
+              <select
+                value={target}
+                onChange={(e) => remember(fields, e.target.value)}
+                disabled={locked}
+              >
                 <option value="">{t('Новый проект', 'New project')}</option>
                 {library.items.value?.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -306,31 +418,38 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
               {t('Проект', 'Project')} · {targetName || fields.name}
             </strong>
           ) : (
-            <ProjectForm value={fields} onChange={edit} disabled={saving} />
+            <ProjectForm
+              value={fields}
+              onChange={(value) => remember(value, target)}
+              disabled={locked}
+            />
           )}
+          {draftError && <Notice error={draftError} retry={() => remember(fields, target)} />}
           {!scope && !saved && library.items.error && (
             <Notice error={library.items.error} retry={library.items.refresh} />
           )}
           <p className="caption" role="status">
-            {t(
-              'Файлы сохраняются по очереди. При остановке уже добавленные таблицы останутся в проекте.',
-              'Files are saved in order. If interrupted, saved tables stay in the project.',
-            )}{' '}
-            {t('Сохранено', 'Saved')} · {saved} / {items.length}
+            {t('Черновик доступен в «Проектах» до', 'Draft available in Projects until')}{' '}
+            {when(draft.expiresAt, lang)}. {t('Сохранено', 'Saved')} · {saved} / {items.length}
           </p>
           {issue && (
             <div className="notice" role="status">
               <div>
-                <b>{issue.file.name}</b> ·{' '}
-                {issue.error
+                <b>{issue.name}</b> ·{' '}
+                {missing(issue)
                   ? t(
-                      'Проверь формат или убери файл из списка.',
-                      'Check the format or remove this file.',
+                      'Выбери файл заново или убери его из списка.',
+                      'Select the file again or remove it.',
                     )
-                  : t(
-                      'Подтверди один столбец или выбери другой разделитель.',
-                      'Confirm a single column or change the delimiter.',
-                    )}{' '}
+                  : issue.error
+                    ? t(
+                        'Проверь формат или убери файл из списка.',
+                        'Check the format or remove this file.',
+                      )
+                    : t(
+                        'Подтверди один столбец или выбери другой разделитель.',
+                        'Confirm a single column or change the delimiter.',
+                      )}{' '}
                 <button type="button" className="link" onClick={showIssue}>
                   {t('Перейти к файлу', 'Go to file')}
                 </button>
@@ -355,15 +474,23 @@ export function BatchImport({ files, scope, target, setTarget, initial, limit, c
               <button
                 type="submit"
                 className="primary"
-                disabled={saving || !ready || (!target && !fields.name.trim())}
+                disabled={locked || !ready || !!draftError || (!target && !fields.name.trim())}
               >
                 {saving
                   ? t('Сохраняю…', 'Saving…')
                   : t('Сохранить таблицы', 'Save tables') + ' · ' + (items.length - saved)}
               </button>
             )}
-            <button type="button" disabled={saving} onClick={leave}>
-              {saved ? t('К проекту', 'Open project') : t('Отмена', 'Cancel')}
+            <button
+              type="button"
+              className="outline"
+              disabled={locked}
+              onClick={() => void pause('projects')}
+            >
+              {t('Продолжить позже', 'Resume later')}
+            </button>
+            <button type="button" disabled={locked} onClick={leave}>
+              {saved ? t('Отменить оставшиеся', 'Cancel remaining') : t('Отмена', 'Cancel')}
             </button>
           </div>
         </section>

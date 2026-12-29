@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import shutil
 import sqlite3
 import time
 from contextlib import asynccontextmanager, suppress
@@ -16,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
-from . import device_login, distributions, management, version_api
+from . import device_login, distributions, import_drafts, management, version_api
 from .assistant import Assistant
 from .analyst import Analyst
 from .assistant_context import Context
@@ -64,6 +65,9 @@ MESSAGES = {
     "project_changed": "Project changed. Reopen it before trying again.",
     "project_missing": "Project unavailable.",
     "table_missing": "Table unavailable in this project.",
+    "table_name": "Choose a unique, nonempty table name.",
+    "refresh_columns": "The CSV columns do not match this table.",
+    "different_sources": "Rows from different uploads cannot be matched by position.",
     "one_column": "Confirm the one-column table.",
     "expired": "Read the file again before confirming.",
     "cancelled": "Upload cancelled.",
@@ -148,6 +152,7 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.include_router(router(audits))
+    app.include_router(import_drafts.router(catalog.batches))
     app.include_router(version_api.router(versions))
     app.include_router(distributions.router(catalog))
     app.include_router(studies.router())
@@ -173,7 +178,8 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             return failure("origin", 403)
         if changing and headers.get("content-type", "").startswith("application/json"):
             size = headers.get("content-length", "")
-            maximum = 2_097_152 if "/versions/" in request.url.path else 32768
+            wide = "/versions/" in request.url.path or request.url.path == API + "/import-drafts"
+            maximum = 2_097_152 if wide else 32768
             if not size.isdecimal() or int(size) > maximum:
                 return failure("invalid", 413)
         response = await call_next(request)
@@ -246,6 +252,11 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
             raise Problem("filename")
         encoding = request.query_params.get("encoding", "utf-8")
         delimiter = request.query_params.get("delimiter", "auto")
+        batch = request.query_params.get("batch")
+        slot = request.query_params.get("slot", "")
+        previous = request.query_params.get("previous")
+        if (batch and not (slot.isdecimal() and len(slot) <= 8)) or (previous and not batch):
+            raise Problem("invalid")
         declared = request.headers.get("content-length")
         if declared and int(declared) > limits.byte_count:
             raise Problem("size_limit", 413, limit=limits.byte_count)
@@ -254,16 +265,25 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
         digest = hashlib.sha256()
         size = 0
         async with import_slot:
+            copy_from = None
+            if batch:
+                copy_from = catalog.batches.validate(batch, int(slot), previous, scope, name)
             folder.mkdir()
             registered = False
             try:
-                with (folder / "original.csv").open("xb") as target:
-                    async for chunk in request.stream():
-                        size += len(chunk)
-                        if size > limits.byte_count:
-                            raise Problem("size_limit", 413, limit=limits.byte_count)
-                        digest.update(chunk)
-                        target.write(chunk)
+                source = folder / "original.csv"
+                if copy_from:
+                    await run_in_threadpool(shutil.copyfile, copy_from, source)
+                    with source.open("rb") as stream:
+                        digest = await run_in_threadpool(hashlib.file_digest, stream, "sha256")
+                else:
+                    with source.open("xb") as target:
+                        async for chunk in request.stream():
+                            size += len(chunk)
+                            if size > limits.byte_count:
+                                raise Problem("size_limit", 413, limit=limits.byte_count)
+                            digest.update(chunk)
+                            target.write(chunk)
                 result = await run_in_threadpool(make_snapshot, folder, encoding, delimiter, limits)
                 if await request.is_disconnected():
                     raise Problem("cancelled", 409)
@@ -274,7 +294,10 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
                     "name": name,
                     "durationMs": round((time.perf_counter() - start) * 1000),
                 }
-                catalog.keep(token, folder, scope, meta)
+                if batch:
+                    catalog.batches.accept(batch, int(slot), previous, scope, token, meta)
+                else:
+                    catalog.keep(token, folder, scope, meta)
                 registered = True
                 return {**meta, "id": token, "sample": sample}
             except ClientDisconnect as exc:
@@ -335,11 +358,12 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS):
         }
 
     @app.get(API + "/projects/{project_id}/datasets/{dataset_id}/original")
-    def original(project_id: str, dataset_id: str):
-        data = catalog.dataset(project_id, dataset_id)
-        path = catalog.tables / data["id"] / "original.csv"
+    def original(project_id: str, dataset_id: str, version_id: int = 1):
+        data = catalog.dataset(project_id, dataset_id, version_id)
+        source = data["sourceVersionId"]
+        path = catalog.tables / data["id"] / ("original.csv" if source == 1 else f"v{source}.csv")
         if not path.is_file():
             raise Problem("storage", 503)
-        return FileResponse(path, filename=data["name"], media_type="application/octet-stream")
+        return FileResponse(path, filename=data["fileName"], media_type="application/octet-stream")
 
     return app

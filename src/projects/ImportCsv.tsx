@@ -16,9 +16,10 @@ import {
   type Settings,
 } from './api.ts'
 import { navigate, useResource } from './library.ts'
-import { Back, Grid, Notice, ProjectForm, useCurrentScreen } from './shared.tsx'
+import { Back, Grid, Loading, Notice, ProjectForm, useCurrentScreen } from './shared.tsx'
 import { attachNewTable } from '../assistant/Start.tsx'
 import { BatchImport } from './BatchImport.tsx'
+import { draftPath, ImportDrafts, type DraftId, type ImportDraft } from './ImportDrafts.tsx'
 import { CsvFormat } from './CsvFormat.tsx'
 
 const defaults: Settings = { encoding: 'utf-8', delimiter: 'auto' }
@@ -36,7 +37,10 @@ export function ImportCsv({ scope }: { scope?: string }) {
   const [target, setTarget] = useState(scope ?? '')
   const [fields, setFields] = useState({ name: '', description: '' })
   const [file, setFile] = useState<File>()
-  const [batch, setBatch] = useState<File[]>()
+  const [batch, setBatch] = useState<ImportDraft>()
+  const resumePath =
+    library.path.startsWith('import/draft/') && library.table ? draftPath + '/' + library.table : ''
+  const resumed = useResource<ImportDraft>(resumePath, (signal) => get(resumePath, signal))
   const [settings, setSettings] = useState(defaults)
   const [preview, setPreview] = useState<Preview>()
   const [reading, setReading] = useState(false)
@@ -98,6 +102,28 @@ export function ImportCsv({ scope }: { scope?: string }) {
     }
   }
 
+  async function startBatch(files: File[]) {
+    setSaving(true)
+    try {
+      const draft = await post<DraftId>(draftPath, {
+        files: files.map((item) => item.name),
+        scope,
+        target,
+        ...fields,
+      })
+      setBatch({
+        ...draft,
+        scope,
+        target,
+        ...fields,
+        items: files.map((file, slot) => ({ slot, name: file.name, file })),
+      })
+    } catch (reason) {
+      setError(problem(reason))
+    } finally {
+      setSaving(false)
+    }
+  }
   function choose(files: FileList | null) {
     if (!files?.length || saving) return
     if (files.length > 1) {
@@ -106,7 +132,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
       setPreview(undefined)
       setFile(undefined)
       setError(undefined)
-      setBatch(Array.from(files))
+      void startBatch(Array.from(files))
       return
     }
     const selected = files[0]!
@@ -157,16 +183,31 @@ export function ImportCsv({ scope }: { scope?: string }) {
     (!preview.singleColumn || oneColumn) &&
     (!!target || !!fields.name.trim())
   const chooseButton = () => picker.current?.click()
-  if (batch)
+  if (resumePath && !resumed.value)
+    return resumed.error ? (
+      <>
+        <Back onClick={() => navigate('projects')}>{t('Проекты', 'Projects')}</Back>
+        {resumed.error.code === 'expired' ? (
+          <p className="notice">
+            {t(
+              'Черновик уже сохранён, удалён или истекли 24 часа. Проверь список проектов.',
+              'Draft saved, removed or past its 24-hour limit. Check your projects.',
+            )}
+          </p>
+        ) : (
+          <Notice error={resumed.error} retry={resumed.refresh} />
+        )}
+      </>
+    ) : (
+      <Loading />
+    )
+  const draft = batch ?? resumed.value
+  if (draft)
     return (
       <BatchImport
-        files={batch}
-        scope={scope}
-        target={target}
-        setTarget={setTarget}
-        initial={fields}
+        draft={draft}
         limit={limits?.bytes}
-        cancel={() => setBatch(undefined)}
+        cancel={() => (resumePath ? navigate('projects') : setBatch(undefined))}
       />
     )
   return (
@@ -198,6 +239,7 @@ export function ImportCsv({ scope }: { scope?: string }) {
       />
       {!file && (
         <button
+          disabled={saving}
           className={'drop-zone' + (dragging ? ' drag' : '')}
           onClick={chooseButton}
           onDragOver={(e) => {
@@ -231,10 +273,11 @@ export function ImportCsv({ scope }: { scope?: string }) {
       )}
       <p className="caption privacy">
         {t(
-          'DAIL сохранит копию на этом компьютере после подтверждения. Исходный файл не изменится.',
-          'Confirm to save a local copy. The original file stays unchanged.',
+          'Для нескольких CSV DAIL хранит черновик на этом компьютере до 24 часов. В проект файлы попадут после подтверждения. Оригиналы останутся прежними.',
+          'For multiple CSVs, DAIL keeps a draft on this computer for up to 24 hours. Confirm to save tables to your project. Original files stay unchanged.',
         )}
       </p>
+      {!file && <ImportDrafts scope={scope} />}
       {file && (
         <div className="paper import-file">
           <div className="file-summary">

@@ -20,20 +20,15 @@
   :is(h1, h2) {
     text-wrap: balance;
   }
-  .is-heading h1 {
+  .is-heading h2 {
     font: 400 clamp(24px, 2.8cqw, 36px)/1.16 var(--roman);
     letter-spacing: -0.032em;
     white-space: pre-wrap;
-  }
-  .is-heading .minor {
-    text-transform: none;
-    letter-spacing: 0.04em;
   }
   .modes button {
     min-height: 41px;
   }
   .is-new {
-    padding-top: 12px;
     gap: 14px;
   }
   .is-new textarea {
@@ -384,10 +379,10 @@
     .is-steps button {
       padding: 7px;
     }
-    .is-heading h1 {
+    .is-heading h2 {
       font-size: 23px;
     }
-    .is-new .modes {
+    .is-heading .modes {
       gap: 9px;
     }
   }

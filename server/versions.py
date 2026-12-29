@@ -14,6 +14,7 @@ import pyarrow as pa
 from .catalog import new_id, timestamp
 from .import_csv import Problem, digest
 from .reports import private
+from .refresh import match_columns, recover_refresh, snapshot, source_metadata
 from .transforms import ALGORITHM, difference, merges, plan, transform
 
 
@@ -79,6 +80,7 @@ class Versions:
         with self.catalog.lock, self.catalog.connection() as db:
             db.execute("begin immediate")
             if startup:
+                recover_refresh(self.catalog, db)
                 for (dataset,) in db.execute("select id from datasets"):
                     if not re.fullmatch("[a-f0-9]{32}", dataset):
                         continue
@@ -153,13 +155,15 @@ class Versions:
                 "select * from table_versions where dataset=? order by versionId desc", (dataset,)
             ):
                 info = json.loads(row["info"])
+                source = info.get("source", original)
                 entries.append(
                     {
                         "versionId": row["versionId"],
                         "version": f"V{row['versionId']}",
                         "parentId": row["parentId"],
                         "createdAt": row["createdAt"],
-                        "rows": original["rows"],
+                        "operation": info.get("operation", "prepare"),
+                        **{k: source[k] for k in ("rows", "fileName", "delimiter", "sourceVersionId")},
                         **{
                             k: info[k]
                             for k in (
@@ -178,6 +182,10 @@ class Versions:
         entries.append(
             {
                 **summary(original),
+                "operation": "import",
+                "sourceVersionId": 1,
+                "fileName": original["fileName"],
+                "delimiter": original["delimiter"],
                 "rows": original["rows"],
                 "createdAt": original["createdAt"],
                 "columns": original["columns"],
@@ -187,6 +195,98 @@ class Versions:
             }
         )
         return {"activeVersionId": current, "epoch": epoch, "versions": entries}
+
+    def refresh(self, data, body, *, check_only):
+        catalog = self.catalog
+        token = body.token
+        if not check_only and not body.confirm:
+            raise Problem("invalid")
+        with catalog.lock:
+            with catalog.connection() as db:
+                # Retry after a lost response must not create another version,
+                # or activate a version after a subsequent switch.
+                prior = db.execute(
+                    """SELECT outputVersion FROM version_previews WHERE id=? AND dataset=?
+                    AND versionId=? AND epoch=? AND state='applied' AND receipt='refresh'""",
+                    (token, data["id"], data["versionId"], body.epoch),
+                ).fetchone()
+                if prior and not check_only:
+                    return summary(catalog.dataset(data["projectId"], data["id"], prior[0]))
+                require_current(db, data, body.epoch)
+            draft = catalog.pending.get(token)
+            if not draft or draft.project_id != data["projectId"] or draft.expires <= time.monotonic():
+                raise Problem("expired", 409)
+            original = catalog.dataset(data["projectId"], data["id"], 1)
+            check, names = match_columns(data["columns"], original["columns"], draft.meta["columns"])
+            if check_only:
+                return check
+            if not check["compatible"]:
+                raise Problem("refresh_columns")
+            if draft.meta["singleColumn"] and not body.oneColumn:
+                raise Problem("one_column")
+            with (
+                self.track(data, "refresh") as start,
+                snapshot(draft, names, self.file(token)) as (path, sha),
+            ):
+                result = self._publish_refresh(data, draft, token, path, sha, start)
+            with suppress(OSError):
+                catalog.discard(token)
+            return result
+
+    def _publish_refresh(self, data, draft, token, path, sha, start):
+        catalog = self.catalog
+        meta = draft.meta
+        with catalog.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require_current(db, data, data["epoch"])
+            version = db.execute(
+                "SELECT coalesce(max(versionId),1)+1 FROM table_versions WHERE dataset=?", (data["id"],)
+            ).fetchone()[0]
+            folder = catalog.tables / data["id"]
+            files = [(draft.folder / "original.csv", folder / f"v{version}.csv"),
+                     (path, folder / f"v{version}.parquet")]
+            if any(dest.exists() or dest.is_symlink() for _, dest in files):
+                raise Problem("storage", 503)
+            # Keep the hashes before moving either file. Recovery can distinguish
+            # an interrupted refresh from any unrelated file after a crash.
+            db.execute(
+                """INSERT INTO version_previews(id,dataset,versionId,epoch,state,expiresAt,info,outputVersion)
+                   VALUES (?,?,?,?,'refreshing',?,?,?)""",
+                (token, data["id"], data["versionId"], data["epoch"], timestamp(),
+                 json.dumps({"csv": meta["sha256"], "parquet": sha}), version),
+            )
+        info = {
+            "operation": "refresh", "algorithm": "refresh_csv", "actions": [],
+            "source": source_metadata(dict(meta, sourceVersionId=version, fileName=meta["name"])),
+            "columns": data["columns"], "sensitiveColumns": data["sensitiveColumns"],
+            "snapshotSha256": sha, "sourceRunId": None,
+            # Across uploads, record N does not necessarily mean the same thing.
+            "changedHeaders": None, "changedCells": None, "changedRows": None,
+        }
+        moved = []
+        try:
+            with catalog.connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                require_current(db, data, data["epoch"])
+                db.execute("INSERT INTO table_versions VALUES(?,?,?,?,?)", (
+                    data["id"], version, data["versionId"], timestamp(), json.dumps(info, ensure_ascii=False)
+                ))
+                for src, dest in files:
+                    src.rename(dest)
+                    moved.append((src, dest))
+                db.execute(
+                    """UPDATE version_previews SET state='applied',receipt='refresh',info='{}'
+                       WHERE id=?""", (token,)
+                )
+                self.switch(db, data, version)
+                event(db, data, "refresh", start, output=version)
+        except Exception:
+            for src, dest in reversed(moved):
+                dest.rename(src)
+            with catalog.connection() as db:
+                db.execute("DELETE FROM version_previews WHERE id=? AND state='refreshing'", (token,))
+            raise
+        return summary(catalog.dataset(data["projectId"], data["id"], version))
 
     def preview(self, data, request):
         with self.track(data, "preview") as start:
@@ -227,6 +327,7 @@ class Versions:
                 )
                 diff.update(id=key, expiresAt=expires)
                 info = {
+                    "source": source_metadata(data),
                     "changeBlocks": blocks,
                     "summary": {k: v for k, v in diff.items() if k != "changes"},
                     "snapshotSha256": digest(target),

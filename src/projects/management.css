@@ -17,7 +17,20 @@
     text-underline-offset: 4px;
   }
   .dataset-list .qa-overview {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+    padding-block-end: 10px;
+  }
+  .pm-table {
+    grid-column: 1 / -1;
+    margin-inline-start: 50px;
+  }
+  .pm-table button {
+    font-size: 13px;
+    min-height: 34px;
+  }
+  .pm-table .pm-remove {
+    margin-inline-start: auto;
   }
   .pm-dialog .dialog-body {
     display: grid;
@@ -54,6 +67,13 @@
     }
     .pm-remove {
       min-height: 39px;
+    }
+    .pm-table {
+      margin-inline-start: 0;
+      gap: 0 10px;
+    }
+    .pm-table .pm-remove {
+      margin-inline-start: 0;
     }
   }
 }

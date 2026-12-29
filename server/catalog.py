@@ -11,6 +11,7 @@ from threading import RLock
 from uuid import uuid4
 
 from .import_csv import Problem
+from .import_drafts import ImportDrafts
 from .reports import private
 
 
@@ -98,6 +99,7 @@ class Catalog:
                     PRAGMA user_version = 2;
                     COMMIT;
                 """)
+        self.batches = ImportDrafts(self)
 
     @contextmanager
     def connection(self):
@@ -119,7 +121,7 @@ class Catalog:
             self.pending[token] = Draft(folder, project_id, meta, time.monotonic() + 1800)
 
     def forget_drafts(self, project_id: str):
-        pending = False
+        pending = self.batches.expire()
         with self.lock:
             for token, draft in list(self.pending.items()):
                 if draft.project_id == project_id:
@@ -137,6 +139,7 @@ class Catalog:
                 clean_preview(draft.folder)
 
     def expire(self, close=False):
+        self.batches.expire()
         with self.lock:
             for token, draft in list(self.pending.items()):
                 if close or draft.expires <= time.monotonic():
@@ -221,24 +224,42 @@ class Catalog:
             where = " WHERE projectId=? AND (? IS NULL OR datasetId=?) AND (? IS NULL OR ?='user')"
             args = (project_id, dataset_id, dataset_id, actor, actor)
             count = db.execute("SELECT COUNT(*) FROM events" + where, args).fetchone()[0]
+            # A later full CSV may have a different size and row count. Never
+            # describe an earlier import using the active snapshot's totals.
             events = db.execute(
-                "SELECT * FROM events" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                f"""WITH page AS (
+                        SELECT * FROM events {where} ORDER BY id DESC LIMIT ? OFFSET ?
+                    )
+                    SELECT p.*, CASE
+                        WHEN p.kind='import' THEN json_object(
+                            'fileName',coalesce(json_extract(d.metadata,'$.fileName'),d.name),
+                            'rows',json_extract(d.metadata,'$.rows'),
+                            'bytes',json_extract(d.metadata,'$.bytes'))
+                        WHEN p.kind='refresh' THEN json_extract(v.info,'$.source')
+                    END AS source
+                    FROM page p
+                    LEFT JOIN datasets d ON p.kind='import' AND p.datasetId=d.id
+                    LEFT JOIN table_versions v ON p.kind='refresh' AND p.datasetId=v.dataset
+                        AND p.outputVersion=v.versionId
+                    ORDER BY p.id DESC""",
                 (*args, limit, offset),
             )
-            items = [
-                {
-                    **dict(row),
-                    "actor": "user",
-                    "status": row["outcome"],
-                    "tool": {"import": "import_csv", "create": "create_project"}.get(
-                        row["kind"], row["kind"]
-                    ),
-                    "version": "V" + str(row["outputVersion"] or row["inputVersion"] or 1)
-                    if row["datasetId"]
-                    else None,
-                }
-                for row in events
-            ]
+            tools = {"import": "import_csv", "create": "create_project"}
+            items = []
+            for row in events:
+                item = dict(row)
+                raw = item.pop("source")
+                if raw:
+                    source = json.loads(raw)
+                    item["source"] = {k: source[k] for k in ("fileName", "rows", "bytes")}
+                number = item["outputVersion"] or item["inputVersion"] or 1
+                item.update(
+                    actor="user",
+                    status=item["outcome"],
+                    tool=tools.get(item["kind"], item["kind"]),
+                    version=f"V{number}" if item["datasetId"] else None,
+                )
+                items.append(item)
             return {"items": items, "total": count, "offset": offset}
 
     def dataset(self, project_id: str, dataset_id: str, version_id: int | None = None):
@@ -271,6 +292,10 @@ class Catalog:
             if scope is not None and project_id != scope:
                 raise Problem("project_missing", 404)
             draft = self.pending.get(token)
+            if not draft:
+                durable = self.batches.lookup(token)
+                if durable:
+                    draft = Draft(*durable)
             if not draft:
                 with self.connection() as db:
                     saved = db.execute(
@@ -307,6 +332,7 @@ class Catalog:
                         (token, project_id, filename, now, json.dumps(meta, ensure_ascii=False)),
                     )
                     db.execute("UPDATE projects SET updatedAt=? WHERE id=?", (now, project_id))
+                    self.batches.committed(db, token, project_id)
                     db.execute(
                         """INSERT INTO events(projectId,datasetId,kind,time,durationMs)
                                   VALUES (?, ?, 'import', ?, ?)""",
@@ -318,12 +344,14 @@ class Catalog:
                 if moved:
                     destination.rename(draft.folder)
                 raise
-            del self.pending[token]
+            self.pending.pop(token, None)
             return {"projectId": project_id, "datasetId": token}
 
 
 def dataset_info(db, result: dict, version_id: int | None = None):
     meta = json.loads(result.pop("metadata"))
+    meta.setdefault("fileName", result["name"])
+    meta["sourceVersionId"] = 1
     version_id = result["activeVersionId"] if version_id is None else version_id
     if not 1 <= version_id <= 2**31 - 1:
         raise Problem("not_found", 404)
@@ -335,6 +363,9 @@ def dataset_info(db, result: dict, version_id: int | None = None):
         if v is None:
             raise Problem("not_found", 404)
         info = json.loads(v["info"])
+        # Older prepared snapshots inherited all CSV metadata from V1.
+        # Descendants of a full refresh inherit it from their own upload.
+        meta.update(info.get("source", {}))
         meta.update(
             columns=info["columns"],
             snapshotSha256=info["snapshotSha256"],
@@ -342,7 +373,7 @@ def dataset_info(db, result: dict, version_id: int | None = None):
             version=f"V{version_id}",
             parentId=v["parentId"],
             sourceRunId=info["sourceRunId"],
-            operation="prepare",
+            operation=info.get("operation", "prepare"),
             versionCreatedAt=v["createdAt"],
         )
     return {

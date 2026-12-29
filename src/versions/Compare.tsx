@@ -9,6 +9,7 @@ import '../quality/panels.css'
 import './compare.css'
 
 type Snapshot = {
+  sourceVersionId: number
   versionId: number
   version: string
   parentId: number | null
@@ -83,7 +84,10 @@ export function Compare({ project, data }: { project: Overview; data: Dataset })
 function Selector({ history, base }: { history: History; base: string }) {
   const { t, state } = useDail()
   const { versions, activeVersionId } = history
-  const [before, pickBefore] = useState(1)
+  const active = versions.find((v) => v.versionId === activeVersionId)
+  const [before, pickBefore] = useState(
+    active && active.sourceVersionId > 1 ? (active.parentId ?? 1) : 1,
+  )
   const [after, pickAfter] = useState(activeVersionId === 1 ? versions[0]!.versionId : activeVersionId)
   const a = versions.find((v) => v.versionId === before)!
   const b = versions.find((v) => v.versionId === after)!
@@ -159,13 +163,23 @@ const diffPath = (base: string, a: Snapshot, b: Snapshot, offset: number) =>
   base + '/' + a.versionId + '/compare/' + b.versionId + '?offset=' + offset + '&limit=' + pageSize
 
 function Comparison({ a, b, base }: Pair) {
-  const path = a === b ? '' : diffPath(base, a, b, 0)
+  const { t } = useDail()
+  const different = a.sourceVersionId !== b.sourceVersionId
+  const path = a === b || different ? '' : diffPath(base, a, b, 0)
   const { value, error, refresh } = useResource<Difference>(path, (s) => get(path, s))
   if (error) return <Notice error={error} retry={refresh} />
   if (path && !value) return <Loading />
   const first = value?.changes[0] ?? value?.headers[0]
   return (
     <>
+      {different && (
+        <p className="qa-note">
+          {t(
+            'Это разные выгрузки. Номера строк могут относиться к разным записям. Сравнивай количество строк, категории и пропуски на графиках.',
+            'These uploads may contain different records at the same row number. Compare row counts, category frequencies and missing values below.',
+          )}
+        </p>
+      )}
       {value && <Changes a={a} b={b} base={base} diff={value} />}
       <Charts a={a} b={b} base={base} initial={first?.columnId ?? 'c0'} />
     </>
@@ -305,12 +319,14 @@ function Charts({ a, b, base, initial }: Pair & { initial: string }) {
               ? t(' в каждой версии', ' in each version')
               : ' (' + a.version + ') / ' + n(b.rows) + ' (' + b.version + ')')}
         </p>
-        <Ask
-          section="comparison"
-          columnId={columnId}
-          beforeId={a === b ? undefined : a.versionId}
-          afterId={a === b ? undefined : b.versionId}
-        />
+        {a.sourceVersionId === b.sourceVersionId && (
+          <Ask
+            section="comparison"
+            columnId={columnId}
+            beforeId={a === b ? undefined : a.versionId}
+            afterId={a === b ? undefined : b.versionId}
+          />
+        )}
       </div>
       {error ? (
         <Notice
@@ -322,11 +338,11 @@ function Charts({ a, b, base, initial }: Pair & { initial: string }) {
         />
       ) : !left.value || (a !== b && !right.value) ? (
         <Loading />
-      ) : !a.rows ? (
+      ) : !a.rows || !b.rows ? (
         <p className="caption">
           {t(
-            'Есть только заголовки. Для построения графиков нужны записи.',
-            'Only headers are available. Charts need records.',
+            'В одной из версий есть только заголовки. Для построения графиков нужны записи.',
+            'One version has only headers. Charts need records.',
           )}
         </p>
       ) : (

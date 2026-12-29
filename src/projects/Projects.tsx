@@ -23,6 +23,8 @@ import {
 import { navigate, useResource } from './library.ts'
 import { Back, Grid, Loading, Notice, ProjectForm, tableLabels, useCurrentScreen } from './shared.tsx'
 import { ImportCsv } from './ImportCsv.tsx'
+import { ImportDrafts } from './ImportDrafts.tsx'
+import { RefreshTable } from './RefreshTable.tsx'
 import { ManageDialog, type Operation } from './Management.tsx'
 import { Quality } from '../quality/Quality.tsx'
 import { Preparation } from '../versions/Preparation.tsx'
@@ -31,7 +33,8 @@ import { VersionTools } from '../versions/VersionTools.tsx'
 import { AssistantHost, Ask } from '../assistant/Ask.tsx'
 import { DictionaryPage } from '../assistant/DictionaryPage.tsx'
 import { Study } from '../assistant/Study.tsx'
-import { Analysis, Tabs } from '../analysis/Analysis.tsx'
+import { Analysis } from '../analysis/Analysis.tsx'
+import { Tabs } from '../analysis/Workspace.tsx'
 import { openAnalysis } from '../analysis/open.ts'
 
 export function NewProjectLink() {
@@ -171,6 +174,7 @@ function SummaryView({ project, reload }: { project: Overview; reload: () => voi
         </button>
       </div>
       {project.description && <p className="project-description">{project.description}</p>}
+      <ImportDrafts scope={project.id} />
       <section className="paper dataset-list">
         <h2>
           {t('Таблицы', 'Tables')} <span>· {project.datasets.length}</span>
@@ -197,8 +201,9 @@ function SummaryView({ project, reload }: { project: Overview; reload: () => voi
                 <span className="sub">
                   {d.version} · {dimensions(d, lang)}
                 </span>
+                {d.fileName !== d.name && <span className="sub">{d.fileName}</span>}
               </span>
-              <span className="caption">{when(d.createdAt, lang)}</span>
+              <span className="caption">{when(d.versionCreatedAt, lang)}</span>
               <Icon>↗</Icon>
             </button>
             <button
@@ -209,14 +214,32 @@ function SummaryView({ project, reload }: { project: Overview; reload: () => voi
             >
               {t('Анализ', 'Analysis')} →
             </button>
-            <button
-              type="button"
-              className="pm-remove"
-              aria-label={t('Удалить таблицу ', 'Delete table ') + label(d)}
-              onClick={() => open({ kind: 'table', project, data: d })}
-            >
-              {t('Удалить', 'Delete')}
-            </button>
+            <div className="pm-controls pm-table">
+              <button
+                type="button"
+                className="link"
+                aria-label={t('Обновить таблицу ', 'Update table ') + label(d)}
+                onClick={() => navigate('project/' + project.id + '/' + d.id + '/refresh')}
+              >
+                {t('Обновить таблицу', 'Update table')}
+              </button>
+              <button
+                type="button"
+                className="link"
+                aria-label={t('Переименовать таблицу ', 'Rename table ') + label(d)}
+                onClick={() => open({ kind: 'renameTable', project, data: d })}
+              >
+                {t('Переименовать', 'Rename')}
+              </button>
+              <button
+                type="button"
+                className="pm-remove"
+                aria-label={t('Удалить таблицу ', 'Delete table ') + label(d)}
+                onClick={() => open({ kind: 'table', project, data: d })}
+              >
+                {t('Удалить', 'Delete')}
+              </button>
+            </div>
           </div>
         ))}
       </section>
@@ -231,6 +254,8 @@ function History({ project }: { project: Overview }) {
   const action: Record<EventItem['kind'], string> = {
     create: t('Проект создан', 'Project created'),
     import: t('Загрузка', 'Import'),
+    refresh: t('Обновление из CSV', 'Updated from CSV'),
+    rename_table: t('Таблица переименована', 'Table renamed'),
     propose: t('Составлен план изменений', 'Changes proposed'),
     preview: t('Предпросмотр', 'Preview'),
     apply: t('Применены изменения', 'Changes applied'),
@@ -293,12 +318,17 @@ function History({ project }: { project: Overview }) {
                         {e.outputVersion && e.inputVersion ? 'V' + e.inputVersion + ' → ' : ''}
                         {e.version}
                         <small>
-                          {action[e.kind]} ·{' '}
-                          {e.kind === 'import' ? (
+                          {action[e.kind]}
+                          {e.kind !== 'rename_table' && ' · '}
+                          {e.source ? (
                             <>
-                              {dimensions(dataset, lang)} · {bytes(dataset.bytes, lang)}
+                              {e.source.fileName !== dataset.name && e.source.fileName + ' · '}
+                              {dimensions(
+                                { rows: e.source.rows, columns: dataset.columns },
+                                lang,
+                              )} · {bytes(e.source.bytes, lang)}
                             </>
-                          ) : e.status === 'ok' ? (
+                          ) : e.kind === 'rename_table' ? null : e.status === 'ok' ? (
                             number(e.durationMs, lang) + ' ' + t('мс', 'ms')
                           ) : (
                             describe({ code: e.status }, t)
@@ -403,7 +433,7 @@ function TableView({
           <details className="file-format">
             <summary>{t('Формат CSV', 'CSV format')}</summary>
             <span>
-              {t('Исходный файл', 'Source file')} · {bytes(data.bytes, lang)} ·{' '}
+              {t('Исходный файл', 'Source file')} · {data.fileName} · {bytes(data.bytes, lang)} ·{' '}
               {data.encoding.toUpperCase()} · {t('Разделитель', 'Delimiter')} ·{' '}
               {separator(data.delimiter, t)}
             </span>
@@ -545,6 +575,8 @@ function Project({ id, table }: { id: string; table?: string }) {
           <Preparation data={data} project={value} runId={runId} />
         ) : section === 'compare' ? (
           <Compare data={data} project={value} />
+        ) : section === 'refresh' ? (
+          <RefreshTable project={value} data={data} />
         ) : section === 'study' ? (
           <Study project={value} data={data} taskId={runId} />
         ) : (
@@ -573,6 +605,7 @@ export function ProjectArea() {
             <h1>{t('Проекты', 'Projects')}</h1>
             <NewProjectLink />
           </div>
+          <ImportDrafts />
           <div className="project-items">
             <Recent all />
           </div>

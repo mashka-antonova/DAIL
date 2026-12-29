@@ -424,6 +424,10 @@ class Projection:
         right = context.catalog.dataset(data["projectId"], data["id"], after)
         if left["versionId"] == right["versionId"]:
             raise Problem("invalid")
+        if left["sourceVersionId"] != right["sourceVersionId"]:
+            # Row numbers identify different records across full CSV uploads.
+            self.warnings.add("noComparison")
+            return
         with context.catalog.connection() as db:
             for a, b in ((left, right), (right, left)):
                 if a["versionId"] == b["parentId"]:

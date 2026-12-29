@@ -10,18 +10,52 @@ import {
   type Catalog,
   type Consent,
   type Conversation,
+  type Depth,
   type Message,
   type ResultId,
 } from './analyst.ts'
 import { AnalystReport, Sources, explanation } from './AnalystReport.tsx'
 import { takeText } from './open.ts'
+import './deep.css'
 
-type Preview = Consent & { question: string; recalculate?: boolean }
+type Preview = Consent & { question: string; recalculateId?: string }
 type Props = { project: Overview; table: string; data: Dataset; dialogId?: string }
 
 // Keep unsent drafts in this page's memory only. Changing the focus table
 // or switching to manual mode never submits a draft or records it in the URL.
 const drafts = new Map<string, string>()
+
+function DepthChoice({
+  depth,
+  change,
+  disabled,
+}: {
+  depth: Depth
+  change: (value: Depth) => void
+  disabled: boolean
+}) {
+  const { t } = useDail()
+  return (
+    <div className="vi-depth" role="group" aria-label={t('Глубина анализа', 'Analysis depth')}>
+      {(['quick', 'deep'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          disabled={disabled}
+          aria-pressed={depth === value}
+          onClick={() => {
+            if (depth !== value) change(value)
+          }}
+        >
+          <span aria-hidden="true">{value === 'quick' ? '↗' : '✧'}</span>
+          {value === 'quick'
+            ? t('Быстрый ответ', 'Quick answer')
+            : t('Глубокий анализ', 'Deep analysis')}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 function Controls({
   message,
@@ -158,6 +192,8 @@ export function Analyst({ project, table, data, dialogId }: Props) {
   const alert = useRef<HTMLDivElement>(null)
   const messages = room.value?.messages ?? []
   const latest = messages.at(-1)
+  const [pickedDepth, setDepth] = useState<Depth>()
+  const depth = pickedDepth ?? latest?.depth ?? 'quick'
   const stale = room.value?.dialog.stale
   const running = latest?.state === 'running'
   const pending = running || latest?.state === 'join' || latest?.state === 'extend'
@@ -199,7 +235,7 @@ export function Analyst({ project, table, data, dialogId }: Props) {
     box.current?.focus()
   }
 
-  async function prepare(input: string, recalculateId?: string) {
+  async function prepare(input: string, recalculateId?: string, selected: Depth = depth) {
     const question = input.trim()
     if (busy || !question) return
     wait(true)
@@ -209,11 +245,14 @@ export function Analyst({ project, table, data, dialogId }: Props) {
         dialogId: recalculateId ? null : (dialogId ?? null),
         focusId: data.id,
         question,
+        depth: selected,
         lang,
         recalculateId,
       })
-      review({ ...prepared, question, recalculate: !!recalculateId })
+      review({ ...prepared, question, recalculateId })
     } catch (e) {
+      // A failed depth change invalidates the previous confirmation in this view.
+      review(undefined)
       const issue = problem(e)
       warn(issue)
       if (issue.code === 'version_changed') {
@@ -273,7 +312,7 @@ export function Analyst({ project, table, data, dialogId }: Props) {
   }
   const recalculate = (message: Message) =>
     message.stale && !busy && !preview && !pending
-      ? () => void prepare(message.question, message.id)
+      ? () => void prepare(message.question, message.id, message.depth ?? 'quick')
       : undefined
   return (
     <div className="qa-layout">
@@ -332,11 +371,19 @@ export function Analyst({ project, table, data, dialogId }: Props) {
               <span className="qa-caption">Codex · {preview.model}</span>
             </div>
             <h2>{preview.question}</h2>
-            {preview.recalculate && (
+            <DepthChoice
+              depth={preview.depth}
+              disabled={busy}
+              change={(next) => {
+                setDepth(next)
+                void prepare(preview.question, preview.recalculateId, next)
+              }}
+            />
+            {preview.recalculateId && (
               <p className="qa-note">
                 {t(
-                  'Пересчёт откроется в новом диалоге. Прежний отчёт сохранится.',
-                  'Recalculation opens a new conversation and keeps the original report.',
+                  'ИИ заново выберет метод и проверит вопрос по текущим данным в новом диалоге. Прежний отчёт сохранится.',
+                  'The analyst will choose a method afresh using the current data in a new conversation. The old report stays available.',
                 )}
               </p>
             )}
@@ -389,7 +436,7 @@ export function Analyst({ project, table, data, dialogId }: Props) {
                   : t('Включить ИИ и отправить', 'Enable AI and send')}
               </button>
               <button type="button" className="outline" disabled={busy} onClick={cancel}>
-                {preview.recalculate ? t('Отмена', 'Cancel') : t('Изменить вопрос', 'Edit question')}
+                {preview.recalculateId ? t('Отмена', 'Cancel') : t('Изменить вопрос', 'Edit question')}
               </button>
             </div>
             {config.error && <Notice error={config.error} retry={config.refresh} />}
@@ -401,14 +448,18 @@ export function Analyst({ project, table, data, dialogId }: Props) {
                 ? t('Продолжить диалог', 'Continue conversation')
                 : t('Что хочешь узнать из данных?', 'What would you like to know?')}
             </h2>
-            {!latest && (
-              <p>
-                {t(
-                  'Задай вопрос своими словами. Аналитик выберет таблицы и показатели, проверит расчёты и объяснит выводы.',
-                  'Ask in your own words. The analyst will select tables and metrics, verify calculations and explain the results.',
-                )}
-              </p>
-            )}
+            <DepthChoice depth={depth} change={setDepth} disabled={busy} />
+            <p className="qa-caption">
+              {depth === 'quick'
+                ? t(
+                    'Краткий вывод и расчёты по таблицам проекта.',
+                    'A short answer with calculations across the project.',
+                  )
+                : t(
+                    'Аналитик проверит несколько объяснений, покажет графики и предложит действия.',
+                    'The analyst will test alternative explanations, show charts and suggest actions.',
+                  )}
+            </p>
             <textarea
               ref={box}
               aria-label={t('Вопрос аналитику', 'Question for the analyst')}
@@ -468,8 +519,8 @@ export function Analyst({ project, table, data, dialogId }: Props) {
         ) : stale && !pending ? (
           <p className="qa-note">
             {t(
-              'Диалог сохранён для прежних версий. Пересчитай нужный вопрос или начни новый диалог.',
-              'This conversation uses older versions. Recalculate a question or start a new conversation.',
+              'В этом диалоге остались прежние результаты. Выбери вопрос для нового исследования или начни новый диалог.',
+              'This conversation keeps the original results. Choose a question to investigate again or start a new chat.',
             )}
           </p>
         ) : null}

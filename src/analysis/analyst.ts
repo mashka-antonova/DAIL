@@ -34,6 +34,7 @@ export function mergeConversation(
   return { ...update, messages: update.messages.length ? [...old, ...update.messages] : old }
 }
 export type Consent = {
+  depth: Depth
   token: string
   prompt: string
   tables: Table[]
@@ -46,6 +47,7 @@ export type Action = 'stop' | 'join' | 'extend' | 'finish'
 
 export type Cell = string | number | boolean | null
 export type Query = {
+  derivedFrom?: number
   title: string
   sql: string
   reason: string
@@ -80,7 +82,22 @@ export type Link = {
   repeatedRight?: boolean
   kind: 'one_to_one' | 'one_to_many' | 'many_to_one' | 'many_to_many'
 }
+export type Depth = 'quick' | 'deep'
+export type Hypothesis = {
+  column: number
+  title: string
+  status: 'supported' | 'contradicted' | 'insufficient'
+  explanation: string
+  limitation: string
+  queries: number[]
+}
+export type Recommendation = { action: string; basis: string; risk: string; metric: string }
 export type Message = {
+  depth?: Depth
+  overview?: number
+  overviewColumn?: number
+  hypotheses?: Hypothesis[]
+  recommendations?: Recommendation[]
   id: string
   question: string
   time: string

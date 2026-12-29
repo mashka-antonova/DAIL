@@ -7,7 +7,7 @@ from .audit_engine import ALGORITHM, MODES, check_revision
 
 def source_run(db, data):
     """The selected audit is pinned even when a later parent audit exists."""
-    if data["parentId"] is None:
+    if data["parentId"] is None or data.get("operation") == "refresh":
         return None
     source = data["sourceRunId"]
     row = db.execute(

@@ -10,7 +10,8 @@ from fastapi import APIRouter
 from pydantic import Field
 
 from . import codex_transport
-from .analyst_plan import (HIDDEN, SCHEMA, encode, fit_examples, project_context, prompt,
+from .analyst_mix import FIELDS, mix_breakdown
+from .analyst_plan import (DEEP_SCHEMA, HIDDEN, SCHEMA, encode, fit_examples, project_context, prompt,
                            read_decision, render, shared)
 from .analyst_sql import Sandbox, SqlError
 from .assistant import fingerprint
@@ -24,6 +25,7 @@ WAIT = ("join", "extend")
 
 
 class Ask(Strict):
+    depth: Literal["quick", "deep"] = "quick"
     question: str = Field(min_length=1, max_length=2000)
     lang: Literal["ru", "en"]
     focusId: str = Field(pattern=r"^[a-f0-9]{32}$")
@@ -144,7 +146,7 @@ def history(db, dialog_id, before=None):
         # Keep a rolling window for the model. The entire dialogue stays available locally.
         turns.append({"question": entry["question"], "answer": entry["answer"][:1200],
                       "method": entry["method"][:600],
-                      "sql": [q["sql"][:1500] for q in entry["queries"] if not q["error"]][:3]})
+                      "sql": [q["sql"][:1500] for q in entry["queries"] if q["sql"] and not q["error"]][:3]})
     return turns[::-1], agreements[::-1]
 
 
@@ -194,7 +196,7 @@ class Analyst:
             # Never reuse previous answers or calculated values across snapshots.
             turns = [{"question": t["question"]} for t in turns]
         tables, hidden = project_context(self.owner.context, sources, body.focusId)
-        context = {"lang": body.lang, "question": question, "tables": tables,
+        context = {"lang": body.lang, "depth": body.depth, "question": question, "tables": tables,
                    "previous": turns, "agreements": agreements, "recalculate": bool(body.recalculateId)}
         fit_examples(context)
         return Work(self, project, body, marker, last, sources, hidden, context)
@@ -220,6 +222,7 @@ class Analyst:
             token = new_id()
             self.previews[token] = (now + 600, project, body, task.seal(text))
         return {"prompt": text, "token": token, "tables": task.msg["tables"],
+                "depth": body.depth,
                 "exampleLimit": task.context.get("exampleLimit", 5),
                 "model": task.msg["model"], "limit": 3}
 
@@ -356,10 +359,13 @@ class Work:
         self.project, self.body = project, body
         self.marker, self.last = marker, last
         self.sources, self.hidden, self.context = sources, hidden, context
+        self.schema = DEEP_SCHEMA if body.depth == "deep" else SCHEMA
+        self.timeout = 120 if body.depth == "deep" else 60
         self.thread = body.dialogId or "d" + new_id()
         self.id = "m" + new_id()
         self.msg = {
             "id": self.id, "question": context["question"], "time": timestamp(), "lang": body.lang,
+            "depth": body.depth,
             "state": "running", "phase": "planning", "calls": 0, "limit": 3,
             "model": codex_transport.MODEL, "tables": table_list(sources),
             "answer": "", "limitations": [], "method": "", "next": [], "queries": [],
@@ -375,19 +381,19 @@ class Work:
         self.turn = 0
 
     def seal(self, text):
-        return fingerprint([self.project, self.marker, self.last, text, SCHEMA,
+        return fingerprint([self.project, self.marker, self.last, text, self.schema,
                             codex_transport.MODEL, codex_transport.EFFORT])
 
     def cancel(self):
         self.stop.set()
 
     def remaining(self):
-        return max(.01, 60 - (time.monotonic() - self.start))
+        return max(.01, self.timeout - (time.monotonic() - self.start))
 
     def check(self, force=False):
         require(not self.stop.is_set(), "stopped")
         now = time.monotonic()
-        require(now - self.start < 60, "timeout")
+        require(now - self.start < self.timeout, "timeout")
         if force or now - self.checked >= .5:
             with self.catalog.connection() as db:
                 require(signature(db, self.project) == self.marker, "version_changed")
@@ -458,6 +464,14 @@ class Work:
                 except SqlError as exc:
                     q["error"] = str(exc)
                 q["pending"] = False
+                if self.body.depth == "deep" and q["columns"] == FIELDS:
+                    ru = self.body.lang == "ru"
+                    q["displayColumns"] = (["Период", "Группа", "События", "База расчёта"] if ru else
+                                           ["Period", "Group", "Events", "Eligible"])
+                    source = self.msg["queries"].index(q) + 1
+                    extra = mix_breakdown(q, source, self.body.lang)
+                    if extra:
+                        self.msg["queries"].append(extra)
                 self.save()
         return None
 
@@ -478,14 +492,14 @@ class Work:
             self.save()
             text, results = prompt(self.context, msg)
             try:
-                raw = codex_transport.invoke(self, text, SCHEMA)
+                raw = codex_transport.invoke(self, text, self.schema)
             finally:
                 self.tokens += self.info.get("tokens", 0)
             self.check(True)
             require(msg["calls"] == self.turn, "protocol")
             for query, packet in zip(msg["queries"], results, strict=True):
                 query["sentRows"] = len(packet["rows"])
-            choice = read_decision(raw, results)
+            choice = read_decision(raw, results, self.body.depth)
             if choice.memory and shared(choice.memory) != HIDDEN:
                 self.memory = choice.memory
             if choice.kind != "query":

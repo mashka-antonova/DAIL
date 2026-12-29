@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from server import codex_transport
 from server.analyst import history
+from server.analyst_mix import FIELDS, mix_breakdown
 from server.analyst_plan import render, read_decision, evidence, prompt, MAX_PROMPT_BYTES
 from tests.local_server import local_server
 
@@ -36,6 +37,28 @@ def query(sql):
     return reply("query", queries=[{
         "title": "Продажи", "reason": "Сопоставить регионы", "chart": "bar", "sql": sql,
     }])
+
+
+def deep(kind="answer", **values):
+    return reply(kind, **{"overview": 0, "hypotheses": [], "recommendations": [], **values})
+
+
+class CompositionTests(unittest.TestCase):
+    def test_only_two_complete_comparable_populations(self):
+        source = [["Jan", "A", 72, 80], ["Jan", "B", 8, 20],
+                  ["Mar", "A", 19, 20], ["Mar", "B", 40, 80]]
+        query = {"sql": "SELECT ...", "columns": FIELDS, "rows": source, "error": None, "truncated": False}
+        self.assertEqual(mix_breakdown(query, 2, "en")["rows"], [[80, 59, 86, 6, -27, -21]])
+        for change in [
+                {"truncated": True}, {"error": "failed"}, {"columns": FIELDS[::-1]},
+                {"sql": "SELECT ... LIMIT 4"}, {"rows": source[:3]}, {"rows": source + source},
+                {"rows": source[::-1]}, {"rows": source[:2]}, {"rows": source + [["Sep", "A", 1, 1]]},
+                *[{"rows": [*source[:3], last]} for last in [
+                    ["Mar", "B", 3, 0], ["Mar", "B", 9, 8], ["Mar", "B", -1, 8],
+                    ["Mar", "B", None, 1], ["Mar", None, 1, 1], ["Mar", "B", 1, "7"],
+                ]]]:
+            with self.subTest(change=change):
+                self.assertIsNone(mix_breakdown({**query, **change}, 2, "ru"))
 
 
 def payload(text):
@@ -187,6 +210,95 @@ class AnalystTests(unittest.TestCase):
         ])
         self.assertEqual(adjusted, [[86]])
         self.assertEqual(result["answer"], "С 80% до 59%. При составе января было бы 86%.")
+
+    def test_deep_alternatives_and_local_contribution_survive_restart(self):
+        rows = ["period,segment,purchased"]
+        for month, category, n, events in [
+                ("2026-01","A",80,72), ("2026-01","B",20,8),
+                ("2026-02","A",20,19), ("2026-02","B",80,40)]:
+            rows.extend(f"{month},{category},{int(j<events)}" for j in range(n))
+        preview = self.client.upload("\n".join(rows).encode(), self.project, filename="visits.csv")
+        focus = self.client.confirm(preview, self.project)["datasetId"]
+        self.preview(status=422, depth="other")
+        review = self.preview(question="Почему снизилась конверсия?", depth="deep", focusId=focus)
+        self.assertEqual(review["depth"], "deep")
+        self.assertEqual(self.invoke.call_count, 0)
+        step1 = deep("query", queries=[dict(
+            title="Конверсия", reason="Сравнить общие доли", chart="bar",
+            sql="SELECT c0, count(*), round(100*avg(num(c2)),2) AS rate FROM t2 GROUP BY 1 ORDER BY 1")])
+        step2 = deep("query", queries=[dict(
+            title="Состав", reason="Отделить изменение состава", chart="table",
+            sql="""SELECT trim(c0) AS period_key, 'Сегмент: ' || trim(c1) AS segment_key,
+                   count(CASE WHEN num(c2)=1 THEN 1 END) AS successes, count(*) AS eligible
+                   FROM t2 GROUP BY 1,2 ORDER BY 1,2""")])
+        final = deep(answer="Конверсия изменилась с [[1:1:3]]% до [[1:2:3]]%.",
+                     overview=1, method="Доля визитов с покупкой.",
+                     hypotheses=[dict(title="Сменился состав", status="supported",
+                                      explanation="Вклад состава [[3:1:5]] п. п. При прежних весах [[3:1:3]]%.",
+                                      limitation="Это описательное сравнение."),
+                                 dict(title="Дело в рекламе", status="insufficient",
+                                      explanation="Канал неизвестен.", limitation="Нет разметки.")],
+                     recommendations=[dict(action="Сверить каналы.", basis="Сдвиг [[3:1:5]] п. п.",
+                                           risk="Сезонность.", metric="Доля визитов по каналам.")])
+        result = self.ask(step1, step2, final, token=review["token"])
+        self.assertEqual((result["calls"], result["depth"], result["overviewColumn"]), (3, "deep", 3))
+        self.assertEqual(self.prompts[1]["results"][0]["rows"][1], ["2026-02", 100, 59])
+        local = self.prompts[2]["results"][2]
+        self.assertEqual(local["derivedFrom"], 2)
+        self.assertEqual(local["rows"], [[80, 59, 86, 6, -27, -21]])
+        self.assertEqual(result["hypotheses"][0]["queries"], [3])
+        self.assertEqual(result["hypotheses"][1]["queries"], [])
+        self.assertIn("-27", result["recommendations"][0]["basis"])
+        self.assertFalse(result["unverifiedNumbers"])
+        self.assertTrue(all(call.args[2]["title"] == "DeepDecision" for call in self.invoke.call_args_list))
+        self.restart()
+        self.assertEqual(self.get(self.thread)["messages"], [result])
+        self.assertEqual(self.invoke.call_count, 3)
+
+    def test_deep_rejects_untraceable_hypotheses_and_actions(self):
+        results = [dict(error=None, rows=[[40, 50]])]
+        hypothesis = dict(title="Спрос вырос", status="supported",
+                          explanation="Заказы выросли до [[1:1:2]].", limitation="Неизвестны цены.")
+        rec = dict(action="Проверить цену.", basis="Заказов [[1:1:2]].", risk="Скидки.", metric="Чек.")
+        def finish(h, actions):
+            decision = read_decision(deep(answer="Заказов [[1:1:2]].", method="Сравнили месяцы.",
+                                          hypotheses=[h], recommendations=actions, overview=1), results, "deep")
+            return render(decision, results, "ru")
+        self.assertTrue(finish({**hypothesis, "limitation":"Охват 99%."}, [rec])["unverifiedNumbers"])
+        for h, actions in [
+                ({**hypothesis, "explanation": "Всё хорошо."}, [rec]),
+                ({**hypothesis, "explanation": "[[1:9:1]]"}, [rec]),
+                (hypothesis, []), (hypothesis, [rec]*4), (hypothesis, [{**rec, "basis":"Мы так решили."}]),
+                (hypothesis, [{**rec, "risk":"[[2:1:1]]"}])]:
+            with self.assertRaises(codex_transport.Unavailable):
+                finish(h, actions)
+
+    def test_new_research_after_full_refresh_has_no_old_evidence(self):
+        first = self.ask(query(TOTAL), reply(answer="Ранее [[1:1:2]].", memory=MEMORY))
+        old_thread = self.thread
+        token = self.preview(question="Покажи прогноз")["token"]
+        upload = self.client.upload(
+            b"amount,region,comment,password\n25,S,ok,x\n30,S,ok,y\n",
+            self.project, filename="updated.csv")
+        route = self.table + "/versions/1/refresh"
+        request = {"token": upload["id"], "epoch": 0}
+        self.assertTrue(self.post(route + "/check", request)["reordered"])
+        self.post(route, {**request, "confirm": True})
+        self.assertTrue(self.get(old_thread)["dialog"]["stale"])
+        self.post(self.base + "/ask", {"token": token}, 409)
+        preview = self.preview(recalculateId=first["id"])
+        facts = payload(preview["prompt"])
+        self.assertEqual((facts["tables"][0]["version"], facts["tables"][0]["rows"]), (2, 2))
+        self.assertTrue(facts["recalculate"])
+        self.assertEqual(facts["results"], [])
+        self.assertNotIn("Ранее", preview["prompt"])
+        self.assertNotIn(TOTAL, preview["prompt"])
+        self.assertEqual(self.invoke.call_count, 2)
+        fresh = self.ask(query("SELECT sum(num(c1)) FROM t1"), reply(answer="Теперь [[1:1:1]]."),
+                         token=preview["token"])
+        self.assertEqual(fresh["answer"], "Теперь 55.")
+        self.assertNotEqual(old_thread, self.thread)
+        self.assertEqual(self.get(old_thread)["messages"][0]["answer"], first["answer"])
 
     def test_poll_only_changed_messages_and_refresh_version_state(self):
         first = self.ask(query(TOTAL), reply(answer="[[1:1:1]]"))

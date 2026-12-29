@@ -3,8 +3,6 @@ import { useDail } from '../ui.tsx'
 import {
   get,
   dimensions,
-  post,
-  recordPath,
   type Overview,
   type Dataset,
   type Saved,
@@ -12,9 +10,9 @@ import {
   problem,
 } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
-import { Notice, tableLabels } from '../projects/shared.tsx'
-import type { Task } from './studies.ts'
-import { analytical, fromHome, withAssistant } from '../analysis/open.ts'
+import { Notice, tableLabels, useCurrentScreen } from '../projects/shared.tsx'
+import type { Mode } from '../analysis/AnalysisMode.tsx'
+import { fromHome } from '../analysis/open.ts'
 
 type Source = Saved & { name: string; versionId: number; epoch: number }
 let upload: Source | undefined
@@ -30,45 +28,15 @@ export function useSelection() {
   const [busy, set] = useState(false)
   const [error, warn] = useState<Issue>()
   const { state, send } = useDail()
-  async function start() {
+  const currentScreen = useCurrentScreen()
+  async function start(mode: Mode) {
     if (!selected || busy) return
     set(true)
     warn(undefined)
-    const path =
-      recordPath(selected.projectId, selected.datasetId) +
-      '/versions/' +
-      selected.versionId +
-      '/investigations'
     try {
-      if (withAssistant() || analytical(state.draft)) {
-        const route = await fromHome(selected, state.draft, state.mode === 'quick')
-        send({ type: 'draft', value: '' })
-        navigate(route)
-        return
-      }
-      const task = await post<Task>(path, {
-        question: state.draft,
-        mode: state.mode,
-        epoch: selected.epoch,
-      })
+      const route = await fromHome(selected, state.draft, mode)
+      if (!currentScreen()) return
       send({ type: 'draft', value: '' })
-      const route =
-        'project/' +
-        selected.projectId +
-        '/' +
-        selected.datasetId +
-        '/study/' +
-        task.id +
-        '/' +
-        selected.versionId
-      if (state.mode === 'quick' && !task.clarification) {
-        try {
-          await post(path + '/' + task.id + '/answer', { epoch: task.epoch, revision: task.revision })
-        } catch {
-          navigate(route)
-          return
-        }
-      }
       navigate(route)
     } catch (e) {
       warn(problem(e))

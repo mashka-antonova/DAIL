@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useDail } from '../ui.tsx'
-import { Tabs } from '../analysis/Analysis.tsx'
+import { Tabs } from '../analysis/Workspace.tsx'
 import { DictionaryAgent } from '../analysis/DictionaryAgent.tsx'
 import { Findings } from '../analysis/Findings.tsx'
 import type { Result } from '../analysis/types.ts'

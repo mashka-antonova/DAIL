@@ -60,6 +60,10 @@ def owned_paths(root: Path, dataset, inventory):
         if not isinstance(number, int) or number < 2:
             raise Problem("storage", 503)
         files.append(folder / f"v{number}.parquet")
+    for number in inventory.get("uploads", []):
+        if number not in inventory["versions"]:
+            raise Problem("storage", 503)
+        files.append(folder / f"v{number}.csv")
     for key in inventory["previews"]:
         files.append(root / "previews" / (safe_id(key) + ".parquet"))
     for key in inventory["audits"]:
@@ -147,6 +151,8 @@ def remove(catalog, questions, project_id, body, dataset=None):
                 name: [r[0] for r in db.execute(sql, (item,))]
                 for name, sql in (
                     ("versions", "SELECT versionId FROM table_versions WHERE dataset=?"),
+                    ("uploads", "SELECT versionId FROM table_versions WHERE dataset=? "
+                                "AND json_extract(info,'$.operation')='refresh'"),
                     ("previews", "SELECT id FROM version_previews WHERE dataset=?"),
                     ("audits", "SELECT id FROM quality_runs WHERE dataset=?"),
                 )
@@ -183,6 +189,38 @@ def router(catalog, questions, analyst):
             db.execute(
                 "UPDATE projects SET name=?, updatedAt=? WHERE id=?", (name, timestamp(), project_id)
             )
+        return {"name": name}
+
+    @routes.post("/projects/{project_id}/datasets/{dataset_id}/rename")
+    def rename_table(project_id: str, dataset_id: str, body: Rename):
+        name = body.name.strip()
+        if not name or any(ord(char) < 32 for char in name):
+            raise Problem("table_name")
+        with catalog.lock, catalog.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            check_project(catalog, db, project_id, body)
+            row = db.execute("SELECT name,metadata,activeVersionId FROM datasets "
+                             "WHERE projectId=? AND id=?", (project_id, dataset_id)).fetchone()
+            if not row:
+                raise Problem("table_missing", 404)
+            if name == row["name"]:
+                return {"name": name}
+            if any(name.casefold() == label.casefold() for (label,) in db.execute(
+                "SELECT name FROM datasets WHERE projectId=? AND id<>?", (project_id, dataset_id)
+            )):
+                raise Problem("table_name")
+            # Only the display name changes. The first upload's actual name
+            # stays pinned for byte-exact downloads, even on older projects.
+            meta = json.loads(row["metadata"])
+            meta.setdefault("fileName", row["name"])
+            db.execute("UPDATE datasets SET name=?,metadata=?,epoch=epoch+1 WHERE id=?",
+                       (name, json.dumps(meta, ensure_ascii=False), dataset_id))
+            now = timestamp()
+            db.execute("UPDATE projects SET updatedAt=? WHERE id=?", (now, project_id))
+            db.execute("UPDATE version_previews SET state='stale' WHERE dataset=? AND state='ready'",
+                       (dataset_id,))
+            db.execute("INSERT INTO events(projectId,datasetId,kind,time,durationMs,inputVersion) "
+                       "VALUES (?,?,'rename_table',?,0,?)", (project_id,dataset_id,now,row["activeVersionId"]))
         return {"name": name}
 
     @routes.post("/projects/{project_id}/delete")

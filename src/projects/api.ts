@@ -27,6 +27,9 @@ export type Metadata = Settings & {
 export type Preview = Metadata & { sample: string[][] }
 export type Dataset = Metadata & {
   createdAt: string
+  versionCreatedAt: string
+  fileName: string
+  sourceVersionId: number
   versionId: number
   activeVersionId: number
   epoch: number
@@ -39,6 +42,8 @@ export type EventItem = {
   time: string
   kind:
     | 'import'
+    | 'refresh'
+    | 'rename_table'
     | 'create'
     | 'propose'
     | 'preview'
@@ -52,6 +57,7 @@ export type EventItem = {
   inputVersion: number | null
   outputVersion: number | null
   status: string
+  source?: Pick<Dataset, 'fileName' | 'rows' | 'bytes'>
   datasetId: string | null
   durationMs: number
 }
@@ -96,14 +102,15 @@ export const post = <T>(path: string, body: object, signal?: AbortSignal) =>
   })
 export const importsPath = (scope?: string) => (scope ? '/projects/' + scope : '') + '/imports'
 export function prepare(
-  file: File,
+  file: File | { name: string },
   scope: string | undefined,
   settings: Settings,
   signal: AbortSignal,
+  draft?: { batch: string; slot: string; previous?: string },
 ) {
-  return request<Preview>(importsPath(scope) + '?' + new URLSearchParams(settings), {
+  return request<Preview>(importsPath(scope) + '?' + new URLSearchParams({ ...settings, ...draft }), {
     method: 'POST',
-    body: file,
+    body: file instanceof File ? file : undefined,
     signal,
     headers: {
       'X-DAIL-Filename': encodeURIComponent(file.name),
@@ -176,8 +183,8 @@ export function describe(error: Issue, t: T) {
       'The dictionary changed. Refresh and check the description.',
     ),
     version_changed: t(
-      'В другой вкладке сменилась версия. Обнови страницу и проверь выбранную версию.',
-      'The version changed in another tab. Refresh and check your selection.',
+      'В другой вкладке изменили версию или название таблицы. Обнови страницу и проверь выбор.',
+      'The table version or name changed in another tab. Refresh and check your selection.',
     ),
     preview_stale: t(
       'Предпросмотр уже закрыт или версия изменилась. Обнови страницу и создай новый предпросмотр.',
@@ -236,6 +243,18 @@ export function describe(error: Issue, t: T) {
     table_missing: t(
       'В этом проекте такой таблицы нет. Вернись к обзору.',
       'Table not found in this project. Return to the overview.',
+    ),
+    table_name: t(
+      'Введи непустое название таблицы, которое ещё не занято в проекте.',
+      'Choose a non-empty table name that is not already in use in this project.',
+    ),
+    refresh_columns: t(
+      'Столбцы выгрузки не совпадают со столбцами таблицы. Проверь заголовки и разделитель.',
+      'The CSV columns do not match the table. Check headers and delimiter.',
+    ),
+    different_sources: t(
+      'В версиях разные исходные файлы. Сравнить ячейки по номерам строк нельзя.',
+      'Different source files. Cells cannot be compared by row position.',
     ),
     expired: t(
       'Время предварительного просмотра истекло. Прочитай файл ещё раз.',

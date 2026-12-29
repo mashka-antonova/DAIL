@@ -425,7 +425,7 @@ function Conversation({
   const enabled = config.value?.enabled
   const section = {
     table: t('Таблица', 'Table'),
-    study: t('Исследование', 'Research'),
+    study: t('Пошаговая проверка', 'Step-by-step check'),
     quality: t('Качество данных', 'Data quality'),
     finding: t('Проблема', 'Finding'),
     preparation: t('Подготовка', 'Preparation'),
@@ -605,7 +605,7 @@ function Conversation({
         >
           {research
             ? t('К вопросу по таблице', 'Back to table question')
-            : t('План и история исследований', 'Plans and investigation history')}
+            : t('Планы и история проверок', 'Plans and check history')}
         </button>
       )}
       {research && (
@@ -643,7 +643,7 @@ function Conversation({
           </div>
           {selected && (
             <button type="button" className="link" onClick={local}>
-              {t('Открыть исследование', 'Open research')} ↗
+              {t('Открыть пошаговую проверку', 'Open step-by-step check')} ↗
             </button>
           )}
           {tasks.error && <Notice error={tasks.error} retry={tasks.refresh} />}
@@ -810,7 +810,7 @@ function Conversation({
                     <button className="outline" type="button" disabled={busy} onClick={local}>
                       {task
                         ? t('К этапам', 'View steps')
-                        : t('Создать исследование', 'Create an investigation')}
+                        : t('Создать план проверки', 'Create check plan')}
                     </button>
                     {enabled && (
                       <button
@@ -831,8 +831,8 @@ function Conversation({
                   {!enabled && (
                     <small>
                       {t(
-                        'Для расчёта открой «Анализ». В «Исследованиях» проверяй данные по шагам.',
-                        'Use Analysis for a calculation or Investigations for a step-by-step check.',
+                        'В «Анализе» можно выбрать «Ручной расчёт» или «Пошаговую проверку». Оба режима работают без ИИ.',
+                        'Open Analysis and choose Manual calculation or Step-by-step check. Both work without AI.',
                       )}
                     </small>
                   )}

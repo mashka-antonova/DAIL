@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field
 
 from .import_csv import BATCH_ROWS, CODECS, PAGE_SIZE, Problem
+from .refresh import Check, Refresh
 from .transforms import Preview, Strict, difference
 
 
@@ -69,6 +70,14 @@ def router(service):
     def activate(body: Activation, data=selected):
         return service.activate(data, body.epoch)
 
+    @routes.post("/{version_id}/refresh/check")
+    def check_upload(body: Check, data=selected):
+        return service.refresh(data, body, check_only=True)
+
+    @routes.post("/{version_id}/refresh")
+    def refresh_table(body: Refresh, data=selected):
+        return service.refresh(data, body, check_only=False)
+
     @routes.post("/{version_id}/previews")
     def preview(body: Preview, data=selected):
         return service.preview(data, body)
@@ -98,6 +107,8 @@ def router(service):
         data=selected,
     ):
         target = catalog.dataset(data["projectId"], data["id"], other)
+        if target["sourceVersionId"] != data["sourceVersionId"]:
+            raise Problem("different_sources", 409)
         return difference(
             catalog.snapshot(data),
             catalog.snapshot(target),
@@ -115,7 +126,7 @@ def router(service):
     def export(encoding: Encoding = "utf-8", data=selected):
         path = catalog.snapshot(data)
         check_encoding(path, data, encoding)
-        name = data["name"][:-4] + "-" + data["version"] + ".csv"
+        name = data["fileName"][:-4] + "-" + data["version"] + ".csv"
         return StreamingResponse(
             chunks(path, data, encoding),
             media_type=f"text/csv; charset={encoding}",

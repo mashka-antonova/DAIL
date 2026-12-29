@@ -135,8 +135,8 @@ export function Clarify({ task, save, busy }: { task: Task; save: Save; busy: bo
             )
           : clarification === 'unsupported'
             ? t(
-                'Для сумм, средних, отбора записей и динамики перейди в «Анализ». Здесь можно выбрать этап проверки качества или сравнения частот.',
-                'Open Analysis for totals, averages, record filters and trends. Here you can choose a quality or frequency step.',
+                'В «Ручном расчёте» доступны суммы, средние, отбор записей и динамика. Здесь можно проверить качество или сравнить частоты.',
+                'Use Manual calculation for totals, averages, record filters and trends. Here you can choose a quality or frequency step.',
               )
             : t(
                 'Выбери один столбец для расчёта. Исходная таблица сохранится без изменений.',

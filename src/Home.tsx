@@ -3,10 +3,11 @@ import { source } from './core/demo.ts'
 import { stageName } from './core/words.ts'
 import { ErrorMessage, Icon, Modes, dateText, now, useDail } from './ui.tsx'
 import { live } from './projects/api.ts'
+import { ImportDrafts } from './projects/ImportDrafts.tsx'
 import { Recent, NewProjectLink } from './projects/Projects.tsx'
 import { CodexSettings } from './assistant/Codex.tsx'
 import { PickSource, useSelection } from './assistant/Start.tsx'
-import { AnalysisMode } from './analysis/AnalysisMode.tsx'
+import { AnalysisMode, type Mode } from './analysis/AnalysisMode.tsx'
 import { preferAssistant, withAssistant } from './analysis/open.ts'
 import { useState } from 'react'
 import { navigate } from './projects/library.ts'
@@ -42,24 +43,30 @@ export function Home() {
   const { state, send, t, library } = useDail()
   const sourceChoice = useSelection()
   const { selected } = sourceChoice
-  const [analyst, setAnalyst] = useState(withAssistant)
+  const [mode, setMode] = useState<Mode>(() => (withAssistant() ? 'ai' : 'manual'))
   const [picker, open] = useState(false)
   const available = live && library.items.value?.some((p) => p.tableCount)
   const quick = state.mode === 'quick'
-  const placeholder = quick
-    ? t('Что ты хочешь узнать из файла?', 'What would you like to know about the file?')
-    : selected
+  const placeholder =
+    selected && mode === 'study'
       ? t(
-          'Что посчитать? Например, сумму продаж по регионам',
-          'What should we calculate? For example, total sales by region',
+          'Например, в каких столбцах есть пропуски?',
+          'For example, which columns have missing values?',
         )
-      : t(
-          'Например, почему в декабре снизился средний чек?',
-          'For example, why did average basket value fall in December?',
-        )
+      : selected && mode === 'manual'
+        ? t(
+            'Что посчитать? Например, сумму продаж по регионам',
+            'What should we calculate? For example, total sales by region',
+          )
+        : !selected && quick
+          ? t('Что ты хочешь узнать из файла?', 'What would you like to know about the file?')
+          : t(
+              'Например, почему в декабре снизился средний чек?',
+              'For example, why did average basket value fall in December?',
+            )
   function start() {
     if (selected) {
-      void sourceChoice.start()
+      void sourceChoice.start(mode)
       return
     }
     if (available && !state.attached) {
@@ -84,16 +91,19 @@ export function Home() {
         </h1>
       </div>
       <div className="composer">
-        {selected && (
+        {selected ? (
           <AnalysisMode
-            ai={analyst}
-            choose={(ai) => {
-              preferAssistant(ai)
-              setAnalyst(ai)
+            mode={mode}
+            choose={(next) => {
+              if (!sourceChoice.busy) {
+                if (next !== 'study') preferAssistant(next === 'ai')
+                setMode(next)
+              }
             }}
           />
+        ) : (
+          <Modes />
         )}
-        {(!selected || !analyst) && <Modes />}
         <textarea
           rows={2}
           maxLength={400}
@@ -152,8 +162,14 @@ export function Home() {
           )}
           <span className="spacer" />
           <button className="primary" disabled={sourceChoice.busy} onClick={start}>
-            {selected && analyst
-              ? t('К аналитику', 'Ask analyst')
+            {selected
+              ? mode === 'ai'
+                ? t('К аналитику', 'Ask analyst')
+                : mode === 'study'
+                  ? t('К проверке', 'Open check')
+                  : state.draft.trim()
+                    ? t('Получить ответ', 'Get answer')
+                    : t('К расчёту', 'Open calculation')
               : quick
                 ? t('Получить ответ', 'Get answer')
                 : t('Составить план', 'Build a plan')}
@@ -164,6 +180,7 @@ export function Home() {
         {sourceChoice.error && <Notice error={sourceChoice.error} />}
       </div>
       {picker && <PickSource choose={sourceChoice.select} close={() => open(false)} />}
+      {live && <ImportDrafts />}
       <div className="recent">
         <div className="listtitle">
           <h2>{t('Недавние проекты', 'Recent projects')}</h2>
@@ -270,8 +287,8 @@ export function OtherPage() {
               </ol>
               <p>
                 {t(
-                  'В «Словаре данных» можно узнать, что означает одна строка и какие поля её описывают. Для пошагового плана открой «Исследования». Диалоги с аналитиком общие для всех таблиц проекта. Прежние вопросы к одной таблице ищи в «Ручном расчёте».',
-                  'Open Data dictionary to understand what a row represents and what its fields mean. Use Investigations for a step-by-step plan. Conversations span the entire project. Older single-table questions are in Manual calculation.',
+                  'В «Словаре данных» можно узнать, что означает одна строка. В «Анализе» ИИ видит таблицы проекта. «Ручной расчёт» работает с одной таблицей. В «Пошаговой проверке» можно проверить пропуски, сравнить группы и открыть сохранённые планы.',
+                  'Open Data dictionary to learn what a row represents. In Analysis, the AI analyst works across the project. Manual calculation uses one table. Choose Step-by-step check to inspect missing data, compare groups and open saved plans.',
                 )}
               </p>
               <div className="bar">

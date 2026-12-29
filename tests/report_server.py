@@ -104,6 +104,32 @@ def analyst(control, data):
 
 
 def invoke(control, prompt, schema):
+    if schema["title"] == "DeepDecision":
+        data = json.loads(prompt.rsplit("DATA\n", 1)[1])
+        assert data["depth"] == "deep"
+        control.sending()
+        decision = dict(kind="query", method="Сравнили долю пропусков внутри каждого города.",
+                        answer="", queries=[], limitations=[], next=[], memory="",
+                        overview=0, hypotheses=[], recommendations=[])
+        if not data["results"]:
+            decision["queries"].append(dict(
+                title="Пропуски по городам", reason="Сравнить группы с учётом их размера.", chart="bar",
+                sql='SELECT c1, count(*) AS всего, round(100.0*(count(*)-count(c2))/count(*),2) AS "Доля, %" FROM t1 GROUP BY c1 ORDER BY 1'))
+        else:
+            decision.update(kind="answer", overview=1,
+                            answer="Доля пропусков дохода выше в первом городе. [[1:1:1]] — [[1:1:3]]%, [[1:2:1]] — [[1:2:3]]%.",
+                            hypotheses=[
+                                dict(title="Доля пропусков различается по городам", status="supported",
+                                     explanation="Доля пропусков [[1:1:3]]% против [[1:2:3]]%. В группах [[1:1:2]] и [[1:2:2]] записей.",
+                                     limitation="Сравнение не объясняет механизм пропусков."),
+                                dict(title="Дело в методе сбора", status="insufficient",
+                                     explanation="Нет сведений о каналах сбора данных.",
+                                     limitation="Нужен журнал загрузки.")],
+                            recommendations=[dict(action="Сверить анкеты с журналом загрузки.",
+                                basis="В первом городе отсутствует [[1:1:3]]% значений.",
+                                risk="Часть анкет могла не требовать ответа.",
+                                metric="Доля заполненных анкет по каналам.")])
+        return json.dumps(decision)
     if schema["title"] == "AnalystDecision":
         return analyst(control, json.loads(prompt.rsplit("DATA\n", 1)[1]))
     assert all(value not in prompt for value in (

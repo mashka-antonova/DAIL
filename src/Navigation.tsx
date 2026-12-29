@@ -51,8 +51,9 @@ function Plan() {
 export function Navigation() {
   const { state, send, t, library } = useDail()
   const [open, setOpen] = useState(false)
+  const section = library.path.split('/')[3]
   const pageShown =
-    library.path.split('/')[3] === 'analysis'
+    section === 'analysis' || section === 'study'
       ? 'analysis'
       : library.screen
         ? library.screen === 'import'
@@ -107,8 +108,11 @@ export function Navigation() {
             {library.screen === 'project' && library.id && library.table && (
               <button
                 type="button"
-                onClick={() => navigate('project/' + library.id + '/' + library.table + '/analysis')}
-                aria-current={library.path.split('/')[3] === 'analysis' ? 'page' : undefined}
+                onClick={() => {
+                  if (pageShown !== 'analysis')
+                    navigate('project/' + library.id + '/' + library.table + '/analysis')
+                }}
+                aria-current={pageShown === 'analysis' ? 'page' : undefined}
               >
                 <Icon>▥</Icon>
                 {t('Анализ данных', 'Data analysis')}

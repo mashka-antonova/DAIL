@@ -15,7 +15,7 @@ import { Notice, tableLabels, useCurrentScreen } from './shared.tsx'
 import './management.css'
 
 export type Operation = { project: Overview } & (
-  { kind: 'rename' | 'project' } | { kind: 'table'; data: Dataset }
+  { kind: 'rename' | 'project' } | { kind: 'table' | 'renameTable'; data: Dataset }
 )
 
 export function ManageDialog({
@@ -30,8 +30,10 @@ export function ManageDialog({
   const { t, state, library } = useDail()
   const currentScreen = useCurrentScreen()
   const { project, kind } = operation
-  const table = operation.kind === 'table' ? operation.data : undefined
-  const [name, rename] = useState(project.name)
+  const table = 'data' in operation ? operation.data : undefined
+  const renaming = kind === 'rename' || kind === 'renameTable'
+  const currentName = table?.name ?? project.name
+  const [name, rename] = useState(currentName)
   const [error, fail] = useState<Issue>()
   const [busy, working] = useState(false)
   const [pending, warn] = useState(false)
@@ -59,7 +61,7 @@ export function ManageDialog({
     working(true)
     fail(undefined)
     try {
-      if (kind === 'rename') {
+      if (renaming) {
         await post(base + '/rename', { updatedAt, name: name.trim() })
       } else {
         const result = await post<{ cleanupPending: boolean }>(base + '/delete', {
@@ -105,15 +107,17 @@ export function ManageDialog({
       ) : (
         <form className="dialog-body" onSubmit={submit}>
           <h2 id="pm-title">
-            {kind === 'rename'
-              ? t('Переименовать проект', 'Rename project')
+            {renaming
+              ? table
+                ? t('Переименовать таблицу', 'Rename table')
+                : t('Переименовать проект', 'Rename project')
               : table
                 ? t('Удалить таблицу?', 'Delete table?')
                 : t('Удалить проект?', 'Delete project?')}
           </h2>
-          {kind === 'rename' ? (
+          {renaming ? (
             <label>
-              {t('Название проекта', 'Project name')}
+              {table ? t('Название таблицы', 'Table name') : t('Название проекта', 'Project name')}
               <input
                 required
                 maxLength={120}
@@ -121,6 +125,11 @@ export function ManageDialog({
                 disabled={busy}
                 onChange={(e) => rename(e.target.value)}
               />
+              {table && (
+                <small className="caption">
+                  {t('Имя CSV останется прежним', 'CSV name stays the same')} · {table.fileName}
+                </small>
+              )}
             </label>
           ) : (
             <>
@@ -132,7 +141,7 @@ export function ManageDialog({
                         project.name,
                         table.version,
                         dimensions(table, state.lang),
-                        when(table.createdAt, state.lang),
+                        when(table.versionCreatedAt, state.lang),
                       ].join(' · ')
                     : t('Таблиц', 'Tables') + ' · ' + project.datasets.length}
                 </span>
@@ -161,11 +170,13 @@ export function ManageDialog({
             <button type="button" className="outline" disabled={busy} onClick={close}>
               {t('Отмена', 'Cancel')}
             </button>
-            {kind === 'rename' ? (
+            {renaming ? (
               <button
                 type="submit"
                 className="primary"
-                disabled={busy || !name.trim() || name.trim() === project.name}
+                disabled={
+                  busy || !name.trim() || name.trim() === currentName || name.trim().length > 120
+                }
               >
                 {t('Сохранить название', 'Save name')}
               </button>

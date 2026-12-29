@@ -1,0 +1,30 @@
+#dail-solstice .qa-mode {
+  @media (max-width: 575px) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 2px;
+    padding: 3px;
+    button {
+      padding: 8px 3px;
+      font-size: 12px;
+      text-wrap: balance;
+    }
+    svg {
+      display: none;
+    }
+  }
+}
+
+#dail-solstice .library nav.qa-tabs {
+  @container (max-width: 650px) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    button {
+      grid-column: span 2;
+      text-wrap: balance;
+    }
+    button:nth-child(n + 4) {
+      grid-column: span 3;
+    }
+  }
+}

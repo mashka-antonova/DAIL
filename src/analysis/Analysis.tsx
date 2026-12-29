@@ -2,14 +2,14 @@ import { useState, useRef, useEffect } from 'react'
 import { useDail } from '../ui.tsx'
 import { get, post, problem, when, type Dataset, type Overview, type Issue } from '../projects/api.ts'
 import { navigate, useResource } from '../projects/library.ts'
-import { Back, Loading, Notice, tableLabels } from '../projects/shared.tsx'
+import { Loading, Notice } from '../projects/shared.tsx'
 import { baseFor } from '../assistant/Ask.tsx'
 import { useEntries } from '../assistant/Context.tsx'
 import { Builder, describe, starters } from './fields.tsx'
 import { Report } from './Report.tsx'
 import { Analyst } from './Analyst.tsx'
 import { Advisor } from './Advisor.tsx'
-import { AnalysisMode } from './AnalysisMode.tsx'
+import { WorkspaceHeader } from './Workspace.tsx'
 import { blankSpec, type Draft, type Spec } from './types.ts'
 import { requestId, takeText, withAssistant, preferAssistant, openAnalysis } from './open.ts'
 import './analysis.css'
@@ -17,110 +17,19 @@ import './analysis.css'
 type Item = { id: string; question: string; time: string; ready: number }
 type Props = { data: Dataset; project: Overview; questionId?: string }
 
-export function Tabs({
-  table,
-  active,
-}: {
-  table: string
-  active: 'table' | 'analysis' | 'dictionary'
-}) {
-  const { t } = useDail()
-  const areas = [
-    ['table', t('Таблица', 'Table')],
-    ['quality', t('Качество данных', 'Data quality')],
-    ['prepare', t('Подготовка', 'Preparation')],
-    ['analysis', t('Анализ', 'Analysis')],
-    ['dictionary', t('Словарь данных', 'Data dictionary')],
-    ['study', t('Исследования', 'Investigations')],
-  ]
-  return (
-    <nav className="qa-tabs" aria-label={t('Работа с таблицей', 'Table workspace')}>
-      {areas.map(([id, label]) => (
-        <button
-          type="button"
-          key={id}
-          aria-current={active === id ? 'page' : undefined}
-          onClick={() => navigate(table + (id === 'table' ? '' : '/' + id))}
-        >
-          {id === 'analysis' && (
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <path
-                d="M2 14V8m6 6V2m6 12V5"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          )}
-          {label}
-        </button>
-      ))}
-    </nav>
-  )
-}
-
 export function Analysis({ data, project, questionId }: Props) {
-  const { t, state } = useDail()
+  const { library } = useDail()
   const table = 'project/' + project.id + '/' + data.id
-  const tableName = tableLabels(project.datasets)
   const dialogId = questionId?.match(/^d[a-f0-9]{32}$/)?.[0]
   const ai = questionId ? !!dialogId || questionId === 'chat' : withAssistant()
   return (
     <>
-      <Back onClick={() => navigate('project/' + project.id)}>
-        {t('Обзор проекта', 'Project overview') + ' · ' + project.name}
-      </Back>
-      <div className="project-head qa-head">
-        <div>
-          <span className="minor">
-            {ai
-              ? t('Рабочие таблицы проекта', 'Working tables in the project') +
-                ' · ' +
-                project.datasets.length
-              : t('Рабочая версия', 'Working version') +
-                ' · ' +
-                data.version +
-                ' · ' +
-                t('Записей', 'Records') +
-                ' · ' +
-                data.rows.toLocaleString(state.lang)}
-          </span>
-          <h1>{t('Анализ данных', 'Data analysis')}</h1>
-        </div>
-        {project.datasets.length > 1 ? (
-          <label>
-            {ai ? t('Основная таблица', 'Primary table') : t('Таблица для анализа', 'Table to analyze')}
-            <select
-              value={data.id}
-              onChange={(e) =>
-                navigate(
-                  'project/' +
-                    project.id +
-                    '/' +
-                    e.target.value +
-                    '/analysis/' +
-                    (ai ? dialogId || 'chat' : 'manual'),
-                )
-              }
-            >
-              {project.datasets.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {tableName(d)} · {d.version}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <b>{data.name}</b>
-        )}
-      </div>
-      <Tabs table={table} active="analysis" />
-      <AnalysisMode
-        ai={ai}
-        choose={(next) => {
-          preferAssistant(next)
-          if (next !== ai) navigate(table + '/analysis/' + (next ? 'chat' : 'manual'))
-        }}
+      <WorkspaceHeader
+        data={data}
+        project={project}
+        dialogId={dialogId}
+        mode={ai ? 'ai' : 'manual'}
+        savedVersion={library.path.split('/')[5]}
       />
       {ai ? (
         <Analyst data={data} project={project} table={table} dialogId={dialogId} />

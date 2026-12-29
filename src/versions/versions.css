@@ -108,7 +108,7 @@
       text-align: left;
       min-height: 36px;
     }
-    .version-tools > .vt-line:first-child > :first-child:nth-last-child(3) {
+    .version-tools > .vt-line:first-child > :first-child:nth-last-child(5) {
       grid-column: 1 / -1;
     }
     .vt-history summary span + span {

@@ -35,6 +35,14 @@ class AnalystQueries(unittest.TestCase):
     def open(self, check=lambda: None, hidden=None):
         return self.enterContext(Sandbox(self.sources, check, hidden))
 
+    def test_group_labels_allow_only_short_literal_prefixes_or_suffixes(self):
+        box = self.open()
+        rows = box.execute("SELECT 'Group ' || c0, c1 || '!' FROM t1 WHERE c0 = 'S' ORDER BY c1")["rows"]
+        self.assertEqual(rows, [["Group S", "A!"], ["Group S", "C!"]])
+        for expression in ("c0 || c1", "c0 || '" + "x" * 65 + "'"):
+            with self.subTest(expression=expression), self.assertRaisesRegex(SqlError, "short literal"):
+                box.inspect(f"SELECT {expression} FROM t1")
+
     def test_parent_values_cannot_be_summed_over_repeating_lines(self):
         self.write("t1", [("A", "30"), ("B", "15")])
         self.write("t2", [("A", "10"), ("A", "20"), ("B", "15")])

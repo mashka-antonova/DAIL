@@ -24,7 +24,8 @@ numbers (DECIMAL with point OR comma; space thousands). Compare count(num(c1)) w
 count(c1) for coverage. day_value(c2) strips time; use stamp_value(c2) for local timestamps
 (YYYY-MM-DD or DD.MM.YYYY with optional HH:MM:SS and microseconds). Invalid values return
 NULL. For elapsed hours use date_diff('microsecond',stamp_value(c2),stamp_value(c3))/3600000000.
-Preserve raw id strings. Aliases should describe the result. Return up to 100 rows,
+Preserve raw id strings. Use raw group labels. Only a short literal prefix or suffix
+is allowed with ||. Aliases should describe the result. Return up to 100 rows,
 20 columns. Use WHERE, CASE, count, count(distinct ...), sum, avg, min/max, stddev,
 median(num(c1)) for a numeric median (plain aggregate only, use CASE inside for conditions),
 count(distinct (c0,c1)) for pairs (filter out rows with missing key parts if appropriate),
@@ -59,7 +60,7 @@ AGGREGATES = set("""
 """.split())
 FUNCTIONS = AGGREGATES | set("""
     row row_number rank dense_rank percent_rank cume_dist lag lead ntile first_value last_value
-    + - * / // % ** ^ ~~ !~~ ~~* !~~* abs round floor ceil ceiling sqrt pow power exp log ln
+    + - * / // % ** ^ || ~~ !~~ ~~* !~~* abs round floor ceil ceiling sqrt pow power exp log ln
     sign trunc greatest least nullif if num day_value trim ltrim rtrim upper lower length
     left right substr substring contains starts_with ends_with year month day hour minute second stamp_value
     quarter week dayofweek isodow dayname monthname date_diff datediff date_part date_trunc
@@ -88,6 +89,13 @@ def _expression(value, functions):
                  "Unsupported function or cast. Use only scalar and aggregate functions from the guide.")
         if cls != "TYPE":
             functions.add(name)
+        if name == "||":
+            # A label such as 'Group ' || trim(c1) needs no general-purpose
+            # concatenation of two unbounded expressions.
+            args = [a.get("expression", {}).get("literal", {}) for a in value.get("arguments", [])]
+            _require(len(args) == 2 and any(
+                a.get("kind") == "STRING" and len(a.get("text", "")) <= 64 for a in args
+            ), "For group labels use a column directly or add a short literal prefix.")
         if name in {"min", "max", "first", "last"}:
             _require(len(value.get("arguments", [])) == 1)
     if cls == "STAR":

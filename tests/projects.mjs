@@ -301,6 +301,7 @@ try {
   await checkBatchImport()
   await checkDelayedSaves()
   await checkPartialBatch()
+  await checkDrafts()
   if (process.argv.includes('--large')) await checkLargeUpload()
   await click('Взять пример')
   await click('Быстрый ответ')
@@ -363,6 +364,7 @@ async function checkBatchImport() {
     await shot('batch-import-error')
     await page.setViewportSize({ width: 1366, height: 768 })
     await click('Убрать из списка')
+    await broken.waitFor({ state: 'detached' })
     assert.equal(await broken.count(), 0)
     assert.equal(await items.count(), 2)
     assert.ok(await save.isEnabled())
@@ -527,6 +529,52 @@ async function checkPartialBatch() {
   console.log(
     'Late confirmations, interrupted batch retry and distinguishing duplicate filenames passed.',
   )
+}
+async function checkDrafts() {
+  // The delayed save left a complete second preview and exactly one committed table.
+  await page.context().close()
+  await stop()
+  await start()
+  page = await open()
+  const pending = page.locator('.import-draft').filter({ hasText: 'Пакет с задержкой' })
+  await pending.waitFor()
+  assert.match(await pending.innerText(), /В проекте 1.*В черновике 1/)
+  await page.setViewportSize({ width: 320, height: 710 })
+  await shot('drafts-mobile')
+  await pending.getByRole('button', { name: 'Продолжить загрузку' }).click()
+  await page.locator('.batch-files').waitFor()
+  assert.match(await page.locator('.save-area').innerText(), /Сохранено · 1 \/ 2/)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await click(/^Сохранить таблицы · 1/)
+  await page.locator('.dataset-list').waitFor()
+  assert.equal(await page.locator('.dataset-entry').count(), 2)
+  await click('Главная')
+  await click('Добавить данные')
+  await input().setInputFiles([
+    { name: 'Готовый.csv', mimeType: 'text/csv', buffer: sample },
+    { name: 'Повторить.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1\n') },
+  ])
+  await page.getByText(/Файлов проверено\s*·\s*2 \/ 2/).waitFor()
+  const settings = page.waitForResponse(/import-drafts\/[^/]+\/settings$/)
+  await page.getByLabel('Название проекта').fill('Отложенная загрузка')
+  await settings
+  await click('Продолжить позже')
+  const draft = page.locator('.import-draft').filter({ hasText: 'Отложенная загрузка' })
+  await draft.waitFor()
+  await draft.getByRole('button', { name: 'Продолжить загрузку' }).click()
+  await page.locator('.batch-files').waitFor()
+  assert.equal(await page.getByLabel('Название проекта').inputValue(), 'Отложенная загрузка')
+  await click('Перейти к файлу')
+  await upload('Повторить.csv', sample)
+  await page.locator('.preview table').waitFor()
+  assert.ok(await btn(/^Сохранить таблицы/).isEnabled())
+  await click('Продолжить позже')
+  await draft.getByRole('button', { name: 'Удалить черновик' }).click()
+  await draft.getByRole('button', { name: 'Да, удалить' }).click()
+  await draft.waitFor({ state: 'detached' })
+  await click('Главная')
+  assert.deepEqual(await (await page.request.get(url + '/api/v1/import-drafts')).json(), [])
+  console.log('Draft restart, partial save, missing upload, cancellation and mobile layout passed.')
 }
 
 async function checkAmounts() {
