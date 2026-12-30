@@ -1,0 +1,179 @@
+#dail-solstice .library {
+  .tool-replay {
+    border-block: 1px solid var(--hair);
+    padding-block: 14px;
+    gap: 12px;
+    font-size: 14px;
+  }
+  .tool-replay .tool-stack > * {
+    min-width: 0;
+  }
+  .tool-replay .tool-scroll caption {
+    text-align: left;
+    font-weight: 600;
+  }
+  .tool-page,
+  .tool-stack,
+  .tool-menu,
+  .tool-fields,
+  .tool-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .tool-menu {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
+    gap: 16px;
+  }
+  button.tool-project {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    text-align: left;
+    font-size: 15px;
+  }
+  .tool-project b {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+  }
+  .tool-project span {
+    color: var(--violet);
+  }
+  .tool-project:hover {
+    background: var(--soft);
+  }
+  .tool-tile {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 15px;
+    padding: clamp(16px, 2cqw, 26px);
+    border-radius: 17px;
+    border: 1px solid var(--hair);
+    background: var(--cardx);
+    text-align: left;
+    font: 400 14px/1.5 var(--font);
+  }
+  .tool-tile:hover {
+    background: var(--soft);
+    border-color: var(--violet);
+  }
+  .tool-tile strong {
+    display: block;
+    font: 400 22px/1.16 var(--roman);
+    letter-spacing: -0.03em;
+    margin: 2px 0 9px;
+  }
+  .tool-tile span span {
+    color: var(--mut);
+  }
+  .tool-tile > span:last-child {
+    color: var(--violet);
+    font-size: 20px;
+  }
+  .tool-symbol {
+    background: var(--haze);
+    color: var(--violet);
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
+  }
+  .tool-symbol svg {
+    width: 24px;
+    height: 24px;
+  }
+  .tool-card {
+    padding: clamp(16px, 2cqw, 26px);
+    gap: 16px;
+    align-content: start;
+  }
+  .tool-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .tool-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 14px;
+  }
+  .tool-field {
+    width: 100%;
+    min-width: 0;
+  }
+  .tool-page :is(.tool-stack, .tool-card, .tool-actions, .tool-fields) > * {
+    min-width: 0;
+  }
+  .tool-page :is(summary, .link) {
+    cursor: pointer;
+    color: var(--violet);
+    font-weight: 600;
+  }
+  .tool-page summary {
+    padding-block: 6px;
+  }
+  .tool-page .tool-actions button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .tool-scroll {
+    max-width: 100%;
+    min-width: 0;
+    overflow: auto;
+  }
+  .tool-scroll table {
+    border-collapse: collapse;
+    width: 100%;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+  .tool-scroll :is(td, th) {
+    border-bottom: 1px solid var(--hair);
+    padding: 11px 14px;
+    vertical-align: top;
+  }
+  .tool-scroll th {
+    color: var(--mut);
+    font-weight: 600;
+    font-size: 13px;
+    text-align: left;
+  }
+  .tool-scroll .tool-number {
+    white-space: nowrap;
+    text-align: right;
+  }
+  .tool-scroll :is(td, th):first-child {
+    padding-left: 0;
+  }
+  .tool-scroll :is(td, th):last-child {
+    padding-right: 0;
+  }
+  @container (max-width:480px) {
+    .tool-tile {
+      grid-template-columns: 32px minmax(0, 1fr);
+      gap: 12px;
+    }
+    .tool-tile > span:last-child {
+      display: none;
+    }
+    .tool-symbol {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+    }
+    .tool-symbol svg {
+      width: 19px;
+      height: 19px;
+    }
+    .tool-tile strong {
+      font-size: 20px;
+    }
+  }
+}

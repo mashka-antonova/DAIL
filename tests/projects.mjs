@@ -16,6 +16,7 @@ import { analysis } from './analysis.mjs'
 import { dictionary } from './dictionary.mjs'
 import { management } from './management.mjs'
 import { checkLayout } from './layout.mjs'
+import { analystTools } from './tools.mjs'
 
 const channel = process.env.DAIL_BROWSER || 'chrome'
 const snapshots = channel === 'msedge' ? 'projects-edge' : 'projects'
@@ -149,9 +150,7 @@ async function checkLargeUpload() {
   assert.match(await page.getByRole('alert').innerText(), /100 МиБ/)
   await click('На главную')
 }
-try {
-  await start()
-  page = await open()
+async function projectScenarios() {
   await shot('home')
   await click('Справка')
   await page.locator('.help-start').waitFor()
@@ -321,6 +320,13 @@ try {
   console.log(
     'Both entry points, multi-table projects, encoding, errors, pagination, restart, exact download, cancel and demo passed.',
   )
+}
+try {
+  await start()
+  page = await open()
+  if (!process.argv.includes('--tools-only')) await projectScenarios()
+  await analystTools(page, shot)
+  assert.deepEqual(errors, [])
 } catch (error) {
   if (page && !page.isClosed()) {
     console.log((await page.locator('body').innerText()).slice(0, 1300), errors)

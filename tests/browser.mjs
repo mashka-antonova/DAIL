@@ -71,6 +71,20 @@ const rows = async (page, ids) => {
 }
 const escape = (page) => page.keyboard.press('Escape')
 
+async function waitForLandscape(page) {
+  // checkLayout restores the viewport after testing other widths. The CSS box
+  // changes before ResizeObserver redraws the canvas at the new pixel size.
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.mountains')
+    return (
+      canvas.clientWidth > 0 &&
+      canvas.clientHeight > 0 &&
+      canvas.width === canvas.clientWidth * devicePixelRatio &&
+      canvas.height === canvas.clientHeight * devicePixelRatio
+    )
+  })
+}
+
 async function compareHomeScreenshot(page, mock, dark) {
   const name = dark ? 'dark' : 'light'
   const approved = await readFile(new URL(`../DAIL-${name}.webp`, import.meta.url))
@@ -89,7 +103,7 @@ async function compareHomeScreenshot(page, mock, dark) {
           await img.decode()
           const canvas = document.createElement('canvas')
           canvas.width = 1536
-          canvas.height = Math.round(img.height * canvas.width / img.width)
+          canvas.height = Math.round((img.height * canvas.width) / img.width)
           const ctx = canvas.getContext('2d')
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
           return ctx.getImageData(221, 52, 1315, 400).data
@@ -166,6 +180,7 @@ async function homeChecks() {
       if (dark) await mock.locator('[data-go="dark"]').click()
       const name = (dark ? 'dark-' : 'light-') + width
       await screenshot(page, name)
+      await Promise.all([waitForLandscape(page), waitForLandscape(mock)])
       if (width === 1536) await compareHomeScreenshot(page, mock, dark)
       const ref = await metrics(mock)
       const live = await metrics(page)

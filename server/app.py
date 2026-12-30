@@ -24,6 +24,10 @@ from server.projects.import_csv import DEFAULT_LIMITS, Limits
 from server.quality.api import router as audit_router
 from server.quality.store import Audits
 from server.studies.service import Studies
+from server.tools.discovery import router as discovery_router
+from server.tools.metrics.api import router as metrics_router
+from server.tools.reconcile import router as reconcile_router
+from server.tools.replay import router as replay_router
 
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 API = "/api/v1"
@@ -73,6 +77,10 @@ def create_app(root: Path, port: int = 8765, limits: Limits = DEFAULT_LIMITS) ->
     app.include_router(context.questions.router())
     app.include_router(assistant_router(assistant))
     app.include_router(analyst.router())
+    app.include_router(discovery_router(catalog))
+    app.include_router(metrics_router(catalog))
+    app.include_router(reconcile_router(catalog))
+    app.include_router(replay_router(catalog))
     app.include_router(device_login.router(assistant))
     app.include_router(management.router(catalog, context.questions, analyst))
 

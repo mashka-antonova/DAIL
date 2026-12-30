@@ -1,0 +1,60 @@
+#dail-solstice .library .discovery-controls {
+  align-items: flex-end;
+}
+#dail-solstice .discovery-controls .tool-field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+#dail-solstice :is(.discovery-summary, .discovery-finding, .discovery-method) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#dail-solstice .discovery-summary,
+#dail-solstice .discovery-chart {
+  display: grid;
+  gap: 12px;
+}
+#dail-solstice .discovery-method summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--violet);
+}
+#dail-solstice .discovery-method[open] {
+  flex: 1 0 100%;
+}
+#dail-solstice .discovery-method > :not(summary) {
+  margin-block-start: 10px;
+}
+#dail-solstice .discovery-point {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(auto, 45%);
+  gap: 5px 12px;
+  font-variant-numeric: tabular-nums;
+}
+#dail-solstice .discovery-point strong {
+  text-align: right;
+}
+#dail-solstice .discovery-point > :is(.discovery-track, .caption) {
+  grid-column: 1 / -1;
+}
+#dail-solstice .discovery-track {
+  position: relative;
+  height: 12px;
+  background: var(--soft);
+  border-radius: 6px;
+}
+#dail-solstice .discovery-track span {
+  position: absolute;
+  inset-block: -2px;
+  width: 1px;
+  background: var(--mut);
+}
+#dail-solstice .discovery-track i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--violet);
+}
+#dail-solstice .discovery-point + .discovery-point i {
+  background: var(--pop);
+}

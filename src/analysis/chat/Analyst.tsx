@@ -157,6 +157,14 @@ export function Analyst({ project, table, data, dialogId }: Props) {
     warn(undefined)
     requestAnimationFrame(() => box.current?.focus())
   }
+  function challenge() {
+    const text = t(
+      'Попробуй опровергнуть последний вывод. Перепроверь его на данных. Выбери уместные альтернативы по периоду, составу групп, пропускам или крупнейшим значениям. Сохрани исходную формулу проекта как базу. Покажи, при каком условии меняется рекомендация и чего мы ещё не знаем.',
+      'Try to disprove the last conclusion with actual calculations. Test relevant periods, group composition, missing data or influential values. Keep the project formula as baseline. State when the recommendation changes and what remains unknown.',
+    )
+    setDepth('deep')
+    void prepare(text, undefined, 'deep')
+  }
   const recalculate = (message: Message) =>
     message.stale && !busy && !preview && !pending
       ? () => void prepare(message.question, message.id, message.depth ?? 'quick')
@@ -179,6 +187,11 @@ export function Analyst({ project, table, data, dialogId }: Props) {
                 <Controls message={latest} busy={busy} act={run} />
                 {!pending && !preview && (
                   <div className="qa-actions va-jumps">
+                    {canWrite && latest.state === 'done' && latest.answer && (
+                      <button className="outline" type="button" disabled={busy} onClick={challenge}>
+                        {t('Оспорить вывод', 'Challenge conclusion')}
+                      </button>
+                    )}
                     {canWrite && (
                       <button className="link" type="button" onClick={() => box.current?.focus()}>
                         {t('К уточнению', 'Follow up')} ↓

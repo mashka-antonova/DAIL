@@ -190,6 +190,83 @@ class AnalystTests(unittest.TestCase):
             time.sleep(0.025)
         self.fail("Analyst job timeout")
 
+    def test_project_metric_revisions_are_part_of_consent_and_the_report(self):
+        url = self.project + "/tools/metrics"
+        body = {
+            "datasetId": self.focus,
+            "epoch": 0,
+            "name": "Продажи",
+            "spec": {"kind": "sum", "columnId": "c1", "groupBy": "c0"},
+            "description": "Сумма по региону",
+            "revision": 0,
+            "share": True,
+        }
+        original = self.post(url, body)
+        old = self.preview()
+        self.assertIn("return kind=clarify", old["prompt"])
+        rules = payload(old["prompt"])["businessMetrics"]
+        self.assertEqual(rules, old["businessMetrics"])
+        self.assertEqual((rules[0]["table"], rules[0]["revision"]), ("t1", 1))
+        edit = url + "/" + original["id"] + "/edit"
+        self.post(edit, dict(body, revision=1, unit="руб."))
+        issue = self.post(self.base + "/ask", {"token": old["token"]}, 409)
+        self.assertEqual(issue["code"], "preview_stale")
+        self.invoke.assert_not_called()
+        conflict = "По правилу проекта считаем сумму. Перейти к среднему?"
+        stopped = self.ask(
+            json.dumps({**json.loads(query(TOTAL)), "formulaConflict": conflict}),
+            depth="deep",
+            expected="clarify",
+        )
+        self.assertEqual(stopped["answer"], conflict)
+        self.assertEqual(stopped["queries"], [])
+        answer = self.ask(
+            json.dumps({**json.loads(query(TOTAL)), "formulaConflict": ""}),
+            reply(answer="Лидирует [[1:1:1]].", formulaConflict="", memory=MEMORY),
+        )
+        self.assertEqual(answer["businessMetrics"][0]["revision"], 2)
+        self.assertTrue(
+            all(p["businessMetrics"] == answer["businessMetrics"] for p in self.prompts)
+        )
+        same = payload(self.preview(dialogId=self.dialog)["prompt"])
+        self.assertEqual(same["agreements"], [MEMORY])
+        self.post(edit, dict(body, revision=2, share=False))
+        self.restart()
+        self.assertEqual(self.get(self.thread)["messages"][0]["businessMetrics"][0]["unit"], "руб.")
+        self.assertNotIn("businessMetrics", payload(self.preview()["prompt"]))
+        follow = self.preview(dialogId=self.dialog)
+        self.assertTrue(follow["projectRulesChanged"])
+        self.assertNotIn(MEMORY, follow["prompt"])
+        self.assertEqual(payload(follow["prompt"])["previous"], [])
+
+    def test_metric_visibility_is_all_or_nothing(self):
+        for i, patch_values in enumerate(
+            [
+                {"share": False},
+                {"description": "contact@example.invalid"},
+                {"spec": {"kind": "distinct", "columnId": "c3"}},
+                {"spec": {"kind": "share", "columnId": "c0", "match": "password"}},
+                {
+                    "spec": {
+                        "kind": "count",
+                        "filters": [{"columnId": "c3", "op": "ne", "value": ""}],
+                    }
+                },
+            ]
+        ):
+            definition = {
+                "datasetId": self.focus,
+                "epoch": 0,
+                "name": f"Restricted {i}",
+                "revision": 0,
+                "share": True,
+                "spec": {"kind": "count"},
+                **patch_values,
+            }
+            self.post(self.project + "/tools/metrics", definition)
+        self.assertNotIn("Restricted", self.preview()["prompt"])
+        self.invoke.assert_not_called()
+
     def test_confirm_once_evidence_and_followup_after_restart(self):
         preview = self.preview()
         self.assertEqual(preview["limit"], 3)

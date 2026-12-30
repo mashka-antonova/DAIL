@@ -144,6 +144,11 @@ export async function analysis(page, shot) {
   assert.match(await current.locator('.va-meta').innerText(), /2 \/ 3/)
   assert.equal(sent, 1)
   await shot('analyst-report')
+  await click('Оспорить вывод', current)
+  await preview.waitFor()
+  assert.match(await preview.locator('pre').textContent(), /"depth":"deep".*опровергнуть/)
+  assert.equal(sent, 1)
+  await click('Изменить вопрос', preview)
   const download = page.waitForEvent('download')
   await current.locator('.va-download').click()
   const html = await readFile(await (await download).path(), 'utf8')
@@ -218,6 +223,11 @@ export async function analysis(page, shot) {
     },
   )
   const beforeRecalc = sent
+  await click('Повторить расчёт без ИИ', current)
+  await current.locator('.replay-result').waitFor()
+  assert.match(await current.locator('.replay-result').innerText(), /V2 → V1/)
+  assert.equal(sent, beforeRecalc)
+  await shot('analyst-local-replay')
   await click(/^Исследовать заново с ИИ/, current)
   await preview.waitFor()
   assert.match(await preview.locator('pre').textContent(), /"recalculate":true/)

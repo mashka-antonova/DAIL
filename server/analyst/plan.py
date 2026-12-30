@@ -27,6 +27,7 @@ GUIDE = (
     + SQL_GUIDE
 )
 DEEP_GUIDE = GUIDE + "\n\n" + (SKILLS / "deep.md").read_text(encoding="utf-8").strip()
+METRIC_GUIDE = (SKILLS / "metrics.md").read_text(encoding="utf-8").strip()
 HIDDEN = "•••"
 MAX_PROMPT_BYTES = 128000
 RESULT_BYTES = 32000
@@ -75,8 +76,20 @@ SCHEMA = AnalystDecision.model_json_schema()
 DEEP_SCHEMA = DeepDecision.model_json_schema()
 
 
+def decision_schema(depth, rules):
+    schema = DEEP_SCHEMA if depth == "deep" else SCHEMA
+    if not rules:
+        return schema
+    return {
+        **schema,
+        "properties": {**schema["properties"], "formulaConflict": {"type": "string"}},
+        "required": [*schema["required"], "formulaConflict"],
+    }
+
+
 def guide(context):
-    return DEEP_GUIDE if context.get("depth") == "deep" else GUIDE
+    base = DEEP_GUIDE if context.get("depth") == "deep" else GUIDE
+    return base + "\n\n" + METRIC_GUIDE if context.get("businessMetrics") else base
 
 
 def encode(value):
@@ -231,11 +244,28 @@ def prompt(context, message):
     return text, payload["results"]
 
 
-def read_decision(raw, results, depth="quick"):
+def read_decision(raw, results, depth="quick", *, rules=False):
     try:
         require(isinstance(raw, str) and len(raw.encode()) <= 48000, "invalid_reply")
         cls = DeepDecision if depth == "deep" else AnalystDecision
-        d = cls.model_validate(json.loads(raw, object_pairs_hook=unique))
+        value = json.loads(raw, object_pairs_hook=unique)
+        require(isinstance(value, dict), "invalid_reply")
+        if rules:
+            conflict = value.pop("formulaConflict", None)
+            require(isinstance(conflict, str) and len(conflict) <= 1200, "invalid_reply")
+            if conflict.strip():
+                # Never run a proposed alternative in the turn that flags the conflict.
+                value = dict(
+                    kind="clarify",
+                    answer=conflict,
+                    method="",
+                    queries=[],
+                    limitations=[],
+                    next=[],
+                    memory="",
+                )
+                cls = AnalystDecision
+        d = cls.model_validate(value)
         require(
             len(d.answer) <= 5000
             and len(d.method) <= 1500

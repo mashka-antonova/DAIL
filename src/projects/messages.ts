@@ -3,6 +3,18 @@ import type { Issue } from './api.ts'
 
 export function describe(error: Issue, t: T) {
   const answers: Record<string, string> = {
+    metric_name: t(
+      'Такой показатель уже есть в проекте. Выбери другое название.',
+      'This metric name is already in use. Choose another name.',
+    ),
+    metric_changed: t(
+      'Правило изменилось. Обнови страницу и проверь формулу.',
+      'This rule changed. Reload and review its definition.',
+    ),
+    replay_unavailable: t(
+      'Повторить запрос не удалось. Открой отчёт и проверь, доступны ли поля и связи.',
+      'Unable to replay the query. Review available columns and relationships in the report.',
+    ),
     analysis_busy: t(
       'Сейчас выполняется другой расчёт. Дождись его завершения.',
       'Another calculation is running. Please wait.',

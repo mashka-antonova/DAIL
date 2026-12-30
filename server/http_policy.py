@@ -13,6 +13,9 @@ from server.core.identifiers import new_id
 API = "/api/v1"
 
 MESSAGES = {
+    "metric_changed": "Metric definition changed. Refresh before continuing.",
+    "metric_name": "Choose a unique metric name.",
+    "replay_unavailable": "Could not repeat this calculation on the current tables.",
     "analysis_done": "This question already has an answer.",
     "analysis_failed": "Could not complete the calculation.",
     "analysis_busy": "Another calculation is running.",

@@ -7,9 +7,8 @@ import time
 from server.analyst.history import signature, table_list
 from server.analyst.mix import FIELDS, mix_breakdown
 from server.analyst.plan import (
-    DEEP_SCHEMA,
     HIDDEN,
-    SCHEMA,
+    decision_schema,
     encode,
     prompt,
     read_decision,
@@ -35,7 +34,8 @@ class Work:
         self.project, self.body = project, body
         self.marker, self.last = marker, last
         self.sources, self.hidden, self.context = sources, hidden, context
-        self.schema = DEEP_SCHEMA if body.depth == "deep" else SCHEMA
+        self.has_rules = bool(context.get("businessMetrics"))
+        self.schema = decision_schema(body.depth, self.has_rules)
         self.timeout = 120 if body.depth == "deep" else 60
         self.thread = body.dialogId or "d" + new_id()
         self.id = "m" + new_id()
@@ -59,6 +59,8 @@ class Work:
             "links": [],
             "error": None,
         }
+        if context.get("businessMetrics"):
+            self.msg["businessMetrics"] = context["businessMetrics"]
         self.approved = []
         self.memory = ""
         self.account = None
@@ -210,7 +212,7 @@ class Work:
             require(msg["calls"] == self.turn, "protocol")
             for query, packet in zip(msg["queries"], results, strict=True):
                 query["sentRows"] = len(packet["rows"])
-            choice = read_decision(raw, results, self.body.depth)
+            choice = read_decision(raw, results, self.body.depth, rules=self.has_rules)
             if choice.memory and shared(choice.memory) != HIDDEN:
                 self.memory = choice.memory
             if choice.kind != "query":

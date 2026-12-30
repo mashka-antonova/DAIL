@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { openAnalysis } from '../analysis/open.ts'
+import { toolPath } from '../tools/routes.ts'
 import { useDail, Icon } from '../ui.tsx'
 import { type Overview, dimensions, when, type EventItem, get, bytes, number, describe } from './api.ts'
 import { ImportDrafts } from './import/ImportDrafts.tsx'
@@ -32,6 +33,12 @@ export function SummaryView({ project, reload }: { project: Overview; reload: ()
             </button>
           </div>
         </div>
+        {!!project.datasets.length && (
+          <button className="outline" onClick={() => navigate(toolPath(project.id))}>
+            <Icon>◈</Icon>
+            {t('Инструменты аналитика', 'Analyst tools')}
+          </button>
+        )}
         <button className="primary" onClick={() => navigate('import/' + project.id)}>
           <Icon>＋</Icon>
           {t('Добавить данные', 'Add data')}

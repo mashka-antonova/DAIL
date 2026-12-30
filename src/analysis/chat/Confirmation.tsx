@@ -5,6 +5,7 @@ import type { useConfig } from '../../assistant/Codex.tsx'
 import type { Consent, Depth } from '../analyst.ts'
 import { Sources } from './Relationships.tsx'
 import { DepthChoice } from './DepthChoice.tsx'
+import { Rules } from '../../tools/metrics/Rules.tsx'
 
 export type Preview = Consent & { question: string; recalculateId?: string }
 
@@ -38,6 +39,24 @@ export function Confirmation({ ref, preview, busy, config, changeDepth, confirm,
         </p>
       )}
       <Sources tables={preview.tables} label={t('Рабочие таблицы проекта', 'Project tables')} />
+      <Rules rules={preview.businessMetrics} tables={preview.tables} />
+      {preview.projectRulesChanged && (
+        <p className="qa-note">
+          {t(
+            'Правила проекта изменились. Старые ответы и договорённости останутся в истории на компьютере. Если нужно, уточни вопрос.',
+            'Project rules changed. Previous answers and agreements stay in local history. Clarify your question if needed.',
+          )}
+        </p>
+      )}
+      {!!preview.omittedRules && (
+        <p className="qa-note">
+          {t(
+            'Часть правил недоступна для ИИ из-за скрытых полей, личных данных или условий с пустой строкой. Проверь состав запроса. Исключено правил',
+            'Some rules contain hidden fields, personal details or exact blank filters. Review the request. Rules excluded',
+          )}{' '}
+          · {preview.omittedRules}
+        </p>
+      )}
       <p>
         {t(
           'Codex получит вопрос, часть диалога, названия таблиц и столбцов, разрешённые описания из словаря и сводки.',

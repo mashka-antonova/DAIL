@@ -294,7 +294,7 @@ class Session:
         self.info["stage"] = "config"
         self.rpc(
             "initialize",
-            clientInfo={"name": "dail", "title": "DAIL", "version": "0.6.0"},
+            clientInfo={"name": "dail", "title": "DAIL", "version": "0.7.0"},
             capabilities={"experimentalApi": True, "explicitGatewayOauth": True},
         )
         self.pipe.send({"method": "initialized", "params": {}})

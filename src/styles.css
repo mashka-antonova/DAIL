@@ -21,3 +21,7 @@
 @import './design.css';
 @import './study.css';
 @import './projects/projects.css';
+@import './tools/tools.css';
+@import './tools/metrics/metrics.css';
+@import './tools/reconcile/reconcile.css';
+@import './tools/discovery/discovery.css';

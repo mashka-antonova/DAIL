@@ -1,0 +1,95 @@
+#dail-solstice .library {
+  .metric-report h2 span {
+    display: inline-block;
+    white-space: nowrap;
+  }
+  .metric-rule,
+  .metric-totals,
+  .metric-problems {
+    display: grid;
+    gap: 8px;
+    background: var(--soft);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .metric-filter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 0.4fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 10px;
+  }
+  .metric-deduct {
+    width: min(270px, 100%);
+  }
+  .metric-totals,
+  .metric-problems {
+    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  }
+  .metric-totals > div {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .metric-totals strong {
+    font: 400 clamp(23px, 2.4cqw, 32px)/1.18 var(--roman);
+    letter-spacing: -0.03em;
+  }
+  .metric-problems {
+    background: transparent;
+    padding: 0;
+  }
+  .metric-problems > div {
+    min-width: 0;
+  }
+  .metric-test {
+    border-top: 1px solid var(--hair);
+    padding-top: 10px;
+    min-width: 0;
+  }
+  .metric-test summary b {
+    display: inline-block;
+    margin-left: 10px;
+    color: var(--ink);
+  }
+  .metric-test[open] summary {
+    margin-bottom: 8px;
+  }
+  .metric-examples .raw-grid {
+    margin-top: 8px;
+  }
+  .metric-groups {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .metric-bar {
+    display: block;
+    min-width: 0;
+    height: 5px;
+    border-radius: 4px;
+    background: var(--violet);
+    margin-top: 5px;
+  }
+  .metric-bar[data-negative='true'] {
+    background: var(--pop);
+  }
+  .metric-label {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: block;
+    min-width: 95px;
+  }
+  @container (max-width:750px) {
+    .metric-filter {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+  }
+  @container (max-width:430px) {
+    .metric-filter {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

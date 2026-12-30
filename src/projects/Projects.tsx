@@ -15,9 +15,10 @@ import { CreateProject, NewProjectLink, Recent } from './ProjectList.tsx'
 import { RefreshTable } from './import/RefreshTable.tsx'
 import { Back, Notice, Loading } from './shared.tsx'
 import { TableView } from './TableView.tsx'
+import { Tools, ChooseProject } from '../tools/Tools.tsx'
 
 function Project({ id, table }: { id: string; table?: string }) {
-  const { t } = useDail()
+  const { t, library } = useDail()
   const key = '/projects/' + id
   const { value, error, refresh } = useResource<Overview>(key, (signal) => get(key, signal))
   if (error)
@@ -29,6 +30,7 @@ function Project({ id, table }: { id: string; table?: string }) {
     )
   if (!value) return <Loading />
   const data = value.datasets.find((d) => d.id === table)
+  if (library.screen === 'tools') return <Tools project={value} data={data ?? value.datasets[0]} />
   if (!data) return <SummaryView project={value} reload={refresh} />
   return (
     <AssistantHost data={data} key={data.id + '-' + data.epoch}>
@@ -78,7 +80,9 @@ export function ProjectArea() {
         <CreateProject />
       ) : screen === 'import' ? (
         <ImportCsv scope={id} />
-      ) : screen === 'project' && id ? (
+      ) : screen === 'tools' && !id ? (
+        <ChooseProject />
+      ) : (screen === 'project' || screen === 'tools') && id ? (
         <Project id={id} table={table} />
       ) : (
         <>

@@ -100,6 +100,15 @@ export function VersionTools({ project, data, reload }: Props) {
         </button>
         {versions.length > 1 && (
           <button
+            type="button"
+            className="link"
+            onClick={() => navigate('tools/' + project.id + '/' + data.id + '/changes')}
+          >
+            {t('Что изменилось?', 'What changed?')} →
+          </button>
+        )}
+        {versions.length > 1 && (
+          <button
             className="link"
             onClick={() => navigate('project/' + project.id + '/' + data.id + '/compare')}
           >

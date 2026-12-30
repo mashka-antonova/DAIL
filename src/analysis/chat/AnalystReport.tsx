@@ -7,6 +7,8 @@ import { Relationships, Sources } from './Relationships.tsx'
 import { sqlIssue, explanation } from './errors.ts'
 import { EvidenceChart, Results } from './Results.tsx'
 import { saveReport } from './saveReport.ts'
+import { Rules } from '../../tools/metrics/Rules.tsx'
+import { Replay } from '../../tools/replay/Replay.tsx'
 
 // Keep generated prose as text. Only paired inline emphasis becomes markup.
 function prose(text: string) {
@@ -162,6 +164,7 @@ export function AnalystReport({
           )}
         </div>
       )}
+      {stale && completed && <Replay message={message} />}
       {message.state === 'error' && (
         <p className="qa-note">
           {explanation(message.error ?? '', t)}{' '}
@@ -177,6 +180,7 @@ export function AnalystReport({
         </p>
       )}
       {answer && <div className="va-text">{prose(answer)}</div>}
+      <Rules rules={message.businessMetrics} tables={tables} />
       {deep && <Findings message={message} show={showCalculation} />}
       {(limitations.length > 0 || partial || failures.length > 0) && (
         <section className="va-limits">

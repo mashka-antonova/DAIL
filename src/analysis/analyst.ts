@@ -1,4 +1,5 @@
 import { numberFormats } from './formatNumbers.ts'
+import type { PromptRule } from '../tools/metrics/model.ts'
 import type { Language } from '../core/demo.ts'
 import type { Info } from '../assistant/Codex.tsx'
 
@@ -35,6 +36,9 @@ export function mergeConversation(
   return { ...update, messages: update.messages.length ? [...old, ...update.messages] : old }
 }
 export type Consent = {
+  omittedRules?: number
+  projectRulesChanged?: boolean
+  businessMetrics?: PromptRule[]
   depth: Depth
   token: string
   prompt: string
@@ -94,6 +98,7 @@ export type Hypothesis = {
 }
 export type Recommendation = { action: string; basis: string; risk: string; metric: string }
 export type Message = {
+  businessMetrics?: PromptRule[]
   depth?: Depth
   overview?: number
   overviewColumn?: number

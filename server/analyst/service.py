@@ -18,12 +18,14 @@ from server.analyst.history import (
     table_list,
     versions,
 )
+from server.analyst.metrics import for_prompt, memory_boundary
 from server.analyst.plan import HIDDEN, encode, fit_examples, project_context, prompt, shared
 from server.analyst.worker import WAIT, Work
 from server.codex.policy import Unavailable
 from server.core.contracts import Strict
 from server.core.errors import Problem
 from server.core.identifiers import new_id
+from server.tools.metrics import store
 
 BASE = "/api/v1/projects/{project_id}/analyst"
 
@@ -53,6 +55,7 @@ class Analyst:
         self.waiting = {}
         self.previews = {}
         with self.catalog.connection() as db:
+            store.initialize(db)
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS analyst_dialogs(
                     id TEXT PRIMARY KEY,projectId TEXT REFERENCES projects(id) ON DELETE CASCADE,
@@ -86,11 +89,18 @@ class Analyst:
                     raise Problem("invalid")
                 thread = old["dialogId"]
             last = self.head(db, body.dialogId)
-            turns, agreements = history(db, thread, body.recalculateId)
+            metrics = store.current(db, project)
+        tables, hidden = project_context(self.owner.context, sources, body.focusId)
+        rules = for_prompt(metrics, sources, tables)
+        with self.catalog.connection() as db:
+            db.execute("BEGIN")
+            if marker != signature(db, project):
+                raise Problem("version_changed", 409)
+            cutoff = memory_boundary(db, thread, rules)
+            turns, agreements = history(db, thread, body.recalculateId, after=cutoff)
         if body.recalculateId:
             # Never reuse previous answers or calculated values across snapshots.
             turns = [{"question": t["question"]} for t in turns]
-        tables, hidden = project_context(self.owner.context, sources, body.focusId)
         context = {
             "lang": body.lang,
             "depth": body.depth,
@@ -100,6 +110,13 @@ class Analyst:
             "agreements": agreements,
             "recalculate": bool(body.recalculateId),
         }
+        if rules:
+            context["businessMetrics"] = rules
+        if cutoff:
+            context["projectRulesChanged"] = True
+        omitted = sum(m["share"] for m in metrics) - len(rules)
+        if omitted:
+            context["omittedRules"] = omitted
         fit_examples(context)
         return Work(self, project, body, marker, last, sources, hidden, context)
 
@@ -130,6 +147,9 @@ class Analyst:
             "tables": task.msg["tables"],
             "depth": body.depth,
             "exampleLimit": task.context.get("exampleLimit", 5),
+            "businessMetrics": task.context.get("businessMetrics", []),
+            "omittedRules": task.context.get("omittedRules", 0),
+            "projectRulesChanged": task.context.get("projectRulesChanged", False),
             "model": task.msg["model"],
             "limit": 3,
         }

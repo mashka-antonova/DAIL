@@ -5,6 +5,7 @@ import type { T } from '../core/demo.ts'
 import { Icon, now, useDail, useStudy } from '../ui.tsx'
 import { navigate } from '../projects/library.ts'
 import { live } from '../projects/api.ts'
+import { toolPath } from '../tools/routes.ts'
 
 export const statusLabel = (key: ReturnType<typeof status>, t: T) =>
   ({
@@ -53,13 +54,15 @@ export function Navigation() {
   const [open, setOpen] = useState(false)
   const section = library.section
   const pageShown =
-    section === 'analysis' || section === 'study'
-      ? 'analysis'
-      : library.screen
-        ? library.screen === 'import'
-          ? 'sources'
-          : 'projects'
-        : state.page
+    library.screen === 'tools'
+      ? 'tools'
+      : section === 'analysis' || section === 'study'
+        ? 'analysis'
+        : library.screen
+          ? library.screen === 'import'
+            ? 'sources'
+            : 'projects'
+          : state.page
   const study = pageShown === 'study' && state.mode === 'research'
   const go = (page: Page, icon: string, label: string) => (
     <button
@@ -116,6 +119,16 @@ export function Navigation() {
               >
                 <Icon>▥</Icon>
                 {t('Анализ данных', 'Data analysis')}
+              </button>
+            )}
+            {live && (
+              <button
+                type="button"
+                onClick={() => navigate(toolPath(library.id, library.table))}
+                aria-current={pageShown === 'tools' ? 'page' : undefined}
+              >
+                <Icon>◈</Icon>
+                {t('Инструменты', 'Tools')}
               </button>
             )}
             {go('sources', '◫', t('Источники', 'Data sources'))}

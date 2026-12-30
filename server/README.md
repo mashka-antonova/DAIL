@@ -4,6 +4,8 @@
 
 ## Где искать нужный код
 
+Для [инструментов аналитика](../docs/tools.md) начни с [формул и редакций](tools/metrics/), [вычислений и сценариев](tools/calculation/), [сверки](tools/reconcile/) и [поиска закономерностей](tools/discovery/). В [контекст запроса](analyst/metrics.py) попадают разрешённые редакции, при смене правил прежние ответы остаются локальными. [Повтор сохранённого запроса](tools/replay.py) использует тот же проверяющий модуль SQL, что и ИИ-аналитик.
+
 | Задача | С чего начать | Пример проверки |
 |---|---|---|
 | Добавить CSV или восстановить загрузку | [projects/api.py](projects/api.py) → [uploads.py](projects/uploads.py) → [import_csv.py](projects/import_csv.py). Пакетные черновики хранит [import_drafts.py](projects/import_drafts.py). | [Прерывание и повторный запуск](../tests/test_import_drafts.py) |

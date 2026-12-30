@@ -25,7 +25,10 @@ def signature(db, project):
            JOIN datasets d ON d.id=e.dataset WHERE d.projectId=? ORDER BY e.dataset,e.field""",
         (project,),
     ).fetchall()
-    return fingerprint([tuple(row) for row in tables + fields])
+    metrics = db.execute(
+        "SELECT id,revision FROM business_metrics WHERE project=? ORDER BY id", (project,)
+    ).fetchall()
+    return fingerprint([tuple(row) for row in tables + fields + metrics])
 
 
 def data_for(catalog, db, project):
@@ -103,7 +106,7 @@ def conversation(db, project, key, tail=None, known=None):
     }
 
 
-def history(db, dialog_id, before=None):
+def history(db, dialog_id, before=None, *, after=0):
     if not dialog_id:
         return [], []
     # Fetch only the six most recent relevant bodies. Old result tables can
@@ -111,6 +114,9 @@ def history(db, dialog_id, before=None):
     # independently, including those outside the six-turn window.
     scope = """FROM analyst_messages WHERE dialogId=? AND state IN ('done','clarify')"""
     args = [dialog_id]
+    if after:
+        scope += " AND rowid > ?"
+        args.append(after)
     if before:
         scope += " AND rowid < (SELECT rowid FROM analyst_messages WHERE id=?)"
         args.append(before)
